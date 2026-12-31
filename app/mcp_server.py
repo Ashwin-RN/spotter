@@ -112,7 +112,7 @@ from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.applications import Starlette
 from starlette.routing import Route
 
-from app import (answer_shape, calllog, db, details as said_details, guide as guides, items, links, log_shape, pieces, reading, rules,
+from app import (answer_shape, calllog, db, details as said_details, guide as guides, items, links, log_shape, own_look_told, pieces, reading, rules,
                  services, shapes, short_list, users, wants)
 from app.auth import JwksTokenVerifier, UserinfoClient
 from app import cards as card_page
@@ -2269,10 +2269,12 @@ def _today(account: int):
 def _guide_file(name: str) -> bytes:
     """A guide's bytes for guide's topics: plateau, the file the plateau review reads; guides, CONTEXT.md. Read as
     every guide file is (context_pilot.guide_bytes): its line endings LF whatever the checkout gave it. workings is no file
-    but the words of the services that work the figures out (review.workings)."""
+    but the words of the services that work the figures out (review.workings), and own_look is made from the choices of a look."""
     from app import context_pilot
     if name == "workings":
         return review.workings().encode("utf-8")
+    if name == "own_look":
+        return own_look_told.page().encode("utf-8")
     return context_pilot.guide_bytes(context_pilot._CONTRACT if name == "plateau" else GUIDES_FILE)
 
 
@@ -2930,10 +2932,14 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         cards: Annotated[str | None, Field(
             description="When a card comes: always, questions (only with an answer to one) or never.")] = None,
         standard: Annotated[StrictBool | None, Field(description="true puts every choice back. Goes alone.")] = None,
+        own: Annotated[dict[str, Any] | None, Field(description=agent_text.OWN_LOOK_WORDS, json_schema_extra=listing(own_look_told.INPUTS))] = None,
+        new: Annotated[StrictBool | None, Field(description="With own. true: a whole new look, with nothing of the one they have.")] = None,
+        back: Annotated[StrictBool | None, Field(description="true: the look in their own words before this one. Goes alone.")] = None,
         keep: Annotated[StrictBool | None, Field(description="true keeps it: only once they said yes to the example.")] = None,
         key: Key = None,
     ) -> Annotated[CallToolResult, shaped(SetLookResult, True)]:
-        data = _sent(colour=colour, hide=hide, show=show, lead=lead, chart=chart, size=size, cards=cards, standard=standard, keep=keep)
+        data = _sent(colour=colour, hide=hide, show=show, lead=lead, chart=chart, size=size, cards=cards, standard=standard, own=own, new=new, back=back,
+                     keep=keep)
         return await wrapper.call("set_look", SetLookResult, lambda account: services.set_look(account, data, "claude"))
 
     # After the others, so everyone's list is those in their order, then this one (SpotterServer.list_tools).

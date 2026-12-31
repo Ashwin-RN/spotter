@@ -702,6 +702,7 @@ PAGES = {
         for kind in OWN],
     "GET /view": lambda b: [go(urlparse(b.held["view"]).path, query=dict(parse_qsl(urlparse(b.held["view"]).query)))] + [
         go("/view", query={"show": show}) for show in ("body", "food", "progress", "goals")],
+    "GET /settings/look/{colour}.css": lambda b: [go("/settings/look/33aa55.css")],
     "GET /progress/{lift}": lambda b: [go(f"/progress/{b.word}{name}") for name in ("press", "hidden")],
     "GET /foods/{food_id}/edit": lambda b: [go(f"/foods/{b.at('saved_food')}/edit"),
                                             go(f"/foods/{b.at('saved_food', 'gone')}/edit", "refused")],  # it is deleted

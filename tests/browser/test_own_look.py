@@ -357,3 +357,50 @@ def test_a_look_that_the_server_no_longer_passes_is_said_by_the_card_itself(deck
     assert said(lost) == f"{said(own)} {LOST}" and lost.evaluate("document.documentElement.style.length") == 0
     ink = lost.eval_on_selector(".under-it", "e => { const s = getComputedStyle(e), box = e.getBoundingClientRect(); return [s.color, s.backgroundColor, Math.round(box.width)] }")
     assert ink == ["rgb(243, 245, 249)", "rgb(7, 8, 11)", 320]
+
+
+# ---------------------------------------------------------------- the other cards of an example
+
+def example(look):
+    """An example of a look as it is handed over, on 3 kinds of card."""
+    kinds = {"Meal and lift": MEAL, "Past a limit": ALL["cards: 2 one lift, a new best"], "Weight": ALL["cards: 3 weigh-in"]}
+    return {**MEAL, "look": look, "steps": [{"name": name, "parts": card["parts"]} for name, card in kinds.items()]}
+
+
+@pytest.mark.parametrize("wide", [288, 320])
+@pytest.mark.parametrize("name", LOOKS)
+def test_the_names_under_an_example_draw_the_other_cards_in_the_same_look(deck, name, wide):  # noqa: F811
+    look = made(checked(LOOKS[name]))
+    [frame] = deck([example(look)], wide=wide)
+    row = frame.locator(".steps > button")
+    assert row.all_inner_texts() == ["Meal and lift", "Past a limit", "Weight"]
+    values = frame.evaluate("document.documentElement.getAttribute('style')")
+    assert frame.evaluate("new Set([...document.querySelectorAll('.steps > button')].map(b => b.getBoundingClientRect().top)).size") == 1
+    assert frame.evaluate("getComputedStyle(document.querySelector('.steps')).backgroundColor") == "rgb(7, 8, 11)"  # Spotter's, in any look
+    for i, step in enumerate(example(look)["steps"]):
+        row.nth(i).click()
+        deck.tab.wait_for_timeout(120)
+        assert said(frame, ".places [data-place='answer']").lower() == step["parts"][0]["answer"]["words"].lower()
+        assert [b.get_attribute("aria-pressed") for b in row.all()] == [str(i == n).lower() for n in range(3)]
+        assert frame.evaluate("[wears.fit(document.getElementById('root')).left, document.documentElement.getAttribute('style')]") == [[], values]
+        inside = "[...document.querySelectorAll('.steps > button')].every(b => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.height >= 44; })"
+        assert frame.evaluate(inside) and frame.evaluate("document.activeElement.textContent") == step["name"]
+        assert frame.evaluate("Math.ceil(document.getElementById('root').getBoundingClientRect().height)") == deck.tab.evaluate(
+            "parseInt(document.querySelector('iframe').style.height)")
+
+
+def test_each_card_of_an_example_is_looked_at_as_it_is_opened(deck):  # noqa: F811
+    """A look can be whole on the first card and hide the graph of another, and is whole again back on the first."""
+    [frame] = deck([example(layers(drawings=".places .plotted { display: none; } .places [data-place='name'] { margin-left: 5px; }")["look"])])
+    aside = "getComputedStyle(document.querySelector('.places [data-place=name]')).marginLeft"
+    seen = [frame.evaluate(aside)]
+    for name in ("Weight", "Meal and lift"):
+        frame.get_by_text(name).click()
+        deck.tab.wait_for_timeout(120)
+        seen.append(frame.evaluate(aside))
+        assert name != "Weight" or frame.locator(".places .plotted").first.is_visible()
+    assert seen == ["5px", "0px", "5px"]
+
+
+def test_only_an_example_with_other_cards_has_names_under_it(deck):  # noqa: F811
+    assert [frame.locator(".steps").count() for frame in deck([MEAL, *worn([MEAL], LOOKS["paper"])])] == [0, 0]

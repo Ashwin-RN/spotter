@@ -244,6 +244,10 @@ SWITCHED_PAGES = (
     ("switched-hi", None, "/hi", 200),
     ("switched-privacy", None, "/privacy", 200),
     ("switched-health-data", None, "/health-data", 200),
+    # The pages that are not behind a tab, in the signed-in look.
+    ("full-erase", "full", "/settings/context?erase=1", 200),
+    ("full-stop-health", "full", "/settings/stop-health", 200),
+    ("full-delete-account", "full", "/settings/delete", 200),
 )
 # A picked file goes into this input; the page is captured once this part shows.
 PICKS = ("#import-pick", "#import-map:not([hidden])")

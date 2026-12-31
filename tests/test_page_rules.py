@@ -2247,7 +2247,7 @@ def test_the_save_a_food_fold_out_keeps_its_rule_on_the_real_page(client):
 
 SETTINGS_STATES = {"no zone, nothing logged": ACCOUNTS["empty"], "four weeks": ACCOUNTS["four weeks"],
                    "edge": ACCOUNTS["edge"]}
-SETTINGS_PANELS = [f"{name}-title" for name in ("assistant", "record", "data", "units", "choices", "account")]
+SETTINGS_PANELS = [f"{name}-title" for name in ("assistant", "record", "look", "data", "units", "choices", "account")]
 
 
 AMOUNTS_ON = {"/settings/targets": "/goals"}  # signed-in-look.md: the daily and weekly amounts are on Goals

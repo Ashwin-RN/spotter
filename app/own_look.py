@@ -205,6 +205,7 @@ class Drawings(NamedTuple):
 # ---------------------------------------------------------------- what can be chosen
 
 PICKED, YES = Colour((*STANDARD, *AREAS)), Choice((True, False))
+WORDS = {"bold": YES, "italic": YES, "capitals": YES, "spacing": Number(0, .2), "colour": PICKED}  # of every kind of words
 
 
 def _edge(least: float, most: float) -> Group:
@@ -212,7 +213,7 @@ def _edge(least: float, most: float) -> Group:
 
 
 def _words(least: float, most: float, **more) -> Group:
-    return Group({"size": Number(least, most), "bold": YES, "italic": YES, "capitals": YES, "spacing": Number(0, .2), "colour": PICKED, **more})
+    return Group({"size": Number(least, most), **WORDS, **more})
 
 
 SHADOW = Group({"x": Number(0, 6), "y": Number(0, 6), "colour": PICKED}, must=("x", "y", "colour"))

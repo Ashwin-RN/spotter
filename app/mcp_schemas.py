@@ -1667,6 +1667,9 @@ class SetLookResult(BaseModel):
     look: dict[str, Any] = Field(description="Every choice as it stands, by its input's name.")
     changed: list[str] = Field(description="The choices this call changed.")
     seen: list[str] = Field(description="The choices the example shows.")
+    own: dict[str, Any] | None = Field(default=None, description="The look in their own words, whole, as it now stands.")
+    stays: list[str] | None = Field(default=None, description="The parts of it that were not sent, and come from the look they have.")
+    came_to: list[str] | None = Field(default=None, description="What it came to. You see no card, so judge it by this.")
     dry_run: bool | None = Field(default=None, description="true: nothing is kept yet.")
     links: SettingsLinks = Field(description="Pages to offer the person.")
 

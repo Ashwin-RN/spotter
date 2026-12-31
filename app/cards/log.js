@@ -48,9 +48,29 @@ const type = Promise.all(JSON.parse(document.getElementById('fonts').textContent
 
 async function show(result) {
   await Promise.race([type, new Promise(ok => setTimeout(ok, 1500))]);
-  root.replaceChildren(places.card(cardOf(result)));
+  const card = cardOf(result);
+  root.replaceChildren(places.card(card), ...(card.steps ? [steps(card)] : []));
   broad = tall = 0;
   size();
+}
+
+/** The names of the other cards that an example of a look can be seen on, a line under the one that is drawn. */
+function steps(card) {
+  const row = document.createElement('div');
+  row.className = 'steps';
+  row.append(...card.steps.map(({ name, parts }, i) => {
+    const b = document.createElement('button'), words = document.createElement('span');
+    Object.assign(b, { type: 'button', ariaPressed: String(!i) }).append(words);
+    words.textContent = name;
+    b.onclick = () => {
+      for (const e of row.children) e.ariaPressed = String(e === b);
+      root.firstChild.replaceWith(places.card({ ...card, parts }));
+      broad = 0;
+      size();
+    };
+    return b;
+  }));
+  return row;
 }
 
 let tall = 0, broad = 0;

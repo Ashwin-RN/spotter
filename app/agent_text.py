@@ -314,6 +314,8 @@ IMPORT_STONE_WORDS = {
     "row": ("A bodyweight row: the body weight, in the call's weight_unit. With st_lb, stones and pounds as one "
             "value, such as 12 st 4 lb."),
 }
+OWN_LOOK_WORDS = ("Their look, as choices by name. Send only what they asked for: the rest of the look they have stays, and the word standard in a "
+                  "part's place gives it back to Spotter. Goes with no other choice but keep and new. guide's page own_look has the ranges.")
 IMPORT_OWN_WORDS = ("Names the rows hold that the person said to keep as their own exercises, each as the rows write "
                     "it. Only on their say. Each is made at once, a preview too, then the rows are read.")
 # The refusals of an own field as sent: (message, fix), {field} details.own or own, {name} as sent, {where} parts or
@@ -492,7 +494,8 @@ DESCRIPTIONS = {
     "set_look": (
         "Changes how Spotter's cards in the chat look, or whether one comes. Only when the person asks. Send only what they "
         "asked to change. The first call keeps nothing and draws an example: once they say yes, send the same with keep true. "
-        "standard, and cards alone, are kept at once."
+        "standard, and cards alone, are kept at once. A look they describe, such as like my paper notebook, goes in own. After its "
+        "example, keep: true alone keeps it."
     ),
     "send_feedback": (  # {cap} and {hours}: the dial's numbers, read when the server is built (descriptions)
         "Sends a note to Spotter's maker, the person who runs Spotter: a problem, something confusing, an idea. Use "
