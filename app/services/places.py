@@ -160,8 +160,8 @@ def signs(one: dict, held, thing: str, torn: Sequence[int] = (), going: bool = F
     marks = [date.fromisoformat(point[0]) for point in one["points"]]
     names = ["Today" if day == held.today else formatting.weekday(day) for day in marks] if len(marks) <= NAMED else []
     one = {**one, **({"torn": list(torn)} if torn else {}), **({"going": True} if going else {}), **({"names": names} if names else {})}
-    aims = [(held.aim(thing, day), "reach" if held.least(thing, day) else "under") for day in marks] if (
-        thing in held.every and held.every[thing].days == 1 and "goal" not in one) else []
+    aims = [(held.aim(thing, day, 1), "reach" if held.least(thing, day) else "under") for day in marks] if (
+        thing in held.every and "goal" not in one) else []
     if not any(aim is not None for aim, _ in aims):
         return one
     most = max(aim for aim, _ in aims if aim is not None)

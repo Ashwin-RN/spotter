@@ -2,26 +2,33 @@
 it, by one rule in this order.
 
 goal_id                     a change of that row: a goal's, or an amount's (amount)
-an amount of something      amount_of names a thing of targets.OF: kept to each day or week, in services/targets.py (amount)
+an amount of something      amount_of names a thing of targets.OF: kept to each day or week, in services/targets.py (amount). Any other
+                            name is of a thing of the person's own, such as a mineral or a drink, there or to be (own_amount)
 words with no number        a note of the kind aim, in services/memory.py (words)
 anything else               a goal, by its kind, in services/goals.py
 
-amount_of(data) -> (thing, the refusal)   what an amount in the call is of, None for no amount. A kind or a measurement that is one of
-                                          these by another name, such as calories or sleep_hours, is read as it.
-amount(s, user, thing, data, by, row)     sets, changes or takes away an amount, in set_goal's own locked transaction
+amount_of(data) -> (thing, the refusal)   what an amount in the call is of, OWN for one of their own, None for no amount. A kind or a
+                                          measurement that is one of the 9 by another name, such as calories or sleep_hours, is read as it.
+amount(s, user, thing, data, by, row)     sets, changes or takes away an amount, in set_goal's own locked transaction. Of a thing of their
+                                          own the number has its unit and its days in it (own_amount)
 is_words(data), words(user_id, data, by)  the person's own words, with nothing in them that Spotter counts
 
 Every answer says its shape: REACH or STAY for a goal, AMOUNT, or WORDS."""
 import re
+from typing import NamedTuple
 
-from app import formatting, links, rules, users
-from app.services import common, memory, subjects, targets
+from app import formatting, links, pieces, rules, shapes, users
+from app.services import amounts, common, food, happened, holding, memory, subjects, targets, things
+from app.thing_store import Thing
 
 REACH, STAY, AMOUNT, WORDS = "reach", "stay", "amount", "words"
 # What else says that a call is an amount of a thing: a word for it that people and older clients use.
 CALLED = {rules.name_key(name.replace("_", " ")): thing for name, thing in (
     *((thing, thing) for thing in targets.OF), ("calories", "food"), ("kcal", "food"), ("sessions", "workouts"),
     ("cardio_weekly", "cardio"), *((target.measured, thing) for thing, target in targets.OF.items() if target.measured))}
+FOOD_HAS = {"kcal": "food", **food.MACRO_NAMES}  # what a food keeps a number of in a column, as one of the 9
+OWN = "own"  # what amount_of gives for a name that is none of the 9
+NEVER_HIT = ("An amount is never hit: it stands until the person takes it away.", "To take it away, send status dropped.")
 LIMIT_OF = {"or more": "low", "or less": "high"}  # what an amount is sent as where the person said a side: at least, at most
 THE_WHOLE = "fitness"  # what words are about that name nothing Spotter knows, such as feel fitter: a note is about something
 NO_FIELD = {"target_date": "an amount is kept to every day or week, so it has no date",
@@ -38,11 +45,13 @@ NOTES_OFF = ("Not kept: there is no number in it that Spotter counts, so it woul
 def amount_of(data: dict) -> tuple[str | None, dict | None]:
     asked = data.get("amount_of")
     if common.sent(asked):
-        thing = _thing(asked)
-        return thing, None if thing else rules.error(
-            "invalid_field", f"amount_of '{rules.quote(asked)}' is not an amount Spotter keeps.",
-            f"Use one of: {', '.join(targets.OF)}. For something else, leave amount_of out and send the person's words as text.",
-            field="amount_of")
+        if not isinstance(asked, str) or len(asked) > things.WORDS:  # no name of anything
+            return None, rules.error(
+                "invalid_field", f"amount_of '{rules.quote(asked)}' is not an amount Spotter keeps.",
+                f"Use one of: {', '.join(targets.OF)}. For something else, leave amount_of out and send the person's words as text.",
+                field="amount_of")
+        in_food = None if happened._named(asked, shapes.of(shapes.NUMBER)) else amounts.KEPT.get(rules.words_key(asked))
+        return _thing(asked) or FOOD_HAS.get(in_food) or OWN, None
     if common.sent(data.get("goal_id")):
         return None, None
     kind = data.get("kind")
@@ -53,12 +62,164 @@ def _thing(name) -> str | None:
     return CALLED.get(rules.name_key(name.replace("_", " "))) if isinstance(name, str) else None
 
 
+# ---------------------------------------------------------------- a thing of their own
+
+SAID = re.compile(r"\s*([-+]?[0-9][0-9.,]*)\s*(.*?)\s*(?:(?:\b(?:a|an|per|each|every)\s+|/\s*)(day|week)|\b(daily|weekly))?\s*", re.IGNORECASE | re.DOTALL)
+_THOUSANDS = re.compile(r"[-+]?[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]*)?")
+
+
+class _Asked(NamedTuple):
+    """What a call says of an amount. field: where its number was sent. days: None where it says none."""
+    field: str
+    raw: object
+    number: object
+    unit: str
+    days: int | None
+    side: str | None
+
+
+def _asked(data: dict, given: dict) -> _Asked:
+    """"400 mg", "14 units a week" or 400."""
+    field, raw = next(iter(given.items()), ("low", None))
+    found = SAID.fullmatch(raw) if isinstance(raw, str) else None
+    number, unit, every, each = found.groups() if found else (raw, "", None, None)
+    if found and _THOUSANDS.fullmatch(number):
+        number = number.replace(",", "")
+    side = next((side for side, limit in LIMIT_OF.items() if limit == field), targets.WAYS.get(data.get("direction")))
+    return _Asked(field, raw, number, unit, {"day": 1, "daily": 1, "week": 7, "weekly": 7}.get((every or each or "").casefold()), side)
+
+
+def own_amount(s, user, data: dict, by: str, row=None) -> dict:
+    """All of it or none: a target that is refused starts no thing. row: as amount's."""
+    if (data.get("status") or None) not in (None, "open", "dropped"):
+        return rules.error("invalid_field", *NEVER_HIT, field="status")
+    out, err = amounts.whole_or_none(s, _own_amount, user, data, by, row)
+    return err or out
+
+
+def _meant(s, user_id: int, name: str, unit: str):
+    """The thing of theirs a name is of. What a food or a pill holds comes first, and a mass is of nothing else."""
+    sorts = (things.SUBSTANCE,) if things.one_unit(unit) in things.IN_MCG else (things.SUBSTANCE, things.OWN)
+    return next(filter(None, (things.find(s, user_id, name, sort) for sort in sorts)), None)
+
+
+def named_by(s, row, thing: str, data: dict) -> bool:
+    """Whether an amount's row is of what amount_of names. thing: as amount_of gives it."""
+    if thing != OWN:
+        return targets.thing_of(row) == thing
+    named = (things.find(s, row.user_id, data["amount_of"], sort) for sort in things.SORTS)
+    return targets.thing_of(row) in {things.id_of(one) for one in named if one is not None}
+
+
+def _adds_up(s, user_id: int, name: str) -> bool:
+    """Whether a name that is of no thing of theirs can become one: what Spotter keeps by it is no reading, such as a mood or a waist."""
+    kind = rules.match_kind(name)[0] or next((kind for kind, word in rules.KIND_WORDS.items() if rules.name_key(word) == rules.name_key(name)), None)
+    return not (happened._named(name, shapes.of(shapes.NUMBER)) or kind or _is_weight(name) or happened.named(s, user_id, name))
+
+
+def _is_weight(name: str) -> bool:
+    return rules.name_key(name) in {rules.name_key(word) for word in ("weight", *pieces.ALSO["weight"])}
+
+
+def _own_amount(s, user, data: dict, by: str, row) -> tuple[dict | None, dict | None]:
+    no = lambda *said, field="amount_of", code="invalid_field": (None, rules.error(code, *said, field=field))  # noqa: E731
+    today, status = users.today_for(user), data.get("status") or None
+    given = {name: data[name] for name in ("target_value", *LIMIT_OF.values()) if common.sent(data.get(name))}
+    if len(given) > 1:
+        return no("An amount has one number.", "Ask which one they want: at least, low alone, or at most, high alone.", field=list(given)[-1])
+    asked, had = _asked(data, given), holding.before(s, user.id)
+    every, stands = targets.every(s, user), targets.held(s, user, today).on(today)
+    thing, name = (s.get(Thing, every[targets.thing_of(row)].thing), None) if row is not None else (None, data.get("amount_of"))
+    if thing is None:
+        name, err = things.line(name, "amount_of")
+        if err:
+            return None, {**err, "field": "amount_of"}
+        thing = _meant(s, user.id, name, asked.unit)
+        if thing is None and not _adds_up(s, user.id, name):
+            return no(f"'{rules.quote(name)}' does not add up over a day, so it takes no target.", things.WROTE_NOTHING)
+    held = every.get(things.id_of(thing)) if thing is not None else None
+    was = stands.get(held.column) if held else None
+    stood = held if was is not None else None
+    before = stood and stood.said(was, stands.side(stood.column))
+    if status == "dropped":
+        if held is None:
+            return no(f"There is no target on {rules.quote(name or thing.name)}.", things.WROTE_NOTHING)
+        moved = targets.put_own(s, user, thing, None, by)
+        said = f"Taken away: {before}. The days it held for keep it." if moved else f"There was no {held.word.lower()}."
+        return _own_answer(s, user, thing, said, was, _own_undo(s, user, thing, stood, was, stands) if moved else None, data), None
+    if not given:
+        if row is None or status != "open":
+            return no(f"The amount of {rules.quote(name or thing.name)} is missing.", f"{things.WROTE_NOTHING} Send low for at least, high for at most.",
+                      field="low", code="missing_field")
+        asked = asked._replace(number=row.target_value, side=targets.WAYS[row.direction], days=held.days)  # as it was
+    if thing is None and not asked.unit:
+        return no(f"'{rules.quote(name)}' is not an amount Spotter keeps yet, and '{rules.quote(asked.raw)}' has no unit.",
+                  'Nothing was started. Ask them which unit, then send it with the number, such as "400 mg".')
+    side = asked.side or (stands.side(stood.column) if stood else None)
+    if side is None:
+        return no(f"At least or at most {rules.quote(asked.raw)}?", f"{things.WROTE_NOTHING} Send low for at least, high for at most.", field="low")
+    value, err = amounts.number(asked.number, "amount", name or thing.name, above=side == "or more")  # at most 0 is none at all
+    if err:
+        return None, {**err, "field": asked.field}
+    if thing is None:
+        thing, err = things.make(s, user.id, name, things.SUBSTANCE, asked.unit)
+        if err:
+            return None, err
+        thing = holding.read_as(s, thing)
+    if thing.sort == things.SUBSTANCE:
+        turned, err = things.in_unit(value, asked.unit or thing.unit, thing.unit)
+        if err:
+            return None, {**err, "field": asked.field}
+        value = float(turned)
+    if thing.followed == things.NOT_FOLLOWED:
+        things.follow(s, thing, things.IN_FOOD_TOO if thing.sort == things.SUBSTANCE else things.WHEN_TAKEN, by)
+    days = asked.days or (stood.days if stood else 1)
+    moved = targets.put_own(s, user, thing, value, by, side, days)
+    now = targets.every(s, user)[things.id_of(thing)]
+    says, extra = now.said(value, side), ""
+    if thing.sort == things.OWN:
+        extra = f"Each one they log is kind taken, name {rules.quote(thing.name)}, count."
+    said = f"Saved: {says}, from {formatting.day(today, today)}." if moved else f"Set already: {says}."
+    if moved and stood:
+        each = "" if stood.days == days else " a week" if stood.days == 7 else " a day"
+        said += f" It was {stood.show(was)}{each} {stands.side(stood.column)}."
+    if thing.sort == things.SUBSTANCE:
+        said += " Counts food and what you take." if thing.followed == things.IN_FOOD_TOO else " Counts what you take. Food is not counted."
+    news, _ = holding.news(s, user.id, had)
+    back = f"To take back both: set_goal as undo has it, then delete_entry, kind thing, entry_id {thing.id}." if thing.id not in had else ""
+    out = _own_answer(s, user, thing, said, was, _own_undo(s, user, thing, stood, was, stands) if moved else None, data, says, holding.plain(value))
+    return {**out, **holding.said(news, back, extra)}, None
+
+
+def _own_undo(s, user, thing, stood, was, stands) -> dict:
+    """What set_goal takes to put it back as it was. By its row: 2 things of theirs can have 1 name."""
+    row = {"goal_id": targets.row(s, user.id, things.id_of(thing)).id}
+    if stood is None:
+        return {**row, "status": "dropped"}
+    return {**row, LIMIT_OF[stands.side(stood.column)]: f"{stood.show(was)} a {'week' if stood.days == 7 else 'day'}"}
+
+
+def _own_answer(s, user, thing, said: str, was, undo: dict | None, data: dict, says: str | None = None, value=None) -> dict:
+    row = targets.row(s, user.id, things.id_of(thing))
+    return {"kind": "goal", "shape": AMOUNT, "id": row.id, "saved": said, "summary": said,
+            "amount": {"of": thing.name, "value": value, "was": was, "says": says, "revision": row.revision, "undo": undo},
+            "warnings": _ignored(data), "links": {"goals": links.page("goals")}}
+
+
+def _ignored(data: dict) -> list[str]:
+    return [f"{name} was ignored: {why}." for name, why in NO_FIELD.items() if common.sent(data.get(name))]
+
+
+# ---------------------------------------------------------------- one of the 9
+
+
 def amount(s, user, thing: str, data: dict, by: str, row=None) -> dict:
     """row: the amount's own, for a call that names it by goal_id."""
+    if thing not in targets.OF:
+        return own_amount(s, user, data, by, row)
     target, status, today = targets.OF[thing], data.get("status") or None, users.today_for(user)
     if status not in (None, "open", "dropped"):
-        return rules.error("invalid_field", "An amount is never hit: it stands until the person takes it away.",
-                           "To take it away, send status dropped.", field="status")
+        return rules.error("invalid_field", *NEVER_HIT, field="status")
     stands = targets.held(s, user, today).on(today)
     was, had, words = targets.now(s, user).get(thing), stands.side(thing), stands.words.get(target.column)
     given = {name: data[name] for name in ("target_value", *LIMIT_OF.values()) if common.sent(data.get(name))}
@@ -95,7 +256,7 @@ def amount(s, user, thing: str, data: dict, by: str, row=None) -> dict:
                        "revision": kept and kept.revision,
                        "undo": _undo(thing, was, words, on.words.get(target.column)) if moved else None,
                        **({"stood": stood} if value is not None and was is not None and (value, side) != (was, had) else {})},
-            "warnings": [f"{name} was ignored: {why}." for name, why in NO_FIELD.items() if common.sent(data.get(name))],
+            "warnings": _ignored(data),
             "links": {"goals": links.page("goals")}}
 
 

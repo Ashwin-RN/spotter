@@ -258,7 +258,7 @@ class _Days:
         """One day of a thing where there are too few for a picture. Only a day that is whole stands against its target."""
         row, now, aim = {"id": day.isoformat(), "name": formatting.days(day, day, self.today)}, thing.figure(day), None
         if day not in thing.left:
-            aim = self.targets.aim(thing.aim, day) if thing.aim in self.targets.every else None
+            aim = self.targets.aim(thing.aim, day, 1) if thing.aim in self.targets.every else None
         elif why := thing.why(day):
             now["note"] = cards._capital(", ".join(filter(None, (now.get("note"), why))))
         if aim is None:

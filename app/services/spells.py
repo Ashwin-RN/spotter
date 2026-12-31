@@ -127,7 +127,7 @@ def _targets(s, user, today: date, page: bool) -> Iterable[Spell]:
         since = held.changes(thing)
         for (value, day), (_, after) in zip(since, [*since[1:], (None, None)]):
             yield Spell("target", f"{ref}-{day.isoformat()}", day, after and after - _DAY, target.word,
-                        _aim(thing, target, value), kind=ref)
+                        _aim(thing, held.on(day).every[thing], value), kind=ref)
 
 
 def _aim(thing: str, target: targets.Target, value: float | None) -> str:

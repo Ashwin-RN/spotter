@@ -702,6 +702,8 @@ def _undo_edit(s, user: User, kind: str, row, by) -> dict:
     facts = fitness_store.plan_facts(row)
     keep_version(s, row, by, "undo")
     put_back(s, row, values)
+    if kind == "goal":
+        things.follow_aimed(s, user_id, by)
     if model in EDITS and "dedupe_key" not in values and row.logged_by != IMPORTED:  # a version with no key of its own
         row.dedupe_key = own.key(row)
         s.flush()

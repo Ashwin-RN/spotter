@@ -14,6 +14,7 @@ now(s, user)               {thing: its value} of those that are set
 said(thing, value)         "10,000 steps a day or more", in one way everywhere
 check(thing, value)        a value as it is kept, or what is wrong with it
 put(s, user, thing, value, by) -> bool   sets one, None takes it away: whether anything changed. In the caller's locked transaction.
+                           put_own is the same for a thing of their own, which has 1 target whichever side it has.
 settings(user), aim(user, thing)   the six that are settings of the account too, and one of them
 changed(s, user, values)   put's, before it sets one of those six: each that moves is written down, dated the
                            person's own day, in the zone they have as they make the change. The first time one
@@ -256,16 +257,33 @@ def put(s, user: User, thing: str, value: float | None, by: str, word=KEEP) -> b
                            status="open", text="", details=details.dump({"of": thing})))
             s.flush()
         return value is not None
-    new = {"target_value": row.target_value if value is None else value, "status": "dropped" if value is None else "open",
-           "direction": way}
+    return _moved(s, row, today, by, target_value=row.target_value if value is None else value,
+                  status="dropped" if value is None else "open", direction=way)
+
+
+def _moved(s, row: PlanGoal, today: date, by: str, **new) -> bool:
+    """An amount's row as it is from today on, with what it was kept: whether anything changed."""
     if all(getattr(row, column) == held for column, held in new.items()):
         return False
     before = plan_facts(row)
     common.keep_version(s, row, by)
-    for column, held in {**new, "closed_at": db.utcnow() if value is None else None}.items():
+    for column, held in {**new, "closed_at": None if new["status"] == "open" else db.utcnow()}.items():
         setattr(row, column, held)
     s.flush()
     note_changes(s, row, today, before)
+    s.flush()
+    return True
+
+
+def put_own(s, user: User, thing: Thing, value: float | None, by: str, side: str = "", span: int = 1) -> bool:
+    """thing: as it is read now. side and span: what it is from now on, for one that is set."""
+    row, today = _all(s, user.id).rows.get(things.id_of(thing)), users.today_for(user)
+    if value is None:
+        return row is not None and _moved(s, row, today, by, status="dropped")
+    new = {"target_value": value, "status": "open", "direction": WAY_OF[side], "details": details.dump({SPAN: span} if span != 1 else {})}
+    if row is not None:
+        return _moved(s, row, today, by, **new)
+    s.add(PlanGoal(user_id=user.id, kind=AMOUNT, unit="own", thing_id=thing.id, start_value=0.0, start_date=today, text="", **new))
     s.flush()
     return True
 
@@ -352,11 +370,11 @@ def _rows(s, user_id: int) -> list[TargetChange]:
     return list(s.scalars(select(TargetChange).where(TargetChange.user_id == user_id)))
 
 
-def _dated(row: PlanGoal, changes: Iterable[PlanChange]) -> dict[date | None, tuple[float | None, str]]:
-    """{the day, None where nobody knows it: (the value, its side) from then on} of an amount's row. changes: its own, the newest
+def _dated(row: PlanGoal, changes: Iterable[PlanChange]) -> dict[date | None, tuple[float | None, str, int]]:
+    """{the day, None where nobody knows it: (the value, its side, for how many days it is) from then on} of an amount's row. changes: its own, the newest
     first. One made before another is never dated after it, as it is when the person's day went back with their zone between the two."""
-    value, status, way, out, latest = row.target_value, row.status, row.direction, {}, date.max
-    held = lambda: (value if status == "open" else None, WAYS[way])  # noqa: E731
+    value, status, way, span, out, latest = row.target_value, row.status, row.direction, details.load(row.details).get(SPAN, 1), {}, date.max
+    held = lambda: (value if status == "open" else None, WAYS[way], span)  # noqa: E731
     for change in changes:
         latest = min(latest, change.on_date)
         out.setdefault(latest, held())  # of two on one day, the later
@@ -366,6 +384,8 @@ def _dated(row: PlanGoal, changes: Iterable[PlanChange]) -> dict[date | None, tu
             status = change.old
         elif change.field == "direction":
             way = change.old
+        elif change.field == SPAN:
+            span = int(change.old)
     out.setdefault(None if details.load(row.details).get("before") else min(latest, row.start_date), held())
     return out
 
@@ -377,21 +397,26 @@ def meets(side: str, figure: float, aim: float, seen: Callable[[float], float] =
 
 class Held:
     """Every target on every day, for one person. now: {target: its value or None}. changed_on: {target: {day: (the value, the side
-    they said or None) from then on}}, None for the day of one that held before anything was written down."""
+    they said or None, and of a thing of their own for how many days it is) from then on}}, None for the day of one that held before anything was written down."""
 
     def __init__(self, now: Mapping[str, float | None], changed_on: Mapping[str, Mapping[date | None, tuple]], today: date,
                  up: Callable[[str], list[tuple[date, bool]]] = lambda kind: [], every: Mapping[str, Target] = OF):
         self.now, self.today, self._up = dict(now), today, lru_cache(maxsize=None)(up)  # read when a side is first asked for
         self.every = every
         (self._first, self._later), (self._first_word, self._words) = (_line(changed_on, today, part) for part in (0, 1))
+        own = {target.column for target in every.values() if target.thing}
+        self._first_span, self._spans = _line({name: days for name, days in changed_on.items() if name in own}, today, 2)
 
     def on(self, day: date) -> dict:
-        """{target: its value that day, or None for no target}. One that was never set may be absent: aim has any."""
+        """{target: its value that day, or None for no target}. One that was never set may be absent: aim has any. Its every has each
+        for as many days as it was then."""
+        every = self.every if not self._spans else {name: target._replace(days=_at(
+            self._spans.get(target.column), day, self._first_span.get(target.column, target.days))) for name, target in self.every.items()}
         words = {name: word for name in {*self._first_word, *self._words}
                  if (word := _at(self._words.get(name), day, self._first_word.get(name)))}
         if not self._later or day >= self.today:
-            return as_aims(self.now, self._went_up(day), words, self.every)
-        return as_aims({name: self._then(name, day) for name in self.now}, self._went_up(day), words, self.every)
+            return as_aims(self.now, self._went_up(day), words, every)
+        return as_aims({name: self._then(name, day) for name in self.now}, self._went_up(day), words, every)
 
     def _went_up(self, day: date) -> Callable[[str], bool]:
         def up(kind: str) -> bool:
@@ -406,14 +431,16 @@ class Held:
     def least(self, thing: str, day: date | None = None) -> bool:
         return self.on(day or self.today).least(thing)
 
-    def aim(self, thing: str, day: date | None = None) -> float | None:
-        """What the target of a thing is, or was on a day. None for none."""
-        return (self.now if day is None else self.on(day)).get(self.every[thing].column)
+    def aim(self, thing: str, day: date | None = None, days: int | None = None) -> float | None:
+        """What the target of a thing is, or was on a day. None for none. days: for how many days it has to be, those it is for now
+        where nothing is said: a figure of a day never stands against a target of a week."""
+        on = self.on(day or self.today)
+        return on.get(self.every[thing].column) if on.every[thing].days == (days or self.every[thing].days) else None
 
     def earlier(self, first: date, last: date) -> list[tuple[date, date, dict]]:
         """(first day, last day, {target: its value then}) of each stretch of days in the range whose targets were not
         those of now, in order, each with the targets that differ and no other."""
-        starts = sorted({first, *(day for changes in (*self._later.values(), *self._words.values(), *(
+        starts = sorted({first, *(day for changes in (*self._later.values(), *self._words.values(), *self._spans.values(), *(
             self._up(target.turns) for target in self.every.values() if target.turns)) for day, _ in changes if first < day <= last)})
         today = self.on(self.today)
         out = []
@@ -422,7 +449,8 @@ class Held:
             if end >= self.today:
                 end = self.today - timedelta(days=1)
             then = self.on(start)
-            other = {name: value for name, value in then.items() if value != self.now[name]}
+            apart = {target.column for name, target in self.every.items() if target.days != then.every[name].days}
+            other = {name: value for name, value in then.items() if value != self.now[name] or value is not None and name in apart}
             if sides := {thing: then.side(thing) for thing, target in self.every.items()
                          if then.get(target.column) is not None and then.side(thing) != today.side(thing)}:
                 other["sides"] = sides
@@ -444,7 +472,7 @@ class Held:
         out = {name: value for name, value in values.items() if name not in {"sides", *(self.every[name].column for name in own)}}
         rest = {name: side for name, side in sides.items() if name not in own}
         return out | ({"sides": rest} if rest else {}) | {"amounts": {self.every[name].called: (
-            None if (aim := on.get(self.every[name].column)) is None else self.every[name].said(aim, on.side(name))) for name in own}}
+            None if (aim := on.get(self.every[name].column)) is None else on.every[name].said(aim, on.side(name))) for name in own}}
 
     def met(self, name: str, figures: Mapping[date, float], seen: Callable[[float], float] = float) -> tuple[int, int, int]:
         """(how many met the target, how many had one, how many had none) of these figures, each by the target of its day. A
@@ -456,18 +484,22 @@ class Held:
 
     def of(self, name: str, days: Iterable[date]) -> list[tuple[float | None, date | None, str]]:
         """(the target, the day it was set or turned, its side) for each target these days had, in order, each change its own. (None,
-        the day) is one cleared. The day is None where it is not known: before the first change that was kept."""
-        held = groupby((self.aim(name, day), self._since(name, day), self.side(name, day)) for day in sorted(days))
+        the day) is one cleared. The day is None where it is not known: before the first change that was kept. One for other days than now
+        is none of these."""
+        held = groupby((self.aim(name, day), self._since(name, day), self.side(name, day))
+                       if self.on(day).every[name].days == self.every[name].days else (None, None, "") for day in sorted(days))
         return [one for one, _ in held if one[:2] != (None, None)]  # neither a target nor one cleared
 
     def changes(self, name: str) -> list[tuple[float | None, date]]:
         """(the value, the day it was set) of each change of a target, in order. None for one that took it away."""
-        return [(_plain(value), day) for day, value in self._later.get(self.every[name].column, ())]
+        column = self.every[name].column
+        days = sorted({day for day, _ in (*self._later.get(column, ()), *self._spans.get(column, ()))})
+        return [(_plain(_at(self._later.get(column), day, self._first.get(column))), day) for day in days]
 
     def _since(self, name: str, day: date) -> date | None:
         """The day a target became what it was on a day: the later of its value's and the last its side turned, by whatever turned it."""
         column, turns_with, before = self.every[name].column, self.every[name].turns, timedelta(days=1)
-        value = max((on for on, _ in self._later.get(column, ()) if on <= day), default=None)
+        value = max((on for on, _ in (*self._later.get(column, ()), *self._spans.get(column, ())) if on <= day), default=None)
         turns = {on for on, _ in (*self._words.get(column, ()), *(self._up(turns_with) if turns_with else ())) if on <= day}
         turned = next((on for on in sorted(turns, reverse=True) if self.side(name, on) != self.side(name, on - before)), None)
         return max(filter(None, (value, turned if self.aim(name, day) is not None else None)), default=None)
