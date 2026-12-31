@@ -213,18 +213,17 @@ def edit(s, user: User, thing: Thing, changes: dict, by: str) -> dict:
 
 
 def _edit(s, user: User, thing: Thing, changes: dict, by: str) -> tuple[dict | None, dict | None]:
-    before, was, figures, had = view(thing), _stands(thing), holding.figures(s, thing), holding.before(s, user.id)
+    before, was, figures, had = view(thing), _stands(thing), amounts.figures_of_one(s, user.id), holding.before(s, user.id)
     common.keep_version(s, thing, by, of_amounts="holds" in changes)  # the 1 version of the call: no step keeps its own
     errors = [err for field, step in STEPS.items() if field in changes for err in [step(s, thing, changes[field])[1]] if err]
     told, wrong = amounts.sent(changes.get("holds"), changes.get("per"))
     errors += wrong
-    wrote, filled = None, 0
-    if told and not errors:
-        out, err = amounts.holds(s, thing, told, by, over=True, versioned=True)
-        errors += [err] if err else []
-        wrote, filled = out or (None, 0)
     if errors:
         return None, rules.combine(errors)
+    wrote, err = amounts.corrected(s, thing, told) if told else (None, None)
+    filled, err = (None, err) if err else amounts.fill(s, user.id, figures, by)
+    if err:
+        return None, err
     things.follow_named(s, thing, holding.held(s, thing), by)
     now, label = _stands(thing), common.KIND_LABELS[KIND][0].capitalize()
     changed = [field for field in CAN_CHANGE if was.get(field) != now.get(field)]
@@ -233,14 +232,20 @@ def _edit(s, user: User, thing: Thing, changes: dict, by: str) -> tuple[dict | N
             "summary": f"{label} changed: {'. '.join(_said(field, was, now, thing) for field in changed)}." if changed else
                        f"{label}: nothing changed. Every value given is already stored.",
             "links": _links(user), **holding.said(
-                *([holding.stays(s, wrote.kept), holding.earlier(s, thing, figures), holding.filled(filled),
-                   holding.left_out(thing, told, wrote.elsewhere)] if wrote else []), news)}, None
+                holding.stays(s, wrote.kept) if wrote else "", holding.earlier(s, thing, figures),
+                holding.filled(filled) if wrote else holding.filled_from(s, thing, filled),
+                holding.left_out(thing, told, wrote.elsewhere) if wrote else "", news)}, None
+
+
+def _undone(s, thing: Thing, figures: dict, by: str) -> tuple[int | None, dict | None]:
+    _, err = things.undo(s, thing, by)
+    return (None, err) if err else amounts.fill(s, thing.user_id, figures, by)
 
 
 def undo(s, thing: Thing, by: str) -> dict:
     """restore_entry's answer with undo_edit, for a thing."""
-    was, figures = view(thing), holding.figures(s, thing)
-    _, err = things.undo(s, thing, by)
+    was, figures = view(thing), amounts.figures_of_one(s, thing.user_id)
+    filled, err = amounts.whole_or_none(s, _undone, thing, figures, by)
     if err:
         return err
     now, label = view(thing), common.KIND_LABELS[KIND][0].capitalize()
@@ -249,7 +254,7 @@ def undo(s, thing: Thing, by: str) -> dict:
         return {**out, "undone": False, "duplicate": True, "summary": f"{label}: the last edit was already undone, so nothing changed.",
                 "note": "There is nothing more to undo. To change it, use edit_entry."}
     return {**out, "undone": True, "duplicate": False, "before": was, "summary": f"{label}: the edit was undone.",
-            **holding.said(holding.earlier(s, thing, figures))}
+            **holding.said(holding.earlier(s, thing, figures), holding.filled_from(s, thing, filled))}
 
 
 # ---------------------------------------------------------------- deleting one

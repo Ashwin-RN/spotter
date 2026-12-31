@@ -6,8 +6,10 @@ first     the amounts a new entry comes with. One of something taken has what th
           entry alone.
 add       an amount where there is none, or none known. One that has a figure stays as it is, an estimate too, and is handed back.
 change    an amount written over. One sent with no figure leaves a figure as it is, unless it was said that none is known.
-holds     what 1 of a thing holds, said after it was first taken: add or change, and each earlier entry of it that has no figure takes
-          one that came where none was known. A figure in place of another counts from then on, and no earlier entry moves.
+of_one    what 1 of each thing taken holds, by every name read as it.
+holds     what 1 of a thing holds, said after it was first taken: add or change, then fill. corrected: the same as a step of an edit.
+fill      each earlier entry that has no figure takes one that came where none was known, with a label, a join or an undo. A figure in
+          place of another counts from then on, and no earlier entry moves.
 planned   what change would write, worked out and not written: for an edit of more than the amounts, whose one version is its own.
 moved     what each figure of an entry says once there is more or less of the same, for an edit of how much there was.
 load      each amount of the live entries of some days, food and what was taken alike. The one read of them.
@@ -329,18 +331,19 @@ def _all_copied(s, held: Iterable[Amount], count: float) -> tuple[list[dict] | N
     return (None, err) if err else ([columns for columns, _ in out], None)
 
 
-def _made_of(s, row) -> tuple | None:
-    """(what a new entry is some of, how many of it), or None for a food of its own."""
+def _made_of(s, row) -> tuple[list[Amount], float] | None:
+    """(what 1 of what an entry is some of holds, how many of it there are), or None for a food of its own."""
     if isinstance(row, Tally):
-        return s.get(Thing, things.roots(s, row.user_id)[row.thing_id]), row.value
-    return (s.get(FoodSaved, row.saved_food_id), row.servings) if isinstance(row, FoodLog) and row.saved_food_id is not None else None
+        return of_one(s, row.user_id, s.get(Thing, row.thing_id))[row.thing_id], row.value
+    if isinstance(row, FoodLog) and row.saved_food_id is not None:
+        return amounts_of(s, [s.get(FoodSaved, row.saved_food_id)])[row.saved_food_id], row.servings
+    return None
 
 
 def _first(s, row, told: Iterable[Told], count: float | None) -> tuple[Wrote | None, dict | None]:
     made_of = _made_of(s, row)
     if made_of is not None:
-        one, many = made_of
-        new, err = _all_copied(s, amounts_of(s, [one])[one.id], many)
+        new, err = _all_copied(s, *made_of)
         if err:
             return None, err
         if isinstance(row, FoodLog):  # on a food no per is the whole of it, and these figures are for 1 serving
@@ -354,8 +357,7 @@ def moved(s, row, was: float, now: float, every: bool) -> tuple[dict[int, dict |
     it holds is worked out from that again. An estimate, or with every each other one, goes by how much the count moved. Any other was
     said of what there was, so it stays."""
     made_of, roots, out = _made_of(s, row), things.roots(s, row.user_id), {}
-    one_holds = {} if made_of is None else {
-        roots[one.thing_id]: one.value for one in things.standing(roots, amounts_of(s, [made_of[0]])[made_of[0].id])}
+    one_holds = {} if made_of is None else {roots[one.thing_id]: one.value for one in made_of[0] if one.value is not None}
     for amount in (amount for amount in amounts_of(s, [row])[row.id] if amount.value is not None):
         one = one_holds.get(roots[amount.thing_id])
         again = one is not None and isclose(one * was, amount.value)
@@ -376,12 +378,33 @@ def _known_of(roots: dict[int, int], held: Iterable[Amount]) -> set[int]:
     return {roots[one.thing_id] for one in held if one.value is not None}
 
 
-def _fill(s, thing: Thing, found: list[Amount], by: str) -> tuple[int | None, dict | None]:
-    """Each live entry of a thing with no figure for one of these takes it. How many did."""
-    roots, filled = things.roots(s, thing.user_id), 0
-    same = [each for each, root in roots.items() if root == roots[thing.id]]
-    entries = s.scalars(select(Tally).where(Tally.user_id == thing.user_id, Tally.deleted_at.is_(None), Tally.thing_id.in_(same))
-                        .order_by(Tally.id)).all() if found else []
+def of_one(s, user_id: int, group: Thing | None = None) -> dict[int, list[Amount]]:
+    """{each thing taken: what 1 of it holds}: what any name read as it holds, the one they are read as first, so a figure beside
+    another gives way to that one's. group: only what is read as this one."""
+    roots = things.roots(s, user_id)
+    names = select(Thing).where(Thing.user_id == user_id, Thing.sort == things.OWN)
+    if group is not None:
+        names = names.where(Thing.id.in_([each for each, root in roots.items() if root == roots[group.id]]))
+    rows = sorted(s.scalars(names), key=lambda row: (roots[row.id] != row.id, row.id))
+    held, out = amounts_of(s, rows), {roots[row.id]: {} for row in rows}
+    for row in rows:
+        ours = out[roots[row.id]]
+        known = _known_of(roots, ours.values())
+        ours |= {one.thing_id: one for one in held[row.id]
+                 if roots[one.thing_id] not in known and (one.value is not None or one.thing_id not in ours)}
+    return {row.id: list(out[roots[row.id]].values()) for row in rows}
+
+
+def figures_of_one(s, user_id: int, group: Thing | None = None) -> dict[int, dict[int, float]]:
+    """{each thing taken: {each thing 1 of it has a figure for: that figure}}."""
+    return {at: {one.thing_id: one.value for one in held if one.value is not None} for at, held in of_one(s, user_id, group).items()}
+
+
+def _fill(s, thing_id: int, found: list[Amount], roots: dict[int, int], user_id: int, by: str) -> tuple[int | None, dict | None]:
+    """Each live entry under one name with no figure for one of these takes it. How many did."""
+    filled = 0
+    entries = s.scalars(select(Tally).where(Tally.user_id == user_id, Tally.deleted_at.is_(None), Tally.thing_id == thing_id)
+                        .order_by(Tally.id)).all()
     for rows in batched(entries, ROWS_AT_ONCE):
         held, changes = amounts_of(s, rows), []
         for row in rows:
@@ -398,22 +421,35 @@ def _fill(s, thing: Thing, found: list[Amount], by: str) -> tuple[int | None, di
     return filled, None
 
 
-def _holds(s, thing: Thing, told: Iterable[Told], by: str, over: bool, versioned: bool) -> tuple[tuple[Wrote, int] | None, dict | None]:
-    known = _known_of(things.roots(s, thing.user_id), amounts_of(s, [thing])[thing.id])
-    out, err = _write(s, thing, told, 1, None if versioned else by, over)
-    if err:
-        return None, err
-    roots = things.roots(s, thing.user_id)  # with what the write made
-    filled, err = _fill(s, thing, [one for one in amounts_of(s, [thing])[thing.id]
-                                   if one.value is not None and roots[one.thing_id] not in known], by)
+def fill(s, user_id: int, before: dict[int, dict[int, float]], by: str, group: Thing | None = None) -> tuple[int | None, dict | None]:
+    """Whatever brought it, a label, a join or an undo: where 1 of a thing has a figure it had not, each earlier entry with none takes
+    it. before: figures_of_one, from the start of the change. How many entries did."""
+    roots, filled = things.roots(s, user_id), 0
+    for thing_id, held in of_one(s, user_id, group).items():
+        had = {roots[each] for each in before.get(thing_id, ())}
+        found = [one for one in held if one.value is not None and roots[one.thing_id] not in had]
+        count, err = _fill(s, thing_id, found, roots, user_id, by) if found else (0, None)
+        if err:
+            return None, err
+        filled += count
+    return filled, None
+
+
+def _holds(s, thing: Thing, told: Iterable[Told], by: str, over: bool) -> tuple[tuple[Wrote, int] | None, dict | None]:
+    before = figures_of_one(s, thing.user_id, thing)
+    out, err = _write(s, thing, told, 1, by, over)
+    filled, err = (None, err) if err else fill(s, thing.user_id, before, by, thing)
     return (None, err) if err else ((out, filled), None)
 
 
-def holds(s, thing: Thing, told: Iterable[Told], by: str, *, over: bool = False,
-          versioned: bool = False) -> tuple[tuple[Wrote, int] | None, dict | None]:
-    """((what was written of the thing, how many earlier entries took a figure), None). over: as change, and else as add. versioned: the
-    thing's version is kept already, for an edit of more than what it holds."""
-    return whole_or_none(s, _holds, thing, told, by, over, versioned)
+def holds(s, thing: Thing, told: Iterable[Told], by: str, *, over: bool = False) -> tuple[tuple[Wrote, int] | None, dict | None]:
+    """((what was written of the thing, how many earlier entries took a figure), None). over: as change, and else as add."""
+    return whole_or_none(s, _holds, thing, told, by, over)
+
+
+def corrected(s, thing: Thing, told: Iterable[Told]) -> tuple[Wrote | None, dict | None]:
+    """What 1 of a thing holds, as one step of an edit, which keeps the version and fills once all its steps are done."""
+    return whole_or_none(s, _write, thing, told, 1, None, True)
 
 
 # ---------------------------------------------------------------- reading
@@ -437,10 +473,11 @@ def entries_of(s, thing: Thing) -> Entries:
 
 
 def with_figure(s, thing: Thing, of: Iterable[int]) -> int:
-    """How many live entries of something taken have a figure of their own for any of these things, by their ids."""
-    roots = things.roots(s, thing.user_id)
-    same, wanted = ([each for each, root in roots.items() if root in ends]
-                    for ends in ({roots[thing.id]}, {roots[each] for each in of}))
+    """How many live entries of something taken, under its name or one joined to it, have a figure of their own for any of these things,
+    by their ids."""
+    roots, same = things.roots(s, thing.user_id), things.joined_to(s, thing)
+    ends = {roots[each] for each in of}
+    wanted = [each for each, root in roots.items() if root in ends]
     return s.scalar(select(func.count(Tally.id.distinct())).join(Amount, and_(
         Amount.user_id == Tally.user_id, getattr(Amount, link(Tally)) == Tally.id)).where(
         Tally.user_id == thing.user_id, Tally.deleted_at.is_(None), Tally.thing_id.in_(same), Amount.thing_id.in_(wanted),

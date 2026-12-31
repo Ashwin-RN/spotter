@@ -73,7 +73,10 @@ def figures(s, row) -> dict[int, float]:
 
 def in_words(s, row) -> str:
     """The amounts of a row that have a figure, in words; '' for none. Many are counted, known or not."""
-    each = held(s, row)
+    return _in_words(held(s, row))
+
+
+def _in_words(each: list[tuple[Amount, Thing]]) -> str:
     if len(each) > SAID_EACH:
         return f"{formatting.show(len(each), 'count')} things in it"
     return _joined([_amount(one, thing) for one, thing in each if one.value is not None])
@@ -217,15 +220,26 @@ def unsaved(names: list[str]) -> str:
     return f"How much {each} it holds was not saved. Send holds again with no count." if names else ""
 
 
-def earlier(s, thing: Thing, had: dict[int, float]) -> str:
-    """That what was logged keeps its figure where the thing's own changed, or ''. had: figures, from before the change."""
-    now = figures(s, thing)
-    count = amounts.with_figure(s, thing, [at for at, value in had.items() if now.get(at) != value])
+def earlier(s, thing: Thing, before: dict[int, dict[int, float]]) -> str:
+    """That what was logged keeps its figure where what 1 of the thing holds changed, or ''. before: amounts.figures_of_one, from the
+    start of the change."""
+    roots = things.roots(s, thing.user_id)
+    was, now = ({roots[at]: value for at, value in each.get(thing.id, {}).items()}
+                for each in (before, amounts.figures_of_one(s, thing.user_id, thing)))
+    count = amounts.with_figure(s, thing, [at for at, value in was.items() if now.get(at) != value])
     return f"{formatting.show(count, 'count')} logged before now {'keeps' if count == 1 else 'keep'} the amount from then." if count else ""
 
 
 def filled(count: int) -> str:
     return f"{formatting.show(count, 'count')} logged before now {'has' if count == 1 else 'have'} it too." if count else ""
+
+
+def filled_from(s, thing: Thing, count: int) -> str:
+    """The same, with what 1 of the thing holds, for an answer that does not say it."""
+    roots = things.roots(s, thing.user_id)
+    holds = _in_words([(one, s.get(Thing, roots[one.thing_id])) for one in things.standing(
+        roots, amounts.of_one(s, thing.user_id, thing)[thing.id])]) if count else ""
+    return f"{start(one_of(read_as(s, thing)))} holds {holds}. {filled(count)}" if count else ""
 
 
 # ---------------------------------------------------------------- the things
