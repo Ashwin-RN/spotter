@@ -234,3 +234,11 @@ ol.mark-says { padding-left: 1.4em; } .mark-says li { padding: 2px 0; } ol.mark-
   :is(.import-counts, .map-stack), :is(.import-counts, .map-stack) :is(tbody, th, td) { display: block; } :is(.import-counts, .map-stack) thead { display: none; }
   :is(.import-counts, .map-stack) tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 0; } :is(.import-counts, .map-stack) :is(th, td) { padding: 0; } :is(.import-counts .remark, .import-history td:last-child, .map-stack th, .map-stack td) { grid-column: 1 / -1; } .map-stack td.warn-line { padding-left: 28px; } .map-pairs td:last-child { min-width: 0; } .import-counts th, .import-counts .num { font-size: 1.125rem; color: var(--ink); }
 }
+
+/* What you track (templates/tracked.html): a row a thing, and its last 7 days small, the last one today. A shape tells each sign:
+   a torn end, stripes, an outline, a flat line. */
+.tracked ul { list-style: none; } .tracked ul > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(122px, auto); gap: 8px 12px; padding: 14px 0 12px; } .tracked li + li { border-top: 1px solid var(--rule); } .tracked li h2 { font-size: 1.25rem; line-height: 1.2; overflow-wrap: anywhere; }
+.tracked .now { text-align: right; font-size: 1rem; line-height: 1.2; color: var(--ink-2); } .tracked .now b { font-size: 1.5rem; color: var(--ink); } .tracked li .note { grid-area: 2 / 1; align-self: end; } .tracked li .note span { display: block; }
+.seven { grid-area: 2 / 2; justify-self: end; align-self: end; display: grid; justify-items: end; font-size: 1rem; line-height: 1.2; color: var(--ink-2); } .strip { display: block; overflow: visible; } .strip .full { fill: var(--mine); }
+.strip :is(.to-go, .past, .aim, .empty) { fill: none; stroke-width: 2; } .strip .to-go { stroke: var(--mine); } .strip .past { stroke: var(--panel); } .strip .empty { stroke: var(--edge); } .strip .aim { stroke: var(--goal); stroke-dasharray: 4 3; }
+@media (min-width: 900px) { .tracked ul { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 48px; } .tracked li:nth-child(2) { border-top: 0; } }

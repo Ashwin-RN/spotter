@@ -149,6 +149,8 @@ APP_PAGES = (
     ("new-today", "new", "/today", 200),
     ("new-progress", "new", "/progress", 200),
     ("new-goals", "new", "/goals", 200),
+    ("full-tracked", "full", "/tracked", 200),
+    ("new-tracked", "new", "/tracked", 200),
 )
 # With --switched: the pages the rebuild's later stages draw, plans and private notes. {note} is the full account's
 # newest live note (switched_notes).

@@ -155,12 +155,12 @@ def stale(row, revision):
 
 def plan_facts(row) -> dict:
     """What plan_change records of a goal or the program, as the row stands: a goal's target_value, target_date, status and
-    limits (low and high, None for a goal to reach), the program's name, start_on and weeks (the total). {} for any other
+    limits (low and high, None for a goal to reach), for how many days an amount is, the program's name, start_on and weeks (the total). {} for any other
     row."""
     if isinstance(row, PlanGoal):
         held = json.loads(row.details) if row.details else {}
         return {"target_value": row.target_value, "target_date": row.target_date, "status": row.status,
-                "low": held.get("low"), "high": held.get("high"), **({"direction": row.direction} if row.kind == AMOUNT else {})}
+                "low": held.get("low"), "high": held.get("high"), **({"direction": row.direction, "days": held.get("days", 1)} if row.kind == AMOUNT else {})}
     if isinstance(row, PlanProgram):
         return {"name": row.name, "start_on": row.start_on,
                 "weeks": sum(block["weeks"] for block in json.loads(row.blocks))}

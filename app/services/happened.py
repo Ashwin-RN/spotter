@@ -733,8 +733,12 @@ def lines(s, user, name: str, today: date) -> tuple[Line, ...]:
 
 
 def _cut(s, user, name: str, today: date) -> list[Line]:
+    return _lines_of(entries(s, user, name, today), today)
+
+
+def _lines_of(some: Iterable, today: date) -> list[Line]:
     held: dict[tuple, list] = {}
-    for row in entries(s, user, name, today):
+    for row in some:
         sort = UNITS[row.unit].sort if row.unit in UNITS else row.unit
         held.setdefault((row.moment, rules.words_key(row.method or ""), sort), []).append(row)
     out = []
@@ -763,6 +767,15 @@ def _one_line(held: Iterable[Line]) -> Line | None:
 def by_day(s, user, name: str, first: date | None, last: date, *, today: date) -> dict[date, Decimal]:
     line = _one_line(lines(s, user, name, today))
     return {day: value for day, value in line.days.items() if (first is None or day >= first) and day <= last} if line else {}
+
+
+def every_number(s, user, today: date) -> list[tuple[str, str, Line]]:
+    """(its link name, its name, the line a comparison goes by) of each number of their own, by 1 read, in the order they came."""
+    table, held = shape_store.facts, {}
+    for row in s.execute(select(table).where(table.c.user_id == user.id, table.c.shape == NUMBER, table.c.deleted_at.is_(None)).order_by(table.c.id)):
+        held.setdefault((row.name, rules.words_key(row.word or "")), []).append(row)
+    return [(name if name in SCORES else f"{name}:{rows[0].id}", SCORES[name].label if name in SCORES else rows[0].word, _one_line(_lines_of(rows, today)))
+            for (name, _), rows in held.items()]
 
 
 def _title(s, user, name: str, today: date) -> str:

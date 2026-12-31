@@ -228,6 +228,7 @@ def _edit(s, user: User, thing: Thing, changes: dict, by: str) -> tuple[dict | N
     if err:
         return None, err
     things.follow_named(s, thing, holding.held(s, thing), by)
+    things.follow_aimed(s, user.id, by)
     now, label = _stands(thing), common.KIND_LABELS[KIND][0].capitalize()
     changed = [field for field in CAN_CHANGE if was.get(field) != now.get(field)]
     news, made = holding.news(s, user.id, had)
@@ -242,6 +243,8 @@ def _edit(s, user: User, thing: Thing, changes: dict, by: str) -> tuple[dict | N
 
 def _undone(s, thing: Thing, figures: dict, by: str, days: list[date]) -> tuple[int | None, dict | None]:
     _, err = things.undo(s, thing, by)
+    if not err:
+        things.follow_aimed(s, thing.user_id, by)
     return (None, err) if err else amounts.fill(s, thing.user_id, figures, by, filled_on=days)
 
 

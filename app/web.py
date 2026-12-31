@@ -205,6 +205,7 @@ from app.services import goals as goal_rules, owner as owner_service, programs, 
 from app.services import import_parts, spells, targets as amounts_kept
 from app.services import looks, memory, own_looks, wants as kept_wants
 from app.services.routines import page_read as routine_page_read
+from app.tracked_web import tracked_page
 from app.wants import QUESTIONS, Question
 
 log = logging.getLogger("spotter")
@@ -1091,6 +1092,7 @@ FRAMES = {
     "edit.html": (None, "form-page", "today"),
     "progress.html": ("progress", None, "progress"),
     "progress_lift.html": ("lift-page", None, "progress"),
+    "tracked.html": ("progress", None, "progress"),
     "goals.html": ("goals-page", None, "goals"),
     "foods.html": ("foods-page", None, "settings"),
     "food_edit.html": (None, "form-page", "settings"),
@@ -6002,8 +6004,8 @@ async def view_page(request: Request) -> Response:
     return await draw_view(request, user, ask, today)
 
 
-# The page of the record and its form, as PAGES' rows: apart, because robots.txt lists /view last (closed_paths).
-VIEW_PAGES = [(links.VIEW_PATH, view_page, ["GET"]), ("/day/{date}/sets", answer_sets, ["POST"])]
+# The page of the record and its form, and what a person tracks, as PAGES' rows: apart, because robots.txt lists /view last (closed_paths).
+VIEW_PAGES = [(links.TRACKED_PATH, tracked_page, ["GET"]), (links.VIEW_PATH, view_page, ["GET"]), ("/day/{date}/sets", answer_sets, ["POST"])]
 
 # What a page of the record wears: no page, so on no list of them.
 LOOK_FILES = [(own_look_page.AT + "{file}", own_look_file, ["GET"])]

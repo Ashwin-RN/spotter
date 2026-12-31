@@ -52,6 +52,9 @@ it, and notes of what they say about themselves, and works out numbers from what
   it or does not. Each target is so much or less, or so much or more, as the person said. With nothing said, calories
   are so much or less, and so much or more while a goal to gain weight is open. All the others are so much or more. A
   past day keeps the target it had, from the first change made since 24 December 2026.
+- **An amount of anything else they track,** such as magnesium, alcohol or saunas: `set_goal` takes its name in
+  `amount_of`, with so much or more, or so much or less, a day or a week. A lift or an activity takes none: what they
+  aim for there is a goal.
 - **Notes on an entry:** what the person says about a lift session, a weigh-in, a measurement, a food
   entry, a cardio entry or a climb, in their words, up to 2,000 characters. Kept with the entry, with no
   choice to turn on.

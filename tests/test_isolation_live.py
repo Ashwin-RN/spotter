@@ -699,7 +699,7 @@ ALL = (*KINDS[:-1], "climb")  # and all that the pages delete and bring back bes
 PAGES = {
     **{f"GET {path}": (lambda b, path=path: [go(path)]) for path in (
         "/", "/setup", "/hi", "/faq", "/why", "/what-it-can-do", "/food-photos", "/privacy", "/health-data", "/terms", "/sign-in", "/sign-in/go", "/settings", "/today", "/foods", "/routines",
-        "/progress", "/goals", "/settings/stop-health", "/settings/delete", "/settings/climbing", "/settings/exercises",
+        "/progress", "/tracked", "/goals", "/settings/stop-health", "/settings/delete", "/settings/climbing", "/settings/exercises",
         "/settings/weigh-in-confirm", "/settings/targets", "/settings/claude-can", "/settings/delete-confirm", "/health", "/ready",
         "/favicon.ico", "/robots.txt", "/sitemap.xml", "/consent")},
     "GET /auth/callback": lambda b: [go("/auth/callback", "refused", query={"code": "code-1", "state": b.held["cursor"]})],

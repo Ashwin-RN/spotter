@@ -1715,7 +1715,19 @@ def alike_amounts(s: Session, user: User, today: date) -> list[Alike]:
                 one.row.update(of[one.row["thing_id"]], called=_CALLED.get(model.public_kind, model.public_kind),
                                as_said=one.row["value"])
                 out.append(one)
-    return out
+    return out + _alike_counts(s, user, today)
+
+
+def _alike_counts(s: Session, user: User, today: date) -> list[Alike]:
+    """The same of the counts that are amounts (amounts.counted), one for each thing."""
+    every, by = {thing.id: thing for thing in s.scalars(select(Thing).where(Thing.user_id == user.id))}, {}
+    of = {held["thing"]: held for held in _by_names(s, user, things.SUBSTANCE).values() if held["live"]}
+    for row in amounts.counted(s, user, None, None, today, every, things.roots(s, user.id)):
+        by.setdefault(row["thing"], []).append(row)
+    newer, older = today - timedelta(days=WINDOW), today - timedelta(days=2 * WINDOW)
+    return [Alike({**max(rows, key=lambda row: (row["date"], row["id"])), **of[name], "called": taken.KIND, "as_said": 1}, len(rows),
+                  min(row["date"] for row in rows), max(row["date"] for row in rows), sum(row["date"] > newer for row in rows),
+                  sum(older < row["date"] <= newer for row in rows)) for name, rows in by.items()]
 
 
 def load_taken(s: Session, user: User, start, end, today: date | None = None) -> Sequence[Row]:

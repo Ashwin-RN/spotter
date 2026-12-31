@@ -11,6 +11,7 @@ A person logs by talking. These pages show the record and put it right. The bar 
 | `/today`, `/day/{date}` | One day: food, lifts, cardio, climbs, the weigh-in, measurements, and what kind of day it was | `web.day_page`, `day.html` |
 | `/progress` | Body weight, trends, cardio, and every lift | `web.progress_page`, `progress.html` |
 | `/progress/{lift}` | One lift: how it has moved, its bests, its sessions | `web.progress_lift_page`, `progress_lift.html` |
+| `/tracked` | What a person tracks: each thing with its last 7 days, and the names that are kept and not tracked. It only shows | `app/tracked_web.py`, `tracked.html` |
 | `/goals` | Open and closed goals, wishes in the person's own words, setting a goal, and the daily and weekly amounts | `web.goals_page`, `goals.html` |
 | `/foods`, `/routines` | Saved foods. Saved workouts and the program | `web.py`, `foods.html`, `routines.html` |
 | `/entries/{kind}/{id}/edit`, `/delete` | One entry: change it, or delete it from the link an assistant gave | `web.py`, `edit.html`, `delete_entry.html` |

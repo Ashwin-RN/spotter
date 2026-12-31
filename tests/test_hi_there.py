@@ -568,7 +568,7 @@ ROUTINES_ROUTES = [("/routines", "GET HEAD", True), ("/routines/{routine_id}/del
 # import, own exercises, held weigh-ins and the page a link opens, then figures-phase-1.md 1i's answer to a held set.
 STORES_ROUTES = [("/settings/context", "GET HEAD POST", True), ("/settings/climbing", "GET HEAD POST", True),
                  ("/settings/import", "GET HEAD POST", True), ("/settings/exercises", "GET HEAD POST", True),
-                 ("/settings/weigh-in-confirm", "GET HEAD POST", True), ("/view", "GET HEAD", True),
+                 ("/settings/weigh-in-confirm", "GET HEAD POST", True), ("/tracked", "GET HEAD", True), ("/view", "GET HEAD", True),
                  ("/day/{date}/sets", "POST", True)]
 
 # icon-addresses.md: the icon at the site's root, straight before /static, GET and HEAD, not behind the page limit.

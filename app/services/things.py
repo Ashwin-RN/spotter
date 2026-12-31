@@ -4,7 +4,8 @@ or their assistant, called it.
 named     the thing a name belongs to. find: the one it is read as, which is another where the two were joined.
 make      a new thing, or a deleted one of that name brought back as it was.
 add_name  one more name for a thing. rename: it goes by another one, and the old one stays its own.
-follow    whether it is added up: no, from what is taken, or from food too.
+follow    whether it is added up: no, from what is taken, or from food too. What has an open target is, so it cannot be stopped, and
+          follow_aimed keeps that so where a join or an undo moves the target to another thing.
 word_for_one   the person's word for one of what they take, such as scoop, from now on. What was logged before keeps its own.
 join      one thing is read as another from now on, and separate undoes it. It sets same_as and nothing else here. What a join tells
           of earlier entries is amounts.fill's, and they keep it once the two are separate.
@@ -27,7 +28,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 
 from app import db, formatting, reading, rules, users
-from app.fitness_store import FoodLog, FoodSaved, PlanGoal, Revision
+from app.fitness_store import FoodLog, FoodSaved, PlanChange, PlanGoal, Revision
 from app.models import User
 from app.services import common
 from app.thing_store import Amount, Tally, Thing, ThingName, amounts_of, link
@@ -246,10 +247,27 @@ def _changed(s, thing: Thing, by: str | None, **columns) -> Thing:
     that changes more of it than this."""
     if by is not None:
         common.keep_version(s, thing, by)
+    was = thing.followed
     for column, value in columns.items():
         setattr(thing, column, value)
     s.flush()
+    _counts_from_today(s, thing, was)
     return thing
+
+
+COUNTS = "counts"  # the field of a dated change of a target that says what counts for it
+
+
+def _counts_from_today(s, thing: Thing, was: str) -> None:
+    """What counts for an open target of a thing changed, food or not: dated, so that no day before is judged by it (amounts.in_food_on)."""
+    if thing.followed == was:
+        return
+    today = users.today_for(s.get(User, thing.user_id))
+    for goal_id in s.scalars(select(PlanGoal.id).where(PlanGoal.user_id == thing.user_id, PlanGoal.status == "open",
+                                                       PlanGoal.thing_id.in_(joined_to(s, thing)))).all():
+        s.add(PlanChange(user_id=thing.user_id, kind=PlanGoal.public_kind, entry_id=goal_id, on_date=today, field=COUNTS, old=was,
+                         new=thing.followed, created_at=db.utcnow()))
+    s.flush()
 
 
 def rename(s, thing: Thing, name, by: str | None) -> tuple[Thing | None, dict | None]:
@@ -261,8 +279,23 @@ def rename(s, thing: Thing, name, by: str | None) -> tuple[Thing | None, dict | 
     return (thing if kept == thing.name else _changed(s, thing, by, name=kept)), None
 
 
+def _held_to(s, thing: Thing) -> dict | None:
+    """The refusal to stop following what an open target is of, or None."""
+    return rules.error("in_use", f"{rules.quote(thing.name)} has an open target, so it is {TRACKED}.", f"{WROTE_NOTHING} The target must end first.") \
+        if thing.same_as is None and _with_target(s, thing.user_id, {*joined_to(s, thing)}) else None
+
+
+def follow_aimed(s, user_id: int, by: str) -> None:
+    """What an open target is of is followed: the thing it is read as, after a join or an undo made that another."""
+    for own in s.scalars(select(Thing).join(PlanGoal, (PlanGoal.user_id == Thing.user_id) & (PlanGoal.thing_id == Thing.id)).where(
+            PlanGoal.user_id == user_id, PlanGoal.status == "open").order_by(PlanGoal.id)).all():
+        thing = s.get(Thing, roots(s, user_id)[own.id])
+        if thing.followed == NOT_FOLLOWED:
+            _changed(s, thing, by, followed=own.followed if own.followed != NOT_FOLLOWED else IN_FOOD_TOO if thing.sort == SUBSTANCE else WHEN_TAKEN)
+
+
 def follow(s, thing: Thing, followed, by: str | None) -> tuple[Thing | None, dict | None]:
-    err = _one_of(followed, "followed", FOLLOWED)
+    err = _one_of(followed, "followed", FOLLOWED) or (_held_to(s, thing) if followed == NOT_FOLLOWED != thing.followed else None)
     if err:
         return None, err
     return (thing if followed == thing.followed else _changed(s, thing, by, followed=followed)), None
@@ -431,6 +464,21 @@ def no_way_back(s, row, values: dict, editor: str = "edit_entry") -> dict | None
                                          f"joined now.", f"{WROTE_NOTHING} Separate them first, or correct the amount with {editor}.")
     if isinstance(row, Thing) and values["same_as"] not in (None, row.same_as):
         return _no_join(s, row, s.get(Thing, values["same_as"]))
+    if isinstance(row, Thing) and values["followed"] == NOT_FOLLOWED != row.followed:
+        return _held_to(s, row)
+    if isinstance(row, PlanGoal) and row.thing_id is not None and values["status"] == "open" != row.status:
+        return _no_target(s, row)
+    return None
+
+
+def _no_target(s, row: PlanGoal) -> dict | None:
+    """Why a target that ended cannot be open again, or None: its thing was deleted since, or was joined to one that has a target."""
+    thing = s.get(Thing, roots(s, row.user_id)[row.thing_id])
+    its = rules.quote(thing.name)
+    if thing.deleted_at is not None:
+        return rules.error("in_use", f"{its} was deleted.", f"{WROTE_NOTHING} Logging {its} would bring it back.")
+    if _with_target(s, row.user_id, {*joined_to(s, thing)}):
+        return rules.error("in_use", f"{its} has an open target.", f"{WROTE_NOTHING} The target must end first.")
     return None
 
 
@@ -447,5 +495,7 @@ def undo(s, thing: Thing, by: str) -> tuple[Thing | None, dict | None]:
     if err:
         return None, err
     common.keep_version(s, thing, by, "undo")
+    was = thing.followed
     common.put_back(s, thing, values)
+    _counts_from_today(s, thing, was)
     return thing, None

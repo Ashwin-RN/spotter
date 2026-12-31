@@ -7,6 +7,7 @@ figures in, SVG out. Pure: nothing is read, and no figure a person reads is work
   weight(chart, ...)           the same for body weight: a line through the weigh-ins, each a dot on it
   days(rows, target)           what was eaten on each of 7 days
   spark(values, widest)        a lift's estimated max, beside its name
+  strip(days, ...)             the last 7 days of a thing they track, small, beside its name
   way(goal)                    from a goal's start to its target: where it is, and where today's plan is
 
 The pages' policy refuses a style attribute, so every place is an SVG attribute, and a length across is a share of the
@@ -218,6 +219,78 @@ def spark(values: Sequence[float], widest: float, name: str, title: str, words) 
     return Markup(_svg(title, f"{formatting.show(len(values), 'count')} sessions, from {words(values[0])} to {words(values[-1])}.",
                        'class="spark" height="26"', _stretch(name, 58, 26, [f'<path class="ln thin" d="M{line}"/>']),
                        f'<circle cx="100%" cy="{_c(at[-1][1])}" r="3"/>'))
+
+
+PLACE, STEP, WIDTH = 14, 18, 122  # of a strip, in px: a day's block, from one to the next, and all 7
+FOOT, TALL, LEAST, SEEN, LOW = 34, 31, 3, 7, 9  # its floor, its tallest block and its lowest, the least of what is past a limit, and a block of a figure nobody knows
+
+
+def _torn(x: float, y: float, wide: float, foot: float) -> str:
+    """A block with a torn end: not all of it is known. Its teeth take no more than a third of it."""
+    deep = min(4, (foot - y) / 3)
+    return "".join((f"M{_c(x)} {_c(foot)}V{_c(y)}", *(f"L{_c(x + wide * n / 4)} {_c(y + (deep if n % 2 else 0))}" for n in range(1, 5)), f"V{_c(foot)}Z"))
+
+
+def _cuts(left: float, top: float, right: float, bottom: float, apart: int = 5) -> str:
+    """Stripes at a slant over a box: what is past a limit."""
+    lines = ((max(left, k + top), min(right, k + bottom), k) for k in range(math.ceil((left - bottom) / apart) * apart, math.ceil(right - top), apart))
+    return "".join(f"M{_c(a)} {_c(a - k)}L{_c(b)} {_c(b - k)}" for a, b, k in lines if b > a)
+
+
+def _week_bar(done: float, aim: float, part: bool) -> str:
+    """A week against its target, over the days of it. part: not all of it is known, so its end is torn."""
+    past, across = done > aim, WIDTH - 1
+    end = min(across * aim / done, WIDTH - 10) if past else across if aim else 0
+    full = across if past else across * done / aim if aim else 0
+    tooth = min(4, full / 3) if part else 0
+    shapes = [f'<path class="full" d="M0 0H{_c(full)}{"".join(f"L{_c(full - (tooth if n % 2 else 0))} {n * 3}" for n in range(1, 5))}H0Z"/>'] if full else []
+    if not past and full < end:
+        shapes.append(f'<path class="to-go" d="M{_c(full)} 1H{across}V11H{_c(full)}"/>')
+    if past:
+        shapes.append(f'<path class="past" d="{_cuts(end, 0, across, 12)}"/>')
+    return "".join((*shapes, f'<path class="aim" d="M{_c(max(end, 1))} -3V15"/>'))
+
+
+def strip(days: Iterable[tuple[int, float | None, bool, bool]], title: str, desc: str, *, reading: bool = False, aim: float | None = None,
+          limit: bool = False, week: tuple[float, float, bool] | None = None) -> Markup:
+    """7 places, the last one today. days: (its place from 0 to 6, its figure or None, whether anything is logged, whether some of it is
+    not known). A block is a day's sum, and a mark at a height a reading, which does not add up. A flat line is a day with nothing
+    logged, and a low torn block one whose figure nobody knows. aim: the target of a day, dashed, with what is left of today as an
+    outline up to it, and stripes past it where it is a limit. week: (the sum, the target, whether some is not known) of one for a week."""
+    days = list(days)
+    known = [value for _, value, _, _ in days if value is not None]
+    top, low = max([*known, aim or 0], default=0) or 1, min(known, default=0)
+    past = limit and aim is not None and any(value > aim for value in known)
+    level = None if aim is None else max(LEAST, min(TALL * aim / top, TALL - SEEN if past else TALL)) if aim else 0
+
+    def height(value: float) -> float:
+        if level is None or value <= aim:
+            return max(LEAST, value / aim * level if aim else TALL * value / top)
+        return level + max(SEEN if limit else 0, (value - aim) / (top - aim) * (TALL - level))
+
+    out, cuts = [], []
+    for place, value, logged, torn in days:
+        x, y = place * STEP, FOOT
+        if not logged:
+            out.append(f'<path class="empty" d="M{x} {FOOT + 1}h{PLACE}"/>')
+        elif reading:
+            at = 6 + (top - value) / (top - low) * (FOOT - 12) if top > low else FOOT / 2
+            out.append(f'<path class="full" d="M{x} {_c(at - 3)}h{PLACE}v6h-{PLACE}z"/>')
+        else:
+            y = FOOT - (LOW if value is None else height(value))
+            if value is not None and past and value > aim:
+                cuts.append(_cuts(x, y, x + PLACE, FOOT - level))
+            out.append(f'<path class="full" d="{_torn(x, y, PLACE, FOOT) if torn else f"M{x} {FOOT}V{_c(y)}h{PLACE}V{FOOT}Z"}"/>')
+        if place == 6 and level is not None and y - (FOOT - level) > 2:
+            out.append(f'<path class="to-go" d="M{x + 1} {_c(y)}V{_c(FOOT - level)}h{PLACE - 2}V{_c(y)}"/>')
+    if cuts:
+        out.append(f'<path class="past" d="{"".join(cuts)}"/>')
+    if level is not None:
+        out.append(f'<path class="aim" d="M0 {_c(FOOT - level)}H{WIDTH}"/>')
+    down = 22 if week else 0
+    high = FOOT + 6 + down
+    return Markup(_svg(title, desc, f'class="strip" viewBox="0 -4 {WIDTH} {high}" width="{WIDTH}" height="{high}"',
+                       _week_bar(*week) if week else "", f'<g transform="translate(0 {down})">{"".join(out)}</g>'))
 
 
 def way(start: float, now: float, target: float, plan: float | None, title: str, desc: str) -> Markup:

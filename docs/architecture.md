@@ -111,7 +111,7 @@ A short page each: what is running, how it works step by step, why, and how to a
 ## What a person takes, and what holds it
 
 `write_log` takes it as kind `taken`, a time something was taken, and kind `thing`, something to track. `read_log` and its card give it by the day,
-and `get_data` in 3 areas: `taken`, `amounts` and `things`. The rules are in `app/services/`: `taken.py`, `tracked.py`, `things.py` and `amounts.py`.
+and `get_data` in 3 areas: `taken`, `amounts` and `things`. The rules are in `app/services/`: `taken.py`, `tracked.py`, `things.py` and `amounts.py`. `tracking.py` says what a person tracks, with the figures of the last 7 days.
 
 | Table | A row is |
 |---|---|
@@ -131,7 +131,7 @@ and `get_data` in 3 areas: `taken`, `amounts` and `things`. The rules are in `ap
 - **Adding never writes over a figure. Changing does,** and keeps the version before, with every amount the entry held.
 - **A join changes how a thing is read,** and fills what had no figure. Undone, the 2 are read apart again, and what was filled keeps its figure.
   An undo is refused where what it would bring back can no longer stand, such as 2 names that 1 entry now holds both of.
-- `plan_goal.thing_id`, for a target on a thing, and the 3 columns of `exercise` on muscles have their place. Nothing writes them yet.
+- `plan_goal.thing_id` names the thing of the person's own that a target is on, such as a mineral or a sauna. The 3 columns of `exercise` on muscles have their place. Nothing writes them yet.
 
 ## What never bends
 

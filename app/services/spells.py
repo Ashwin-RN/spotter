@@ -122,21 +122,22 @@ def _targets(s, user, today: date, page: bool) -> Iterable[Spell]:
     """Each value a target was set to, from the day it was set. The one before the first change has no first day anybody
     knows, so it is none."""
     held = targets.held(s, user, today)
-    for thing, target in targets.OF.items():
+    for thing, target in held.every.items():
+        ref = thing.replace(":", "-")  # a link's word for it
         since = held.changes(thing)
         for (value, day), (_, after) in zip(since, [*since[1:], (None, None)]):
-            yield Spell("target", f"{thing}-{day.isoformat()}", day, after and after - _DAY, target.word, _aim(thing, value),
-                        kind=thing)
+            yield Spell("target", f"{ref}-{day.isoformat()}", day, after and after - _DAY, target.word,
+                        _aim(thing, held.on(day).every[thing], value), kind=ref)
 
 
-def _aim(thing: str, value: float | None) -> str:
+def _aim(thing: str, target: targets.Target, value: float | None) -> str:
     """2,000 kcal, 3 workouts a week, or none for a target that was cleared."""
     if value is None:
         return "none"
-    kind = compare.quantity(thing)
-    text = formatting.show(value, kind)
+    kind = compare.quantity(thing) if target.thing is None else None
+    text = formatting.show(value, kind) if kind else target.show(value)
     text = f"{text} {formatting.counted(text, thing, {thing: thing.removesuffix('s')})}" if kind == "count" else text
-    return text + (" a week" if targets.OF[thing].days == trends.WEEK_DAYS else "")
+    return text + (" a week" if target.days == trends.WEEK_DAYS else "")
 
 
 def _off(s, user, today: date, page: bool) -> Iterable[Spell]:

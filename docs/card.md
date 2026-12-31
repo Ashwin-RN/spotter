@@ -20,6 +20,7 @@ Written 28 December 2026, from the code. If you change what a card shows or how 
 - Any other refusal is of how the assistant wrote the call, which it mends by itself most of the time. Its card speaks of that one try, so it stays true whether or not a card of what went in comes after it: "One try did not go in. Nothing from that try was saved." What waits because something was left out is "Not logged yet: Weigh-in" and "The chat asks about it first", with no field's name.
 - A correction has the figure as it is now, "It was 560 kcal" under it, the other change with what it was, then what is left of today. At most 2 changes, those a person speaks of first.
 - What is left of a day stands last: "91 g protein left today". With a food nobody knows the protein of it is "about 91 g", the end of the bar is torn, and the card asks for what is missing.
+- What a person tracks and has a target of a day for, such as a mineral, has the same bar, mark and words, after a pill, a food and a read of a day. A target of a week has no mark on a day.
 - No sentence is cut. A long text gives its first whole sentences, 140 characters at most, and always one. No card has a ";": what a service joins by one is a sentence of its own (`stops`).
 - Nothing on the card can be changed by hand yet, so no such change is kept.
 - A person can have a look of their own: [below](#a-persons-own-look). With no choice made, nothing here is different.

@@ -2157,8 +2157,8 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
             stale = fitness_store.stale(goal, data.get("revision"))
             if stale:
                 return stale
-            if thing is not None and (goal.kind != fitness_store.AMOUNT or targets.thing_of(goal) != thing):
-                return rules.error("cannot_change_kind", f"goal_id names something else than {thing}.",
+            if thing is not None and (goal.kind != fitness_store.AMOUNT or not filing.named_by(s, goal, thing, data)):
+                return rules.error("cannot_change_kind", f"goal_id names something else than {thing if thing != filing.OWN else rules.quote(data['amount_of'])}.",
                                    "For an amount send amount_of alone, with no goal_id.", field="amount_of")
             if goal.kind == fitness_store.AMOUNT:
                 return filing.amount(s, user, targets.thing_of(goal), data, by, goal)
