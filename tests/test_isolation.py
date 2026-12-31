@@ -95,6 +95,8 @@ EXEMPT = {
                   "test_a_name_is_one_thing_s_for_a_person_and_a_sort.",
     "amount": "How much of a thing an entry holds, reached only through the person's own entry or thing: "
               "tests/test_amounts.py test_one_person_s_amounts_are_never_read_or_written_for_another.",
+    "person_look": "A person's open look, read by the person's id alone: no function takes its id. "
+                   "tests/test_look_schema.py test_a_person_has_1_row_and_nobody_has_one_with_no_account.",
     "question_asked": "What Spotter asked a person, read by the person's id alone, in the export: no function takes its "
                       "id. tests/test_day_facts.py test_a_question_asked_of_one_person_is_in_no_other_ones_export.",
     "question_choice": "Whether Spotter may suggest a person a question, read and written by the person's id alone: no "
