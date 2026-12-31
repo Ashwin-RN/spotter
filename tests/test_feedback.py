@@ -265,7 +265,7 @@ def test_send_feedback_is_published_after_the_nineteen_with_its_words_and_a_key(
     assert [t["name"] for t in tool_list(http, sign())] == OFFERED  # last in the list (first-time-set-up.md, 2026-12-27)
     tool = tools["send_feedback"]
     assert (tool["title"], tool["description"]) == ("Send feedback", described(CAP))
-    assert tool["annotations"] == {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False,
+    assert tool["annotations"] == {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False,
                                    "openWorldHint": False, "title": "Send feedback"}
     schema = tool["inputSchema"]
     assert list(schema["properties"]) == ["text", "doing", "expected", "happened", "topic", "key"]

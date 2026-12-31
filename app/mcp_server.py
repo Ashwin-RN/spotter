@@ -181,13 +181,13 @@ SCOPES = ["openid", "profile", "email", "offline_access"]
 REQUIRED_SCOPES = ["openid"]
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
-# Nothing is hard-deleted: a replaced weigh-in is kept and can be restored. So no write is destructive.
+# A write says destructive when any of its ways can write over, end, delete or send, whether or not it can be undone: a chat
+# app may then ask the person first. WRITE is for a function whose every way only adds.
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
 # Setting the same value twice changes nothing the second time.
-SETTING = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
-# A delete is undone by restore_entry, but it still needs the person's go-ahead: the first call deletes nothing, and
-# only the second, on an account that confirms in the chat, deletes. Every call carries this hint.
-DELETE = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False)
+SETTING = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False)
+# Changes, ends, deletes or sends one thing.
+CHANGE = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False)
 
 # What each function needs the person's permission switch (claude_can) to be at least, in order. The switch has two
 # settings, log and log_delete (models.CLAUDE_CAN): read is a need only, of the functions the read limit counts.
@@ -2448,7 +2448,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         name="set_goal",
         title="Set or change a goal",
         description=words["set_goal"],
-        annotations=WRITE,
+        annotations=CHANGE,
         meta=card("set_goal"),
     )
     async def set_goal(
@@ -2624,7 +2624,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         name="edit_entry",
         title="Edit an entry",
         description=words["edit_entry"],
-        annotations=WRITE,
+        annotations=CHANGE,
         meta=card("edit_entry"),
     )
     async def edit_entry(
@@ -2715,7 +2715,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         name="restore_entry",
         title="Restore an entry",
         description=words["restore_entry"],
-        annotations=WRITE,
+        annotations=CHANGE,
     )
     async def restore_entry(
         kind: Annotated[str | None, Field(
@@ -2739,7 +2739,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         name="delete_entry",
         title="Delete an entry",
         description=words["delete_entry"],
-        annotations=DELETE,
+        annotations=CHANGE,
     )
     async def delete_entry(
         kind: Annotated[str | None, Field(
@@ -2935,7 +2935,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         name="send_feedback",
         title="Send feedback",
         description=words["send_feedback"],
-        annotations=WRITE,
+        annotations=CHANGE,
     )
     async def send_feedback(
         text: Annotated[str, Field(

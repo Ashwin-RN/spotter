@@ -327,12 +327,12 @@ LISTED = ["write_log", "read_log", "get_data", "what_is_logged", "get_figures", 
 NAMED_AGAIN = {"write_log": "log", "read_log": "get_log"}  # {the name in the list: the name it is registered under}
 READ_HINTS = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
 WRITE_HINTS = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False}
-SETTING_HINTS = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
+SETTING_HINTS = {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False}
 # Was {"update_settings", "save_food", "import_entries"}: the import is a write, as the log functions are.
 # idempotent: the same call twice ends in the same state
 SETTINGS = {"update_settings", "save_food", "save_routine", "save_program"}
 DELETE_HINTS = {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False}
-DELETES = {"delete_entry"}
+DELETES = {"delete_entry", "edit_entry", "restore_entry", "set_goal", "send_feedback"}
 
 
 def wire_fields(model) -> set[str]:
@@ -1813,9 +1813,11 @@ def test_an_unknown_switch_value_counts_as_log():  # switch decision 4: was read
     assert mcp_server.not_allowed("whoami", "everything") is None
 
 
-def test_delete_carries_the_destructive_hint_and_no_other_function_does(http):
+def test_every_function_that_can_write_over_delete_or_send_says_so_and_no_other_does(http):
     hints = {t["name"]: t["annotations"]["destructiveHint"] for t in tool_list(http, sign())}
-    assert {name for name, destructive in hints.items() if destructive} == {"delete_entry"}
+    assert {name for name, destructive in hints.items() if destructive} == {
+        "delete_entry", "edit_entry", "restore_entry", "set_goal", "save_routine", "save_program", "save_food",
+        "update_settings", "set_look", "send_feedback"}
 
 
 def test_whoami_explains_the_two_switch_values(http):  # switch decisions 1 and 17: was three

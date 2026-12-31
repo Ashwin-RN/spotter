@@ -804,7 +804,7 @@ def test_the_published_words_arguments_results_and_annotations_are_the_contract_
     assert {k: v["description"] for k, v in item["properties"].items()} == LIFT_IN
     assert item["required"] == ["exercise"]  # C5b: each kind asks for its own in the service
     assert getting["inputSchema"]["properties"] == {}
-    assert saving["annotations"] == {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True,
+    assert saving["annotations"] == {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True,
                                      "openWorldHint": False, "title": "Save a routine"}  # SETTING, as save_food
     assert getting["annotations"] == {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
                                       "openWorldHint": False, "title": "Get routines"}
