@@ -1,27 +1,23 @@
-{% extends "base.html" %}
+{# Delete my account: what goes, counted, then Keep my account and Delete. The counts are web._delete_counts through the
+   count filter, their words from the one table (web.DELETE_COUNTS), deleted rows included. #}
+{% extends "signed_in.html" %}
+{% import "_rows.html" as rows %}
 {% block title %}Delete my account · Spotter{% endblock %}
 {% block main %}
-{# Delete my account (section L): the page head, then one card, at most 480 px wide and centred on a laptop
-   (main.notice-page). The counts are web._delete_counts through the count filter, their words from the one table
-   (web.DELETE_COUNTS), deleted rows included. Delete my account posts, and Keep my account goes back to Settings. #}
-<div class="page-head">
-  <h1>Delete my account</h1>
-</div>
-<div class="card">
-  <p><strong>This cannot be undone.</strong> Everything below is deleted, deleted entries included.</p>
-  <ul class="entries delete-counts">
+{{ rows.title("Delete my account") }}
+<div class="board one">
+<section class="panel"><h2>This cannot be undone.</h2>
+  <p class="note">Everything below is deleted, deleted entries included.</p>
+  <ul>
     {% for label, count in counts %}
     <li class="entry-line"><span>{{ label }}</span><strong>{{ count|show("count") }}</strong></li>
     {% endfor %}
   </ul>
   <p>Your settings go too, and so does your sign-in: signing in again starts a new, empty account.</p>
-  <p class="small">To keep a copy, use Export my data on Settings first.</p>
+  <p class="note">To keep a copy, use Export my data on Settings first.</p>
   <form method="post" action="/settings/delete">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <div class="form-actions">
-      <button class="danger">Delete my account</button>
-      <a class="action" href="{{ settings_href }}">Keep my account</a>
-    </div>
+    <div class="form-actions"><a class="secondary" href="{{ settings_href }}">Keep my account</a> <button class="danger">Delete my account</button></div>
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
   {# On a phone the top bar hides its own Sign out. The suspended page's form. #}
@@ -29,5 +25,6 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button class="secondary">Sign out</button>
   </form>
+</section>
 </div>
 {% endblock %}
