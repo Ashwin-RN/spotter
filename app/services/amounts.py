@@ -119,10 +119,10 @@ def of_a_food(name) -> bool:
 
 def sent(holds, per=None) -> tuple[list[Told], list[dict]]:
     """(the amounts of a call, its errors). holds: a list of {name, amount, unit, one_is, from}, as text of a list too. per: how many every
-    figure is for. A figure with no mark is an estimate, and one that is not there is not known, whatever its mark."""
-    held = common.listed(holds)
-    if held is None:
-        return [], []
+    figure is for. A figure with no mark is an estimate, and one that is not there is not known, whatever its mark. A wrong amount
+    or per is refused here, so also where nothing is worked out with it. one_is is read only where it is needed."""
+    held, per = common.listed(holds), per if common.sent(per) else None
+    held = [] if held is None else held
     if not isinstance(held, list) or not all(isinstance(one, dict) for one in held):
         return [], [rules.error("invalid_field", "holds is not a list.",
                                 f"{things.WROTE_NOTHING} Send holds as a list: name, amount, unit and from for each thing.")]
@@ -135,8 +135,10 @@ def sent(holds, per=None) -> tuple[list[Told], list[dict]]:
         errors += [err] if err else []
         value = one.get("amount") if common.sent(one.get("amount")) else None
         source = str(one["from"]).strip().casefold() if common.sent(one.get("from")) else "estimate"
-        told.append(Told(name or "", source, value, one.get("unit"), per if common.sent(per) else None,
-                         one.get("one_is") if common.sent(one.get("one_is")) else None))
+        told.append(Told(name or "", source, value, one.get("unit"), per, one.get("one_is") if common.sent(one.get("one_is")) else None))
+    numbers = [*((one.value, "amount", one.name) for one in told), (per, "per", told[0].name if told else None)]
+    errors += [err for value, field, name in numbers if value is not None
+               for err in [number(value, field, name, above=field == "per")[1]] if err]
     return told, errors
 
 
