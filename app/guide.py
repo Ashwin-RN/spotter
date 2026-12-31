@@ -30,7 +30,7 @@ from app.mcp_schemas import (
 
 GUIDE_TOPIC_DESCRIPTION = ("A function, such as set_goal. Or a kind, as write_log takes it, such as lifts or food. "
                            "Or context, guides, plateau or workings. Leave out for the index of every page.")
-LONGER = ("plateau", "workings", "guides")  # the topics that are neither a function nor a kind
+LONGER = ("plateau", "workings", "guides", "own_look")  # the topics that are neither a function nor a kind
 
 TOPICS = ("log", *KINDS)
 # Each kind's function's own description, by the kind.
@@ -153,8 +153,8 @@ CONTEXT_TOP = {"date": "The day the note became true, YYYY-MM-DD. Leave out for 
 
 
 def memory_answer(folded: str, read) -> dict | None:
-    """The answer of topic context, guides, plateau or workings; None for any other topic. read(name): the bytes of guide
-    name, plateau, guides (CONTEXT.md) or workings, read by the caller when asked (this module reads no file of its own)."""
+    """The answer of topic context, guides, own_look, plateau or workings; None for any other topic. read(name): the bytes of guide
+    name, plateau, guides (CONTEXT.md), own_look or workings, read by the caller when asked (this module reads no file of its own)."""
     if folded == "context":
         properties = {name: {**CONTEXT_TYPES.get(name, {"type": "string"}), "description": words}
                       for name, words in CONTEXT_FIELDS.items()}
@@ -173,8 +173,8 @@ def memory_answer(folded: str, read) -> dict | None:
         except OSError:
             return _refusal("The plateau guide cannot be read right now.", "Try again in a minute.")
         return {"topic": "plateau", "how": contract.decode("utf-8"), "note": "sha256:" + sha256(contract).hexdigest()}
-    if folded == "workings":
-        return {"topic": "workings", "how": read("workings").decode("utf-8")}
+    if (name := folded.replace(" ", "_")) in ("workings", "own_look"):
+        return {"topic": name, "how": read(name).decode("utf-8")}
     return None
 
 

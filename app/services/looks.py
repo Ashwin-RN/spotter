@@ -17,15 +17,16 @@ set_look(user_id, data, by) -> dict
     this call spoke of that an example can show. dry_run: true without keep, when nothing is written and the answer is of an example.
     What needs no example is kept at once, with no keep: standard, back, and cards by itself.
     A look in the person's own words goes by itself: own, with new or without, back, or keep alone for the example last shown. Its answer
-    has 2 more: own, that look, and stays (app/services/own_looks.py). standard takes it off too.
-told(out) -> Look          the look that set_look's answer speaks of, for the example.
+    has 3 more: own, that look, stays (app/services/own_looks.py) and came_to (app/own_look_told.py). standard takes it off too.
+told(s, user_id, out) -> Look
+                           the look that set_look's answer speaks of, as a card would wear it, for the example.
 drawn_anew(out) -> bool    whether that answer is of anything that can be seen in an example."""
 import logging
 from collections.abc import Mapping
 
 from sqlalchemy import delete, select
 
-from app import calllog, db, links, look, rules, users
+from app import calllog, db, links, look, own_look, own_look_card, own_look_told, rules, users
 from app.look import COUNTED, FIELDS, KEPT_AS, STANDARD, Look, figure_of
 from app.models import User
 from app.services import lifts, memory, own_looks, places, targets, wants
@@ -38,6 +39,7 @@ NAMES = {KEPT_AS + field: field for field in FIELDS if field != "hide"}
 LEFT_OUT, YES = f"{KEPT_AS}hide:", "yes"
 SAID = {"colour": "Colour", "hide": "On a meal", "lead": "First on a meal", "chart": "The day so far", "size": "After you log", "cards": "When a card comes"}  # as Settings says them
 STANDARD_IS = "Standard"
+WON_OVER = ("colour", "chart", "size")  # what a look in their own words says too, and it is that one that is drawn
 CARDS_ARE = {"always": "A card comes after a log and with a question.", "questions": "A card comes only with a question.", "never": "No card comes."}
 
 
@@ -46,8 +48,12 @@ def of(s, user_id: int) -> Look:
 
 
 def worn(s, user_id: int) -> Look:
-    held, own = of(s, user_id), own_looks.worn(s, user_id)
-    return held if own is None else held._replace(own=own, colour=STANDARD.colour, chart=STANDARD.chart, size=STANDARD.size)
+    return _in(own_looks.worn(s, user_id), of(s, user_id))
+
+
+def _in(own: dict | None, held: Look) -> Look:
+    """A quick look with one in their own words over it, which wins over the quick choices of its kind."""
+    return held if own is None else held._replace(own=own, **{field: getattr(STANDARD, field) for field in WON_OVER})
 
 
 def beside(s, user_id: int) -> tuple[wants.Wants, Look]:
@@ -128,7 +134,7 @@ def set_look(user_id: int, data: dict | None, by: str) -> dict:
     if flags["new"] and "own" not in asked:
         return error("invalid_field", "new is of a look in own.", "Send new: true with own, or leave it out.")
     if not asked and not (flags["standard"] or flags["back"] or flags["keep"]):
-        return error("nothing_to_change", "No choice was given.", f"Give one of: {', '.join(look.TAKES)}, or standard: true.")
+        return error("nothing_to_change", "No choice was given.", f"Give one of: {', '.join((*look.TAKES, 'own'))}, or standard: true.")
     keep = flags["keep"]
     with db.session_scope() as s:
         user = lock_user(s, user_id)
@@ -139,7 +145,7 @@ def set_look(user_id: int, data: dict | None, by: str) -> dict:
         now = of(s, user.id)
         if "own" in asked or flags["back"] or not asked and not flags["standard"]:
             out = own_looks.shown_or_kept(s, user.id, asked | flags, keep)
-            return out if "error" in out else {**out, "look": _shown(now), "seen": [], **_ending(keep)}
+            return out if "error" in out else {**out, "came_to": own_look_told.came_to(own_look.checked(out["own"])[0]), "look": _shown(now), "seen": [], **_ending(keep)}
         values, errors = (now.back(), []) if flags["standard"] else now.asked(asked)
         if errors:
             return rules.combine(errors)
@@ -149,7 +155,8 @@ def set_look(user_id: int, data: dict | None, by: str) -> dict:
         then = now.with_(values)
         of_this = [field for field in FIELDS if flags["standard"] or field in values or field in asked or field == "hide" and "show" in asked]
         leads = next((word for word in then.order if figure_of(word) not in memory.unsaid(s, user.id, users.today_for(user))), None)
-        said = [_state(then, bool(values or own), keep, of_this), _words(then, leads), *_notes(targets.settings(user), then, leads, of_this)]
+        said = [_state(then, bool(values or own), keep, of_this), _words(then, leads), *_notes(targets.settings(user), then, leads, of_this),
+                *_won(own_looks.worn(s, user.id), of_this if not flags["standard"] else [])]
         return {"summary": " ".join(said), "look": _shown(then), "changed": [*values, *own], "seen": [field for field in of_this if field != "cards"],
                 **_ending(keep)}
 
@@ -162,13 +169,16 @@ def _shown(held: Look) -> dict:
     return {field: getattr(held, field) for field in FIELDS} | {"colour": held.colour or "standard", "hide": [*held.hide]}
 
 
-def told(out: dict) -> Look:
+def told(s, user_id: int, out: dict) -> Look:
     held = out["look"]
-    return Look(**held | {"colour": None if held["colour"] == "standard" else held["colour"], "hide": tuple(held["hide"])})
+    quick = Look(**held | {"colour": None if held["colour"] == "standard" else held["colour"], "hide": tuple(held["hide"])})
+    if "own" in out:
+        return _in(own_look_card.card(own_look.checked(out["own"])[0]) if out["own"] else None, quick)
+    return _in(None if "own" in out["changed"] else own_looks.worn(s, user_id), quick)  # changed: standard takes theirs off
 
 
 def drawn_anew(out: dict) -> bool:
-    return bool(out["seen"])
+    return "own" in out or bool(out["seen"])
 
 
 def _state(held: Look, changed: bool, keep: bool, of_this: list[str]) -> str:
@@ -205,3 +215,10 @@ def _notes(goals: dict, held: Look, leads: str | None, of_this: list[str]) -> li
     if "cards" in of_this and held.cards != "always":
         out.append("An app may show an empty card until a new chat is opened.")
     return out
+
+
+def _won(own: dict | None, of_this: list[str]) -> list[str]:
+    """What of this call is kept and not drawn, since their look in their own words has its own."""
+    if own is None or not (won := [field for field in of_this if field in WON_OVER]):
+        return []
+    return [f"They have a look in their own words, and {lifts._joined(won)} goes by that one: change it there, with own, or send standard: true first."]

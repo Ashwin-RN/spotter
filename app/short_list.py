@@ -131,7 +131,8 @@ LIST = {
     "The person and Spotter": (
         Listed("whoami", "Whose account this is, with its units, time zone and targets."),
         Listed("update_settings", "Changes units, time zone, daily targets, what matters most to them, or how to answer them."),
-        Listed("set_look", "Changes how their cards look, or stops them."),
+        Listed("set_look", "Changes how their cards look, or stops them. A look they describe, such as like my paper notebook, goes in own.",
+               {"own": "", "keep": "", "back": "", "new": ""}),
         Listed("guide", "The page of any one function or kind of entry, by its name as topic: its inputs, rules and units. "
                         "Read a function's page before its first use, when its description says so. With no topic: the index "
                         "of every page.", ("topic",), open=True),
@@ -176,11 +177,13 @@ def _options(node: dict) -> list[dict]:
 
 
 def _brief(node: dict, words: str = "") -> dict:
-    """An input as the list shows it: its type, a list with what it is a list of, and no more."""
+    """An input as the list shows it: its type, a list with what it is a list of, an object with the parts it names, and no more."""
     kind = _options(node)[0]
     shown = {"type": kind.get("type", "object")}
     if shown["type"] == "array":
         shown["items"] = {"type": _options(kind.get("items", {}))[0].get("type", "object")}
+    if "properties" in kind:
+        shown["properties"] = kind["properties"]
     return {**shown, "description": words} if words else shown
 
 

@@ -98,7 +98,7 @@ def example(user_id: int, function: str, out: dict, started_at: datetime) -> dic
     try:
         with db.new_session() as s:
             user = s.get(User, user_id)
-            return None if user is None else {"card": worded(_Card(s, user, function, out, started_at, looks.told(out)).example())}
+            return None if user is None else {"card": worded(_Card(s, user, function, out, started_at, looks.told(s, user_id, out)).example())}
     except Exception as error:  # noqa: BLE001 - the words say the look too
         log_.error("An example card could not be worked out: %s.", calllog.crash_text(error))
         return None
