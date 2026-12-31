@@ -52,9 +52,9 @@ const places = (() => {
   /** A figure inside a sentence, with what is not sure of it right after it, so it is told of this figure and no other. */
   const noted = ({ words, note }, said = words) => note ? `${said}, ${note.slice(0, 1).toLowerCase()}${note.slice(1)}` : said;
 
-  /** A sum and its target. The unit stands once where both end in the same one. */
+  /** A sum and its target. The unit is the one that was sent, and stands once where both end in it. Words can have none: "6,200" steps. */
   function against(now, target, side) {
-    const unit = target.words.slice(target.words.lastIndexOf(' ')), short = now.words.endsWith(unit) ? now.words.slice(0, -unit.length) : now.words;
+    const unit = ` ${target.unit}`, short = [now, target].every(f => f.words.endsWith(unit)) ? now.words.slice(0, -unit.length) : now.words;
     return make('b', '', short, make('span', 'side', ` ${SIDE[side]} `), target.words);
   }
   /** A name and its figure on one line, the figure on a line of its own where both have no room, and small words under them. */

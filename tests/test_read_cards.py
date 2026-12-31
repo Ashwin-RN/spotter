@@ -121,6 +121,18 @@ def test_today_said_to_be_all_is_over_and_nothing_is_left_of_it(chat):
     assert (one["name"], one["answer"]["words"], words(one["compared"])) == ("Today", "1,480 kcal", ["820 kcal under the target today"])
 
 
+def test_a_figure_with_a_target_ends_in_the_unit_that_is_sent_or_has_none(chat):
+    """The page takes the unit off a sum that stands beside its target by the unit it is sent, and never by the words."""
+    before(chat, calorie_target_kcal=2300, protein_target_g=130, things=[("steps", 8000), ("water", 2000), ("sleep", 8)])
+    eat(chat, 0, 560, 20)
+    chat.send(items=[tape("steps", 6200), tape("water_ml", 800), tape("sleep_hours", 6.5)])
+    ok(chat.said)
+    rows = {row["id"]: row for row in part(chat)["picture"]["rows"]}
+    ends = {id_: [figure["words"].endswith(f" {figure['unit']}") for figure in (row["day"], row["target"])] for id_, row in rows.items()}
+    assert ends == {"calories": [True, True], "protein": [True, True], "water": [True, True], "steps": [False, False]}
+    assert (rows["steps"]["day"]["words"], rows["steps"]["target"]["words"], rows["steps"]["target"]["unit"]) == ("6,200", "8,000", "steps")
+
+
 def test_today_with_nothing_in_it_is_all_that_its_targets_leave(chat):
     assert nothing(read(chat))
     chat.settings(calorie_target_kcal=2300, protein_target_g=130)

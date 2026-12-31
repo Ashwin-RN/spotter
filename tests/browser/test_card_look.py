@@ -202,6 +202,24 @@ def test_a_sum_that_is_not_whole_has_a_torn_end_and_an_estimate_alone_has_none(d
         assert torn == ([[True, True, True]] if given["day"]["without"] else []), given
 
 
+def in_words(row, unit, words):
+    """The same row of a thing whose unit is `unit`, each of its figures in the words that words(n) gives."""
+    return {k: {**v, "unit": unit, "words": words(v["value"])} if isinstance(v, dict) else v for k, v in row.items()}
+
+
+@pytest.mark.parametrize("unit, words, told", [
+    ("steps", "{:,}".format, "6,200 of at least 8,000"), ("kcal", "{:,} kcal".format, "6,200 of at least 8,000 kcal"),
+    ("ml", "{:,} ml".format, "6,200 of at least 8,000 ml"), ("h", "{:,} h".format, "6,200 of at least 8,000 h")])
+def test_a_sum_loses_only_its_unit_beside_its_target_and_never_a_digit(deck, unit, words, told):
+    """The unit is the one that was sent. Steps can be said with none, and 6,200 and 8,000 end in the same digit."""
+    given = in_words(row(day=6200, before=1000, target=8000, side="reach"), unit, words)
+    held = one(compared=[{"id": "2026-12-16", "name": "16 Dec", "now": given["day"], **{key: given[key] for key in ("target", "side", "stands")}}])
+    bar, dial, beside = deck([day_of(given), day_of(given) | {"look": {"chart": "dial"}}, held])
+    assert said(bar, ".count .pair-up b") == told and bar.locator(".meter").count() == 1
+    assert said(dial, ".round .inside-it") == told and dial.locator(".round svg").count() == 1
+    assert said(beside, "[data-place=compared] .pair-up b") == told
+
+
 def test_a_figure_has_a_line_of_its_own_where_a_long_name_leaves_no_room(deck):
     place = "() => [...document.querySelectorAll('.count .pair-up')].map(p => [...p.children].map(e => e.getBoundingClientRect())).map(([a, b]) => [b.top >= a.bottom - 1, b.right])"
     frame = deck([day_of(row(), row("Omega 3 from the blue fish oil bottle by the sink"))])[0]
