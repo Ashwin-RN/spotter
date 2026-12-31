@@ -1,6 +1,6 @@
 /* The page round the question card, and the body, the 1 picture that this card alone draws. How a card looks is in app/cards/places.css,
    which stands before this in the page: its names are read here. */
-:root { --less: color-mix(in srgb, var(--before) 55%, var(--ground)); }  /* the fainter of the 2 steps of before */
+:root { --less: color-mix(in oklab, var(--before), var(--track)); }  /* the fainter of the 2 steps of before: halfway from none, so it is told from both in every look */
 /* a card asks for its own height, so the chat never needs a bar to scroll it; where a chat gives it less, it still scrolls */
 html { scrollbar-width: none; }
 body { margin: 0; background: transparent; -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased; }

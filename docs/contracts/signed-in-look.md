@@ -79,6 +79,8 @@ The other signed-in pages keep the look they had. No migration, no new package.
 
 **30 December 2026, a warm-up set** is filled as the others are, and still half as high. This replaces the outline of decision 21.
 
+**31 December 2026, the body.** On the page a link opens, the body is the one of the card in a chat, and the muscles trained most are gold, as they are there. So gold has 1 use more on the pages. The area a page is about has 1 white line round the whole of it. The owner's pick of 2 drawings.
+
 **31 December 2026, a page more: "What you track", `/tracked`,** with Progress lit in the tabs. A row is a thing: its name, its figure with the day or the week it is of, and 7 places, the last one today. A block is a day's sum, a mark at a height a reading, a flat line a day with nothing logged, a torn end a day that is not all known. The dashed line is the target of a day, an outline what is left of today, stripes what is past a limit, and a bar over the blocks a target for a week. It has no form and no button. `drawn.strip` draws it.
 
 **31 December 2026, the way to it:** under the board of Progress, above "About Spotter", is 1 row, "What you track" with how many rows that page has. It is a line and no panel, on an empty Progress too, and with nothing tracked it says no 0. It points to the right, as it leads to a page, where a row that opens points down.

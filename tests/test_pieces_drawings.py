@@ -21,7 +21,7 @@ from .test_css import CSS_PATH, LAPTOP, NIGHT_TOKENS, TOKENS, Sheet, _px, over, 
 
 SVG = "{http://www.w3.org/2000/svg}"
 FIRST, LAST = date(2026, 9, 30), date(2026, 12, 22)
-FIGURE_X, FIGURE_W, FIGURE_H = -2, 415, 436  # _figure.html's viewBox
+FIGURE_X, FIGURE_W, FIGURE_H = -2, 644, 664  # _figure.html's viewBox
 HREFS = {area: f"/view?show=area:{area}" for area in exercises.AREAS}
 
 

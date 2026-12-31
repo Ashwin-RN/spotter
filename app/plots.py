@@ -5,9 +5,11 @@ A line over time is made by one function, _line, for every drawing: it breaks wh
 least LEAST_CHANGES of the least change that matters, so a small wobble looks small.
 """
 
+import json
 import math
 from datetime import date
 from fractions import Fraction
+from pathlib import Path
 
 from app import chance, day_rules, exercises, formatting, pieces
 from app.services import fields
@@ -141,6 +143,9 @@ def _group(item) -> tuple[str, Fraction | None, str]:
 
 
 AREA_OF = {muscle: area for area, muscles in exercises.AREAS.items() for muscle in muscles}
+# The body's shapes, front and back: the 1 place they are, for the page and for the cards in a chat. What the file holds and what a
+# change of it must keep: docs/pages.md, "The body".
+BODY = json.loads((Path(__file__).parent / "body.json").read_text(encoding="utf-8"))["views"]
 SHADES = 3  # the steps above none
 FIGURE_STEPS = (Fraction(1, 2), Fraction(1, 10), Fraction(1, 100))  # the least one figure can be over another
 
@@ -164,7 +169,7 @@ def _shades(numbers: list[Fraction], unit: str | None) -> tuple[list[tuple[int, 
 
 def body_figure(groups, title: str) -> dict:
     """What _figure.html draws the body with: {title, desc, muscles: {each of the 17: {said, area, shade}}, ranges:
-    [(shade, words)]}. groups: one a muscle, by its key; one that is not there, or has no figure, has none. shade is 0 for
+    [(shade, words)], views: BODY}. groups: one a muscle, by its key; one that is not there, or has no figure, has none. shade is 0 for
     none, then 1 to 3, a third of the most each, so it compares a person's muscles with each other alone."""
     held = {}
     unit = None
@@ -187,4 +192,4 @@ def body_figure(groups, title: str) -> dict:
     desc = "The body, front and back." + "".join(f" {muscles[n]['said']}." for n in some)
     if none:
         desc += f" None for {', '.join(none)}."
-    return {"title": title, "desc": desc, "muscles": muscles, "ranges": [(0, "none"), *ranges]}
+    return {"title": title, "desc": desc, "muscles": muscles, "ranges": [(0, "none"), *ranges], "views": BODY}
