@@ -298,8 +298,8 @@ def no_way_back(s, row, values: dict, editor: str = "edit_entry") -> dict | None
     two = twice(roots(s, row.user_id), [one["thing_id"] for one in values["amounts"]]) if values.get("amounts") else None
     if two:
         one, other = (rules.quote(s.get(Thing, thing_id).name) for thing_id in two)
-        return rules.error("held_twice", f"This undo would give {rules.quote(_called(s, row))} both {one} and {other}, which are one now.",
-                           f"Nothing was saved. Separate them first, or correct the amount with {editor}.")
+        return rules.error("held_twice", f"This undo would give {rules.quote(_called(s, row))} both {one} and {other}, which are "
+                                         f"joined now.", f"Nothing was saved. Separate them first, or correct the amount with {editor}.")
     if isinstance(row, Thing) and values["same_as"] not in (None, row.same_as):
         return _no_join(s, row, s.get(Thing, values["same_as"]))
     return None

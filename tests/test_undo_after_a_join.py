@@ -60,7 +60,7 @@ def test_an_undo_never_gives_an_entry_1_thing_twice(make_user):
     answer = undo(mine, at)
     assert says(mine) == {"Zorbium": 10}
     assert (answer["error"], answer["message"], answer["fix"]) == (
-        "held_twice", "This undo would give Stew both Zorbium and Zorb, which are one now.",
+        "held_twice", "This undo would give Stew both Zorbium and Zorb, which are joined now.",
         "Nothing was saved. Separate them first, or correct the amount with edit_entry.")
     with db.session_scope() as s:
         assert (s.get(FoodLog, at).revision, s.query(Revision).count()) == stood
