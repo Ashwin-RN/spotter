@@ -172,7 +172,8 @@ SWITCHED_PAGES = (
     ("full-import-undo", "full", "/settings/import?batch={published}&undo=1", 200),
     ("full-import-undone", "full", "/settings/import?batch={undone}", 200),
     ("owner-accounts", "owner", "/owner/accounts", 200),
-    # A person's own exercises (Stage 9, PX-B): the page with one of each kind, a hidden one and a name, then empty;
+    # A person's own exercises (Stage 9, PX-B): the page with one of each kind, a hidden one, a name, and a lift for each thing
+    # it says of muscles, then empty;
     # an own lift's page at its own slug.
     ("full-exercises", "full", "/settings/exercises", 200),
     ("new-exercises", "new", "/settings/exercises", 200),
@@ -989,6 +990,14 @@ def switched_import(user_id: int) -> dict[str, int]:
                    exercises_own.create(user_id, "Zorbo Rower Sprint", None, "Rowing Machine", "web", kind="cardio"),
                    exercises_own.create(user_id, "Old Wall Hold", "time", None, "web"),
                    exercises_own.alias(user_id, "big squat", "Back Squat", "web"),
+                   exercises_own.create(user_id, "Zorbo Fly", "reps", None, "web"),
+                   exercises_own.set_muscles(user_id, "Zorbo Fly", ["chest"], ["shoulders"], "estimate", "web"),
+                   exercises_own.alias(user_id, "side fly", "Zorbo Fly", "web"),
+                   exercises_own.create(user_id, "Plim Press", "reps", None, "web"),
+                   exercises_own.set_muscles(user_id, "Plim Press", ["triceps"], ["chest"], "said", "web"),
+                   exercises_own.create(user_id, "Yorb Row", "reps", None, "web"),
+                   exercises_own.set_muscles(user_id, "Yorb Row", ["lats", "middle back", "lower back"],
+                                             ["biceps", "forearms", "hamstrings", "abdominals"], "estimate", "web"),
                    services.log_lifts(user_id, {"date": on[4], "new_session": True, "sets": [
                        {"exercise": "Zorbo Sled Drive", "exact": True, "weight_kg": w, "reps": 6}
                        for w in (80, 85, 90)]}, "web"),
