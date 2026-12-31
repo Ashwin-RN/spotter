@@ -542,6 +542,14 @@ def test_a_tear_has_1_notch_at_the_least_on_a_bar_of_a_few_px_with_its_corners_a
     assert torn[1] - torn[0] < 14 and torn[2] == torn[3] == whole[2] and torn[4] - torn[2] == pytest.approx(6, abs=.11)
 
 
+@pytest.mark.parametrize("days", [7, 31])
+def test_a_bar_just_past_its_limit_has_room_for_its_stripes_and_for_its_tear(deck, days):
+    held = deck([against_100(([101, 101, 100, 200] * 8)[:days], "under", torn=[1])])[0].evaluate(DRAWN)
+    line, (whole, torn, met, far) = held["over"][0][2], held["bars"][:4]
+    assert line - whole[3] == pytest.approx(8, abs=.11) and line - torn[3] == pytest.approx(14, abs=.11) and met[3] == pytest.approx(line, abs=.11) and line - far[3] > 20
+    assert held["cut"] == held["between"] == []  # a limit is not a number to reach
+
+
 def test_bars_stand_from_0_and_the_latest_is_told_apart(deck):
     frame = deck([graph([(1, 100), (2, 50), (3, 0), (4, 75)], adds=True)])[0]
     high = [e["height"] for e in frame.evaluate("() => ['.column:not(.now)', '.column.now'].map(c => (r => ({ height: r.height }))(document.querySelector(c).getBBox()))")]
@@ -1107,6 +1115,42 @@ def test_a_bar_past_its_limit_is_whole_where_its_tear_begins_and_striped_before_
     down = lambda x: {colour(deck.tab, x, box["y"] + box["height"] * share) for share in (.1, .3, .5, .7, .9)}  # noqa: E731
     assert len(down(box["x"] + box["width"] - 10)) == 1  # the foot of the teeth, from top to bottom
     assert len(down(box["x"] + 5)) == 2  # the stripes and the ground between them
+
+
+@pytest.mark.parametrize("much, torn, share", [(2323, False, .08), (2323, True, .14), (2500, False, .087), (2500, True, .14), (4000, True, .739)])
+def test_what_is_past_a_limit_has_room_on_its_bar_and_its_mark_moves_with_it(deck, much, torn, share):
+    """Its length past the target is 8% of the target at the least, and 14% where it is torn. A dial stays as true as it was."""
+    past = _past(much, 2300)
+    if not torn:
+        past["day"] = past["this"] = {**past["day"], "without": 0, "note": ""}
+    frame, dial = deck([day_of(past), {**day_of(past), "look": {"chart": "dial"}}])
+    long, whole = (frame.locator(of).bounding_box()["width"] for of in (".meter > .beyond", ".meter"))
+    assert long / whole == pytest.approx(share / (1 + share), abs=.012)
+    assert float(frame.eval_on_selector(".meter", "e => e.style.getPropertyValue('--goal-at')")[:-1]) == pytest.approx(100 / (1 + share), abs=.1)
+    ends = dial.eval_on_selector(".round .beyond", "e => e.getAttribute('d').match(/-?[\\d.]+/g).map(Number).slice(0, 2)")
+    turn = math.radians(2300 / 2760 * 220 - 200)
+    assert ends == [pytest.approx(100 + 93 * f(turn), abs=.02) for f in (math.cos, math.sin)]
+
+
+@pytest.mark.parametrize("before, share", [(2323, 0), (2311.5, .5), (2300, 1), (1000, None)], ids=["it added nothing", "half of what is past", "all that is past", "and more"])
+def test_what_is_drawn_longer_past_a_limit_is_shared_as_it_was_eaten(deck, before, share):
+    past = _past(2323, 2300)
+    of = lambda n: {**past["day"], "value": n, "without": 0}  # noqa: E731
+    frame = deck([day_of({**past, "before": of(before), "this": of(2323 - before)})])[0]
+    long = lambda c: sum(frame.locator(c).evaluate_all("all => all.map(e => e.getBoundingClientRect().width - parseFloat(getComputedStyle(e).borderLeftWidth))"))  # noqa: E731 - the line where the new part starts is no bar
+    new, all_ = long(".meter > .added.beyond"), long(".meter > .beyond")
+    assert new / all_ == pytest.approx(1 if share is None else share, abs=.02) and (frame.locator(".meter > .added").count() == 0) is (share == 0)
+
+
+def test_the_last_meal_of_a_bar_drawn_longer_than_it_is_is_marked_to_its_end(deck):
+    past = _past(2323, 2300)
+    meal = lambda name, n: {"name": name, "figure": {**past["day"], "value": n, "words": f"{n:,} kcal"}, "new": False, "rows": [["Rice", "", f"{n:,} kcal"]]}  # noqa: E731
+    frame = deck([day_of({**past, "entries": [meal("Lunch", 1000), meal("Dinner", 1323)]})])[0]
+    way = frame.locator(".meter").bounding_box()
+    deck.tab.mouse.move(way["x"] + way["width"] - 3, way["y"] + way["height"] / 2)
+    mark = frame.locator(".meter > .touched").bounding_box()
+    assert "Dinner" in said(frame, ".told-over") and mark["x"] + mark["width"] == pytest.approx(way["x"] + way["width"], abs=1)
+    assert mark["x"] - way["x"] == pytest.approx(way["width"] * 1000 / (2300 * 1.14), abs=1.5)
 
 
 @pytest.mark.parametrize("much", [2160, 2200, 2300, 2360])

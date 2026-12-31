@@ -108,17 +108,22 @@ const places = (() => {
 
   // -------------------------------------------------------------- bars: what adds up over the day
 
+  const ROOM_PAST = .08, ROOM_TORN = .14; // of the target: how far a bar runs past a limit at the least, whole and torn
   const known = f => f?.value ?? 0, over = r => r.stands === 'over';
   /** The parts of a bar, one after the other: [how long, what it is]. Up to the target what is left to it is empty, and past it the
-      bar holds the whole day. Past a limit it is cut into stripes; past a number to reach it runs on. */
-  function cut(row) {
-    const { day, target, side } = row, now = known(day), before = known(row.before), limit = side === 'under' && now > target.value ? target.value : now;
+      bar holds the whole day. Past a limit it is cut into stripes; past a number to reach it runs on. seen: what is past a limit is as long
+      as its stripes need, and longer where its end is torn too, so that a bar just past it is a little longer than true. along: where a sum
+      then stands, so that all of what is past it is drawn longer by the same. */
+  function cut(row, seen) {
+    const { day, target, side } = row, open = row.torn || day.without > 0, sum = known(day), past = side === 'under' && sum > target.value, limit = past ? target.value : sum;
+    const longer = past && seen ? Math.max(1, target.value * (open ? ROOM_TORN : ROOM_PAST) / (sum - limit)) : 1, along = v => v > limit ? limit + (v - limit) * longer : v;
+    const now = along(sum), before = along(known(row.before));
     const ends = [...new Set([before, limit, now])].filter(x => x > 0).sort((a, b) => a - b), whole = Math.max(now, target.value);
     const parts = ends.map((end, i) => {
       const from = ends[i - 1] ?? 0;
-      return [end - from, [from >= before ? 'added' : 'earlier', from >= limit && 'beyond', from === before && from && 'starts', end === now && (row.torn || day.without > 0) && 'torn'].filter(Boolean).join(' ')];
+      return [end - from, [from >= before ? 'added' : 'earlier', from >= limit && 'beyond', from === before && from && 'starts', end === now && open && 'torn'].filter(Boolean).join(' ')];
     });
-    return { whole, parts: now < whole ? [...parts, [whole - now, 'empty']] : parts, at: target.value / whole };
+    return { whole, parts: now < whole ? [...parts, [whole - now, 'empty']] : parts, at: target.value / whole, along };
   }
   const pieces = parts => parts.map(([long, name]) => {
     const i = make('i', name);
@@ -132,13 +137,13 @@ const places = (() => {
     if (drawn && dial && row.id === 'calories') return make('li', 'count round', ...round(row), ...small(day.note));
     const e = make('li', 'count', make('p', 'pair-up', make('span', '', row.name), drawn ? against(day, target, side) : make('b', '', day.words)));
     if (drawn) {
-      const { whole, parts, at } = cut(row), way = make('div', 'meter', ...pieces(parts)), box = make('div', i ? 'reach' : 'reach first', way);
+      const { whole, parts, at, along } = cut(row, true), way = make('div', 'meter', ...pieces(parts)), box = make('div', i ? 'reach' : 'reach first', way);
       way.style.setProperty('--goal-at', `${at * 100}%`);
       way.classList.toggle('full', at < 1);
       e.append(box);
       const pick = make('i', 'touched');
       if (row.entries?.length) way.append(pick);
-      meals(box, row, whole, x => { const r = way.getBoundingClientRect(); return (x - r.left) / r.width; }, (from, to) => { pick.style.left = `${from * 100}%`; pick.style.right = `${100 - to * 100}%`; });
+      meals(box, row, whole, x => { const r = way.getBoundingClientRect(); return (x - r.left) / r.width; }, (from, to) => { pick.style.left = `${from * 100}%`; pick.style.right = `${100 - to * 100}%`; }, along);
     }
     e.append(...small(day.note));
     return e;
@@ -172,11 +177,11 @@ const places = (() => {
     return [box];
   }
   /** What a bar or a dial is made of, meal by meal, for a hand on it: told over the words above, so nothing moves and no finger covers it.
-      share: how far along it a place on the screen lies. put: marks a stretch of it. */
-  function meals(box, { name, day, target, side, entries }, whole, share, put) {
+      share: how far along it a place on the screen lies. put: marks a stretch of it. along: as cut has it. */
+  function meals(box, { name, day, target, side, entries }, whole, share, put, along = v => v) {
     if (!entries?.length) return;
     let sum = 0;
-    const ends = entries.map(x => sum += known(x.figure)), n = entries.length, least = Math.min(whole / 16, whole / n), from = [0, ...ends].slice(0, n);
+    const ends = entries.map(x => along(sum += known(x.figure))), n = entries.length, least = Math.min(whole / 16, whole / n), from = [0, ...ends].slice(0, n);
     // Each part is found where it is drawn, moved only so far that each has room for a finger, one that added nothing too.
     for (let i = n - 1, next = whole; i >= 0; i--) next = from[i] = Math.min(from[i], next - least);
     const told = make('div', 'told-over');
@@ -329,7 +334,7 @@ const places = (() => {
       if (adds) {
         // A sum that is not whole ends torn, what is over a limit is cut to the ground, and what is left of a day that goes on is an outline.
         const open = new Set(torn), left = x => n1(x - at.wide / 2), right = x => n1(x + at.wide / 2);
-        const stood = v.map(([x, y], i) => { const aim = at.aims[at.known[i]]; return [x, aim?.side === 'under' && points[at.known[i]][1] > aim.number ? Math.min(y, aim.y - SEEN) : aim?.reached ? Math.min(y, aim.y - THROUGH - (open.has(at.known[i]) ? TEAR : 0)) : y]; });
+        const stood = v.map(([x, y], i) => { const aim = at.aims[at.known[i]], past = aim?.reached ? THROUGH : aim?.side === 'under' && points[at.known[i]][1] > aim.number ? SEEN : 0; return [x, past ? Math.min(y, aim.y - past - (open.has(at.known[i]) ? TEAR : 0)) : y]; });
         const foot = y => Math.min(y + TEAR, at.base); // where a tear begins, and the cuts of what is over stop
         const teeth = (x, y) => { const n = Math.max(1, Math.round(at.wide / 9)); return `V${n1(y)}` + Array.from({ length: n * 2 }, (_, k) => `L${n1(x - at.wide / 2 + at.wide * (k + 1) / n / 2)} ${n1(k % 2 ? y : foot(y))}`).join(''); };
         const column = ([x, y], i) => at.base - y < .4 ? '' : `M${left(x)} ${at.base}${open.has(at.known[i]) ? teeth(x, y) : `V${n1(y)}H${right(x)}`}V${at.base}Z`;
