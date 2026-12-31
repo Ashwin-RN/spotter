@@ -1831,7 +1831,7 @@ def _log_step(routed: log_shape.Routed, account: int, foods: dict | None = None)
         model = SAID_ARGUMENTS[routed.function]
     found = misfit_model(model, routed.arguments)
     if found is not None:
-        refused = schema_refusal(routed.function, model.model_json_schema(), routed.arguments, *found)
+        refused = schema_refusal(routed.function or routed.kind, model.model_json_schema(), routed.arguments, *found)
         return log_shape.said_as_sent(refused, routed.kind, routed.converted)
     arguments = dict(read_arguments(model, routed.arguments))
     if routed.kind == "lifts":
