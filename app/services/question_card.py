@@ -71,7 +71,7 @@ def of(user_id: int, out: dict, question: str | None = None, show=None, then=Non
         view = (out.get("links") or {}).get("view", "")
         with db.new_session() as s:
             user = s.get(User, user_id)
-            look = looks.of(s, user_id)
+            look = looks.worn(s, user_id)
             if not look.draws("question"):
                 return cards.NOTHING
             if user is None:

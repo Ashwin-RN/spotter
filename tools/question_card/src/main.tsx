@@ -9,7 +9,9 @@ import { Placed, type Card, type Talk } from './placed';
 
 const KEY = 'spotter/card'; // where the figures stand beside the answer
 
-let context: Context = {}, tall = 0, dress: (() => void) | undefined;
+let context: Context = {}, tall = 0, dress: (() => void) | undefined, changed = '', worn = '';
+/** An app keeps only the last word that a card gave it, so both things there are to say go together. */
+const tell = () => { if (able('updateModelContext')) request('ui/update-model-context', { content: [{ type: 'text', text: [changed, worn].filter(Boolean).join(' ') }] }).catch(() => {}); };
 const cardOf = (r: Result) => { const card = (r._meta?.[KEY] as { card?: Card } | undefined)?.card; return card?.parts && card; };
 const saidIn = (r: Result) => String(r.structuredContent?.summary ?? '');
 const ask = (show: string[], over: string | null) => request<Result>('tools/call', { name: 'get_figures', arguments: { show, ...(over ? { over } : {}) } });
@@ -27,7 +29,14 @@ const talk: Talk = {
     return card && { card, said: saidIn(r!) };
   },
   tell(names, said = '') {
-    if (able('updateModelContext')) request('ui/update-model-context', { content: [{ type: 'text', text: `The person changed the Spotter card. It now shows: ${names.join(', ')}. ${said}`.trim() }] }).catch(() => {});
+    changed = `The person changed the Spotter card. It now shows: ${names.join(', ')}. ${said}`.trim();
+    tell();
+  },
+  wore(out) {
+    const words = wears.words(out);
+    if (words === worn) return;
+    worn = words;
+    if (words || changed) tell();
   },
   height(px) { if (px && px !== tall && context.displayMode !== 'fullscreen') notify('ui/notifications/size-changed', { height: tall = px }); },
   now() {

@@ -83,9 +83,9 @@ function size() {
 }
 
 let hears = false, told = '';
-/** Tells the assistant what went of the person's own look, so that it can mend the look: it sees no card. */
-function tell({ left, why } = { left: [] }) {
-  const words = left.length ? `The person's own look was not drawn whole on this card. Left off: ${left.join(', ')}. Why: ${why.slice(0, 4).join('. ')}.` : '';
+/** Tells the assistant what went of the person's own look. */
+function tell(out) {
+  const words = wears.words(out);
   if (hears && words && words !== told) request('ui/update-model-context', { content: [{ type: 'text', text: words }] }).catch(() => {});
   told = words;
 }
