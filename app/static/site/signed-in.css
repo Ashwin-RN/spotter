@@ -5,7 +5,7 @@
    a page's name and the dial's, 24 a panel's name, a row's figure and a set, 18 words, 16 quiet words in the softer shade, and
    nothing under 16. A letter the font has not got is the system's. Spaces: 4, 8, 12, 16, 20, 32.
    A colour is an area, the same on every page: food, lifts, cardio, body. Gold is only what is picked, the day a line stands
-   on, and a new best. Dashed cream is only a goal. Red is only an error, or a delete. */
+   on, a new best, and on the body the muscles trained most. Dashed cream is only a goal. Red is only an error, or a delete. */
 @font-face { font-family: "Bebas Neue"; src: url("fonts/bebas-neue.woff2") format("woff2"); font-display: swap; }
 :root { color-scheme: dark; --page: #07080b; --panel: #12151d; --ink: #f3f5f9; --ink-2: #a9aebb; --line: #2b2f38; --rule: #242936; --track: #282e3c; --press: #20252f; --pressed: #2b313d; --edge: #434a58;
   --food: #f5823a; --lifts: #4580f5; --cardio: #c998f7; --body: #2cc9a9; --mine: #ffc738; --goal: #f1e8d2; --danger: #ff8b9d; --side: 20px; --pad: 12px; --gap: 12px; --bar: 62px; }
@@ -194,8 +194,8 @@ summary.lift:has(.best) b { position: relative; } summary.lift:has(.best) b::bef
 .strip-marks { grid-column: 2; overflow: visible; } .mark-word { fill: var(--ink); font-size: 16px; } .mark-word.mid { text-anchor: middle; } .mark-word.end { text-anchor: end; }
 ol.mark-says { padding-left: 1.4em; } .mark-says li { padding: 2px 0; } ol.mark-says li::marker { color: var(--ink); } .mark-says li:has(> details) { list-style: none; } ol.mark-says li:has(> details) { margin-left: -1.4em; } .mark-says details ul { padding-bottom: 8px; }
 /* The body, front and back: 4 steps of the blue of lifts, none to most, each printed under it with its range. */
-.body-figure { display: block; width: 100%; max-width: 26rem; margin: 8px auto 0; } .body-figure text { fill: var(--ink-2); font-size: 24px; text-anchor: middle; } .outline { fill: var(--panel); stroke: var(--edge); } .detail { fill: none; stroke: var(--page); stroke-opacity: .6; pointer-events: none; }
-.muscle { stroke: var(--page); stroke-width: 1.5; } .shade-0 { fill: var(--track); } .shade-1 { fill: color-mix(in oklab, var(--lifts) 42%, var(--track)); } .shade-2 { fill: color-mix(in oklab, var(--lifts) 70%, var(--track)); } .shade-3 { fill: var(--lifts); } .is-picked { stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; }
+.body-figure { display: block; width: 100%; max-width: 26rem; margin: 8px auto 0; } .body-figure text { fill: var(--ink-2); font-size: 37px; text-anchor: middle; } .outline { fill: var(--panel); stroke: var(--edge); } .body-figure :is(.outline, .detail) { fill: var(--page); stroke: color-mix(in srgb, var(--edge) 62%, var(--ink-2)); stroke-width: 1.9; } .body-figure .detail { fill: none; } .face { fill: var(--track); stroke: var(--track); }
+.muscle { stroke: var(--page); stroke-width: 2.2; } .shade-0 { fill: var(--track); } .shade-1 { fill: color-mix(in oklab, var(--lifts) 42%, var(--track)); } .shade-2 { fill: var(--lifts); } .shade-3 { fill: var(--mine); } .is-picked { stroke-linejoin: round; } .ring { fill: var(--ink); stroke: var(--ink); stroke-width: 11; stroke-linejoin: round; }
 .shades { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; margin-top: 12px; font-size: 1rem; color: var(--ink-2); } .shades li { display: flex; align-items: center; gap: 8px; white-space: nowrap; } .shade-key { flex: none; width: 16px; height: 16px; }
 /* A comparison: a row for each group, its name, its figure and the days that rests on, over its bar or its dots. */
 .bar-rows { display: grid; gap: 14px; } p + :is(.bar-rows, div) > .bar-rows, p + .bar-rows { margin-top: 12px; } .bar-rows li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; } .bar-name { overflow-wrap: anywhere; }

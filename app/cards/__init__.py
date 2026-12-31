@@ -10,6 +10,8 @@ card's own sheet: the names of the look and the signs. look.js comes before a ca
 (app/look.py) and an answer that draws nothing. theme.js comes after it. answer.js and answer.css
 are built from tools/question_card, on a PC and never on the server, and LICENCES.txt holds the licences of the packages inside them.
 
+The body's shapes stand in both pages as data, under the id body, as the letters do: app/body.json, which /view draws from too.
+
 The letters: Bebas Neue for every word and every figure (the owner's word, 28 December 2026), cut to what a card uses, with its
 licence (OFL) beside it in fonts/. It has capitals alone and one weight, so the sheets put things in order by size and shade. A letter
 it does not have is the system's own."""
@@ -23,6 +25,7 @@ KEY = "spotter/card"
 # Any build's address: an old chat's cards go on drawing, on today's page.
 OLDER, ANSWER_OLDER = "ui://spotter/logged-{build}.html", "ui://spotter/answer-{build}.html"
 FONT, FILE = "Bebas Neue", "bebas-neue.woff2"
+BODY = HERE.parent / "body.json"
 THEME = "theme.js"  # in both pages, after the card's own script: the page is light or dark as the chat app is
 
 
@@ -31,10 +34,12 @@ def page(name: str = "log") -> str:
     fonts = [{"name": FONT, "weight": "400", "data": base64.b64encode((HERE / "fonts" / FILE).read_bytes()).decode()}]
     places, sheet, look, script, theme = ((HERE / file).read_text(encoding="utf-8")
                                           for file in ("places.css", f"{name}.css", "look.js", f"{name}.js", THEME))
+    shapes = json.dumps(json.loads(BODY.read_text(encoding="utf-8")), separators=(",", ":"))
     return ('<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width">\n'
             '<meta name="color-scheme" content="light dark">\n'
             f"<title>Spotter</title>\n<style>\n{places}{sheet}</style>\n</head>\n<body>\n"
             f'<div id="root"></div>\n<script type="application/json" id="fonts">{json.dumps(fonts)}</script>\n'
+            f'<script type="application/json" id="body">{shapes}</script>\n'
             f"<script>\n{look}{script}\n{theme}</script>\n</body>\n</html>\n")
 
 

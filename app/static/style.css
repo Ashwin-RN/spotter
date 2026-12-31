@@ -1688,7 +1688,7 @@ ul.import-own { display: grid; gap: 4px; }
 /* The body: today's blue at four strengths over one ground, lighter to darker by day and darker to lighter at night. The
    ranges are printed under it. Its text is 12 px in a 288 px column and under 14 px at its cap, at both widths. */
 .body-figure { width: 100%; max-width: 336px; height: auto; margin-inline: auto; }
-.body-figure text { fill: var(--text-3); font-size: 17px; text-anchor: middle; }
+.body-figure text { fill: var(--text-3); font-size: 26.4px; text-anchor: middle; }
 .body-figure .outline, .shades .outline { fill: var(--surface); stroke: var(--text-3); stroke-width: 1; }
 .body-figure .detail { fill: none; stroke: var(--text-3); stroke-opacity: .5; stroke-width: 1; pointer-events: none; }
 .muscle { stroke: var(--text-3); stroke-opacity: .5; stroke-width: 1; }
@@ -1773,7 +1773,7 @@ p + .bar-rows { margin-top: 8px; }
 
 @media (min-width: 960px) {
   .body-figure { max-width: 460px; }
-  .body-figure text { font-size: 12.4px; }
+  .body-figure text { font-size: 19.2px; }
 }
 
 /* ---------------------------------------------------------------- the page of a link, /view (Stage 10)
