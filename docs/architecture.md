@@ -109,7 +109,8 @@ A short page each: what is running, how it works step by step, why, and how to a
 
 ## What a person takes, and what holds it
 
-The place for it is there, and no function, card or page opens it yet. Only the download has it, for a person with a row.
+`write_log` takes it as kind `taken`, a time something was taken, and kind `thing`, something to track. `read_log` and its card give it by the day,
+and `get_data` in 3 areas: `taken`, `amounts` and `things`. The rules are in `app/services/`: `taken.py`, `tracked.py`, `things.py` and `amounts.py`.
 
 | Table | A row is |
 |---|---|
@@ -118,10 +119,16 @@ The place for it is there, and no function, card or page opens it yet. Only the 
 | `amount` | How much of a thing 1 holder has: a food, a saved food, a time something was taken, or a thing that is taken. The value is for the whole entry, or for 1 of a saved food or a thing. `source` is `none` where nobody knows, and then there is no value |
 | `day_fact`, shape `tally` | One time a thing was taken: which, and how many |
 
-- **No list of vitamins, units or forms.** A name nobody has used works from the first write to the sum. Only mg, mcg and g turn into each other.
+- **No list of vitamins, units or forms.** A name nobody has used works from the first write to the sum. Only mg, mcg and g turn into each other. For any other 2 units Spotter asks
+  the assistant what 1 of the new unit is, does the sum itself, and keeps the figure as it was printed.
 - **One reader.** `amounts.load` gives the rows of some days and `amounts.totals` what they come to: the total, how much of it is estimated, and how many entries have no figure. An empty sum is empty, never 0.
+- **What 1 holds is copied, times how many.** A time something was taken gets it from the thing, and a food from its saved food. An amount said
+  with that entry stands in its place, for that entry alone. A later change of what 1 holds counts from then on, and moves no earlier entry.
+- **An earlier entry is filled only where it has no figure,** when what 1 holds becomes known by a label, a join or an undo (`amounts.fill`).
+  Each one keeps the version before, and the answer names the days.
 - **Adding never writes over a figure. Changing does,** and keeps the version before, with every amount the entry held.
-- **A join changes how a thing is read** and nothing else, so it can be undone.
+- **A join changes how a thing is read,** and fills what had no figure. Undone, the 2 are read apart again, and what was filled keeps its figure.
+  An undo is refused where what it would bring back can no longer stand, such as 2 names that 1 entry now holds both of.
 - `plan_goal.thing_id`, for a target on a thing, and the 3 columns of `exercise` on muscles have their place. Nothing writes them yet.
 
 ## What never bends

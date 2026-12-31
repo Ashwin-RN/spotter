@@ -41,6 +41,9 @@ it, and notes of what they say about themselves, and works out numbers from what
 - **The person's own numbers,** with `write_log` and kind `number`: energy, mood, hunger and sleep quality from 0 to 10,
   and tests they do the same way each time, such as grip or balance, in a length, a weight, a time or a count. A
   test keeps the unit of its first entry. Figures from before, during and after training are kept apart.
+- **What the person takes or does,** with `write_log` and kind `taken`: a pill, a powder or a sauna, the day, how many
+  and what each holds, with where that number came from. With kind `thing`, something to track in what they eat and
+  take, such as iron. An amount nobody knows is kept as not known, never as 0.
 - **Goals:** a target to reach, by a date or with none, a limit not to pass, or a range to stay between, each of
   eight kinds (below).
 - **Amounts to keep to:** calories, protein, carbs, fat, steps, sleep and water a day, and workouts and cardio
@@ -308,8 +311,8 @@ Every food entry carries one of four tags. Spotter works the tag out; Claude nev
 - It does not know why a session was light, missed or skipped, unless a note of the person's says so.
 - It keeps no scores for pain, soreness or stress, and no body fat, muscle mass, blood pressure, blood sugar,
   heart rate variability, heart rate zones or menstrual cycle. A number like these is refused, and nothing is written.
-- Of what a food holds it counts calories, protein, carbs and fat alone: not fibre, sugar, salt, alcohol or
-  caffeine.
+- In food, Spotter counts only calories, protein, carbs and fat, and what the person asks it to track, such as
+  iron, fibre or caffeine.
 - It sends no reminders and no email, and does not sync with a phone, a watch or another app: history comes
   in only through an import.
 
@@ -701,7 +704,8 @@ Each answer holds after a change of time zone too.
 - **Two reads.** `what_is_logged` names every area, its fields, what each means and the totals each
   takes, with how much the person has logged. `get_data` reads one area: rows, or groups with totals.
 - **Areas:** lift sets, lift sessions, cardio, climbs, weigh-ins, measurements, food, saved foods, days, one row a day
-  across them, `days_said`, what the person said of a day, `events` and `numbers`. Goals stay with `get_figures`, and routines with `get_routines`.
+  across them, `days_said`, what the person said of a day, `events`, `numbers`, `taken`, what they took or did, `amounts`, how much of
+  a thing each food or pill held, and `things`, what they take or track. Goals stay with `get_figures`, and routines with `get_routines`.
 - **Filters.** A name, a word of a label, true or false, and for any number one figure or `from` and `to`, such as
   sets of 5 reps at 100 kg or more.
 - **Totals** are Spotter's: sum, avg, max, min, count, per_day and share. per_day divides by the days
