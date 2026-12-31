@@ -20,7 +20,8 @@ def told(uid, answered=False):
     """What account.py does when an assistant sends update_settings with towards."""
     with db.session_scope() as s:
         wants.keep(s, uid, {wants.TOWARDS: wants.SAID if answered else None})
-        asks.told(s, uid, answered)
+        if answered:
+            asks.said(s, uid, wants.TOWARDS)
 
 
 def question(out):
@@ -34,11 +35,11 @@ def test_a_person_who_only_logs_is_asked_on_a_later_day_and_never_on_the_first(s
     assert question(weigh(send)) is None  # the day of their first entry
     clock(1, hour=9)
     out = weigh(send, 80.2)
-    assert question(out) == QUESTION and out["ask"]["answers"] == [] and "towards null" in out["ask"]["how"]
+    assert question(out) == QUESTION and out["ask"]["answers"] == [] and "towards null" not in out["ask"]["how"]
     assert question(weigh(send, 80.3)) is None  # one a day
 
 
-def test_a_pass_the_assistant_told_of_is_a_skip_and_the_second_ends_it(send, clock):  # noqa: F811
+def test_one_passed_over_is_a_skip_and_the_second_ends_it(send, clock):  # noqa: F811
     seen = []
     for n in range(1, 40):
         clock(n, hour=9)
@@ -48,14 +49,14 @@ def test_a_pass_the_assistant_told_of_is_a_skip_and_the_second_ends_it(send, clo
     assert seen == [1, 1 + asks.TOWARDS_AGAIN]
 
 
-def test_one_nobody_told_of_is_offered_again_and_four_times_at_most(send, clock):  # noqa: F811
+def test_one_nobody_told_of_is_a_skip_too_and_offered_twice_at_most(send, clock):  # noqa: F811
     seen = []
     for n in range(1, 60):
         clock(n, hour=9)
         if question(weigh(send, 80 + n / 100)) == QUESTION:
             seen.append(n)
             assert [row for row in asked(send.uid) if row[2] is False] == [row for row in asked(send.uid)][:-1]
-    assert seen == [1, 4, 7, 10]
+    assert seen == [1, 4]
 
 
 @pytest.mark.parametrize("said", ["an answer", "a pick", "a goal", "an aim", "a private aim", "stop"])

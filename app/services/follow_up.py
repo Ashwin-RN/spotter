@@ -7,8 +7,8 @@ question(s, user, today) -> Offer | None
     None for a person who has said it, in any of these ways: an answer to any question of the set-up, an open goal, or an aim
     they work towards, a private one too, of which nothing is told.
 
-A pass is one the assistant told of. It says that the question was put to the person by update_settings with towards null, the
-same that a skip in the set-up sends, and account.py hands it to asks.told. What they answer is kept as in the set-up: a goal or an
+A pass is one offered and not answered, as with every question of asks.py. Nothing is sent to say that it was asked: a call that
+writes follows from what the person said, never from a question of ours. What they answer is kept as in the set-up: a goal or an
 aim, then towards with its id."""
 from datetime import date, datetime, time, timezone
 from typing import NamedTuple
@@ -22,9 +22,8 @@ from app.want_store import PersonWant
 
 NAME = "towards"
 ASKS = "What are you working towards? A line is enough, and it is fine to skip it."
-HOW = ("They never said it, so ask it now, once: first send update_settings with towards null, which tells Spotter that you ask, then "
-       "end this reply with the question, word for word. Leave both out only if they asked for no questions, are upset, or were asked "
-       "this today: it comes another day. If they answer, keep it in their words, with set_goal: "
+HOW = ("They never said it, so ask it now, once: end this reply with the question, word for word. Leave it out only if they "
+       "asked for no questions, are upset, or were asked this today. If they answer, keep it in their words, with set_goal: "
        "its number and date if they gave them, else as text. Then send update_settings with towards, such as [\"goal:3\"] or [\"note:12\"]. If they pass over it, "
        "say nothing of it. If they say not to ask such things, send update_settings with suggest_questions false.")
 

@@ -1,8 +1,11 @@
 """What the replies work out reaches the assistant: what a log means, a corrected amount of food, the daily target beside a goal of
 body weight, and a question about what they work towards that was passed over. Each is asked for through the connector, since the
 services under it are held by tests of their own. Synthetic data only; no network."""
-from app import services
-from app.services import asks, meaning, target_offer
+from sqlalchemy import select
+
+from app import db, services
+from app.services import meaning, target_offer
+from app.want_store import PersonWant
 from tests.test_first_chat_gaps import call, lifts, ok, site, switched  # noqa: F401 - fixtures
 
 from .test_web import seam, web_client  # noqa: F401 - fixtures
@@ -40,12 +43,11 @@ def test_a_goal_of_body_weight_brings_the_offer_of_a_daily_target(site, monkeypa
     assert seen == [uid] and out["offer"] == "The offer."
 
 
-def test_the_question_passed_over_is_kept_as_passed_over(site, monkeypatch):
+def test_the_question_passed_over_is_kept_as_passed_over(site):
     client, token, uid, _ = site
-    told = []
-    monkeypatch.setattr(asks, "told", lambda s, user_id, answered: told.append((user_id, answered)))
     ok(call(client, token, "update_settings", towards=None))
-    assert told == [(uid, False)]
+    with db.new_session() as s:
+        assert [(row.name, row.answer) for row in s.scalars(select(PersonWant).where(PersonWant.user_id == uid))] == [("towards", None)]
 
 
 def test_an_answer_makes_one_offer_by_where_the_goal_stands(site):
