@@ -223,3 +223,21 @@ def test_the_page_data_names_the_persons_own_exercises_and_no_one_elses(served, 
     assert "Zorbo Mine" in text and "Zorbo Theirs" not in text
     with db.new_session() as s:
         assert s.scalars(select(import_store.Mapping)).all() == []
+
+
+def test_the_muscles_of_an_own_exercise_are_said_to_stay_in_the_file(page, served, make_user):
+    """What a lift of theirs works is in their export and is not read back, so the page says so before anything is imported. An
+    export with no muscles in it says nothing of them."""
+    said = "Not imported: the muscles of your own exercises."
+    them = make_user(time_zone="UTC").id
+    lift = ok(exercises_own.create(them, "Zorbo Fly", "reps", None, "web"))["exercise"]["id"]
+
+    def shown() -> str:
+        files = ok(export.export_data(them))["files"]
+        pick(page, "spotter-export.zip", zipped({n: v.encode("utf-8") if isinstance(v, str) else v for n, v in files.items()}),
+             "application/zip")
+        return page.page.inner_text("main")
+    assert "Your own exercises and your own names for exercises: 1 exercise" in (text := shown()) and said not in text
+    ok(exercises_own.set_muscles(them, lift, ["chest"], ["shoulders"], "said", "web"))
+    page.page.reload()
+    assert shown().count(said) == 1

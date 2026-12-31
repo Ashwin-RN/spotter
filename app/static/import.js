@@ -589,7 +589,7 @@
     // own_exercises.csv (Stage 9): the person's own exercises and their own names, each offered in the names step.
     { id: "spotter_own", app: "Spotter", source: "spotter", verified: true, kind: "none", own: true,
       test: function (h) { return all(h, ["row", "name", "kind", "records", "linked_to", "hidden", "alias_for"]); },
-      reason: "Your own exercises and your own names for exercises" },
+      reason: "Your own exercises and your own names for exercises", unread: "Not imported: the muscles of your own exercises" },
     // Stage 9, P5: manifest.csv, the archive's format version and its files (read for the version, never imported),
     // and import_batches.csv, the record of earlier imports: shown, never replayed.
     { id: "spotter_manifest", app: "Spotter", source: "spotter", verified: true, kind: "none", manifest: true,
@@ -2247,6 +2247,8 @@
       box.appendChild(el("p", { text: shape.reason + ": " + count(ownCount, "exercise", "exercises") + " and " +
         count(state.aliasFile.length, "name", "names") + (ownCount + state.aliasFile.length ? ", each offered under Exercise names below." : ".") }));
       if (state.aliasDropped) box.appendChild(el("p", { class: "warn-line", text: count(state.aliasDropped, "line of it is", "lines of it are") + " not an exercise or a name this page can keep: left out." }));
+      var worksAt = table.headers.map(norm).indexOf("primary_muscles"); // the export has them, and they are not read back
+      if (table.rows.some(function (r) { return worksAt >= 0 && r[worksAt]; })) box.appendChild(el("p", { text: shape.unread + "." }));
       return box;
     }
     if (shape && shape.kind === "none") {

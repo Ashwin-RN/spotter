@@ -122,7 +122,7 @@ The place for it is there, and no function, card or page opens it yet. Only the 
 - **One reader.** `amounts.load` gives the rows of some days and `amounts.totals` what they come to: the total, how much of it is estimated, and how many entries have no figure. An empty sum is empty, never 0.
 - **Adding never writes over a figure. Changing does,** and keeps the version before, with every amount the entry held.
 - **A join changes how a thing is read** and nothing else, so it can be undone.
-- `plan_goal.thing_id`, for a target on a thing, and the 3 columns of `exercise` on muscles have their place. Nothing writes them yet.
+- `plan_goal.thing_id`, for a target on a thing, and the 3 columns of `exercise` on muscles have their place. Nothing writes the first yet. The 3 of `exercise` are what a lift of the person's own works, and whether they said so or their assistant estimated it: `works`, `app/rules.py`.
 
 ## What never bends
 
