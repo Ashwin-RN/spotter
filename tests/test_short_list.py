@@ -56,7 +56,15 @@ GONE = {  # what no answer carries any more, so no page tells of it
 # What was told in other words, or is told no more, each with the words that stand for it now.
 REWORDED = {
     "the account id, the sign-in id, email, name, time zone, today's date for the person, their targets, their units, what "
-    "Claude may do, and the sign-in itself.": "their units, and what Claude may do.",
+    "Claude may do, and the sign-in itself.": "their units, and what the assistant may do.",
+    # no text names the maker of the assistant that reads it, 31 December 2026
+    "Allowed only when the person lets Claude delete.": "Allowed only when the person lets the assistant delete.",
+    "If a call returns not_allowed, tell the person what this account lets Claude do, and do not retry:":
+        "If a call returns not_allowed, tell the person what this account lets an app do, and do not retry:",
+    "It cannot change what Claude may do, or whether notes are kept or shared:":
+        "It cannot change what the assistant may do, or whether notes are kept or shared:",
+    "Only the person can change it; Claude cannot.": "Only the person can change it; the assistant cannot.",
+    "What the person allows Claude to do.": "What the person allows the assistant to do.",
     # a log only adds: another value of a day is refused, and a new note takes the place of no other, 31 December 2026
     "When something in the person's life changed, save a new note with supersedes instead.":
         "When something in the person's life changed, save a new note and end the old one here.",

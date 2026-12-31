@@ -84,7 +84,7 @@ LOG_TOP = ("kind", "details", "date", "allow_repeat", "key", "parts", "notes")
 
 def not_allowed() -> dict:
     """The one refusal of a note call the choices do not allow: the same words whatever is stored."""
-    return rules.error("not_allowed", "This account does not let Claude do this with notes.",
+    return rules.error("not_allowed", "This account does not let the assistant do this with notes.",
                        "Only the person can change this, on Settings.")
 
 

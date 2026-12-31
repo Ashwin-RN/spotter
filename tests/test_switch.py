@@ -65,11 +65,11 @@ DESCRIPTION = (
     "chose on Settings to confirm in the chat, the preview has a confirm code instead: send the same kind and id with "
     "that confirm to delete. A confirm that does not match the entry as it stands deletes nothing and returns the "
     "preview again. restore_entry brings a deleted entry back. " + RULE + " Allowed only when the person "
-    "lets Claude delete; otherwise the answer is not_allowed.")
+    "lets the assistant delete; otherwise the answer is not_allowed.")
 CONFIRM_WORDS = ("The confirm code from this entry's preview, when it gave one. Leave it out on the first call. Send it "
                  "only after the person has seen the entry and said yes.")
-CLAUDE_CAN_WORDS = ("What the person allows Claude to do. log_delete (the default): everything, delete_entry too. log: "
-                    "everything except delete_entry. Only the person can change it; Claude cannot.")
+CLAUDE_CAN_WORDS = ("What the person allows the assistant to do. log_delete (the default): everything, delete_entry too. log: "
+                    "everything except delete_entry. Only the person can change it; the assistant cannot.")
 
 
 # ---------------------------------------------------------------- helpers
@@ -413,12 +413,12 @@ def test_with_deleting_off_both_calls_are_not_allowed_before_the_service_and_the
     monkeypatch.setattr(services, "delete_entry", lambda *a, **k: pytest.fail("the service ran"))
     for arguments in (named("bodyweight", entry_id), {**sent, "key": "other-key-01"}, sent):
         refused = failed(http, token, "delete_entry", arguments)
-        assert refused == {"error": "not_allowed", "message": "This account lets Claude read and log, not delete.",
-                           "fix": "The person can change what Claude may do on the Settings page.",
+        assert refused == {"error": "not_allowed", "message": "This account lets the assistant read and log, not delete.",
+                           "fix": "The person can change what the assistant may do on the Settings page.",
                            "links": {"settings": links.page("settings")}}
         assert (rows()[-1].outcome, rows()[-1].step) == ("refused", "permission")
     assert live("bodyweight", entry_id) and kept["structuredContent"]["deleted"] is True  # not the kept answer
-    assert mcp_server.NOT_ALLOWED_MESSAGES == {"log": "This account lets Claude read and log, not delete."}
+    assert mcp_server.NOT_ALLOWED_MESSAGES == {"log": "This account lets the assistant read and log, not delete."}
 
 
 # ---------------------------------------------------------------- decision 11: a person's own click
@@ -587,7 +587,7 @@ def test_the_rule_is_in_the_words_the_site_serves_and_delete_entry_asks_for_the_
                   "By default it carries links.delete, a Spotter page where the person deletes the entry, "
                   "and a confirm deletes nothing.", "the preview has a confirm code instead: send the same kind and id "
                   "with that confirm to delete.", "restore_entry brings a deleted entry back.",
-                  "Allowed only when the person lets Claude delete. Otherwise the answer is not_allowed."):
+                  "Allowed only when the person lets the assistant delete. Otherwise the answer is not_allowed."):
         assert words in said, words
     assert tool["annotations"]["destructiveHint"] is True  # decision 20
     assert list(tool["inputSchema"]["properties"]) == ["kind", "entry_id", "about", "confirm", "revision", "key"]
@@ -655,7 +655,7 @@ def test_can_and_cant_says_the_two_calls_and_the_two_settings():
                  "stands. By default it also gives `links.delete`, a Spotter page that shows the entry with a Delete "
                  "button.",
                  "Then a delete takes two calls: the first answers with a `confirm` code in place of the link,",
-                 "When a person did not want an entry deleted, Claude restores it and says deleting can be turned off "
+                 "When a person did not want an entry deleted, the assistant restores it and says deleting can be turned off "
                  "there.",
                  "| `delete_entry` | Deletes an entry, with its revision: a preview with a link to the page where the person "
                  "deletes it, or, if they chose the chat on Settings, a preview, then the delete once they say yes. "

@@ -136,7 +136,7 @@ INSTRUCTIONS = (
     "Importing: " + IMPORT_RULE + " "
     "Deleting: " + DELETE_RULE + " "
     + SETTINGS_RULE + " "
-    "If a call returns not_allowed, tell the person what this account lets Claude do, and do not retry: "
+    "If a call returns not_allowed, tell the person what this account lets an app do, and do not retry: "
     "only the person can change it. "
     "Put links last. "
     + REPLY_RULE
@@ -351,7 +351,7 @@ IMPORT_UNKNOWN_WORDS = {
 DESCRIPTIONS = {
     "whoami": (
         "Says whose Spotter account this is: email, name, time zone, today's date "
-        "for the person, their targets, their units, and what Claude may do. Send each number in "
+        "for the person, their targets, their units, and what the assistant may do. Send each number in "
         "the field of the unit the person said, and say weights and distances as Spotter's summaries give them."
     ),
     "list_exercises": (
@@ -420,7 +420,7 @@ DESCRIPTIONS = {
         "back to the day's food. Send only what the person asked to change. A target sent as null is cleared, "
         "and a question sent as null is skipped. When they say what matters most now, send towards. Send "
         "suggest_questions only when the person says so: false for 'stop asking me that', true for 'you can ask again'. "
-        "It cannot change what Claude may do, or whether notes are kept or shared: only the person can, on Settings."
+        "It cannot change what the assistant may do, or whether notes are kept or shared: only the person can, on Settings."
     ),
     "get_log": (
         "What the person logged, day by day: each day's lift sessions with their sets and bests, the weigh-ins, the "
@@ -461,7 +461,7 @@ DESCRIPTIONS = {
         "confirm deletes nothing. When the person chose on Settings to confirm in the chat, the preview has a "
         "confirm code instead: send the same kind and id with that confirm to delete. "
         "restore_entry brings a deleted entry "
-        "back. " + DELETE_RULE + " Allowed only when the person lets Claude delete. Otherwise the answer is "
+        "back. " + DELETE_RULE + " Allowed only when the person lets the assistant delete. Otherwise the answer is "
         "not_allowed."
     ),
     "find_food": (

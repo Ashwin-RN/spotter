@@ -193,7 +193,7 @@ SETUP_ASK = ("questions: picks with choices. Ask them all together, with your ap
 TIME_ZONE_MAX = 64  # the column's length
 TIME_ZONE_FIX = ("Use an IANA name such as Asia/Kolkata, worked out from the city the person is in. An "
                  "abbreviation or an offset is not enough, because it does not say when the clocks change.")
-NEVER_SETTABLE = {"claude_can": "what Claude may do", "delete_in_chat": "where a delete is confirmed"}
+NEVER_SETTABLE = {"claude_can": "what the assistant may do", "delete_in_chat": "where a delete is confirmed"}
 # The daily targets in grams beside calorie_target_kcal (macros-and-asking.md, decision 2 A), and each one's word.
 MACRO_TARGETS = {"protein_target_g": "Protein", "carbs_target_g": "Carbs", "fat_target_g": "Fat"}
 
@@ -514,7 +514,7 @@ def update_settings(user_id: int, data: dict | None, by: str) -> dict:
         for field, value in data.items():
             if field in NEVER_SETTABLE:
                 errors.append(error("not_allowed", f"{field} ({NEVER_SETTABLE[field]}) cannot be changed here.",
-                                    "Only the person can change what Claude may do, on the Settings page."))
+                                    "Only the person can change what the assistant may do, on the Settings page."))
             elif field in SETTABLE:
                 values[field], err = SETTABLE[field].check(value)
                 if not err:

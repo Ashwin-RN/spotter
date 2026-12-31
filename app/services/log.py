@@ -308,7 +308,7 @@ def _cursor_end(s, user: User, cursor):
 
 def invalid_cursor() -> dict:
     return rules.error("invalid_cursor", "That before is not from this account's last read_log answer, or what this "
-                                         "account lets Claude see changed since.",
+                                         "account lets the assistant see changed since.",
                        "Call read_log again without before.", field="before")
 
 

@@ -107,7 +107,7 @@ def test_a_change_or_a_delete_that_comes_too_late_answers_with_the_entry_as_it_s
 
 STALE_NOTE = {"error": "stale_revision", "message": "This note changed.",
               "fix": "Read it again with get_data before making a change."}
-NOT_SHARED = {"error": "not_allowed", "message": "This account does not let Claude do this with notes.",
+NOT_SHARED = {"error": "not_allowed", "message": "This account does not let the assistant do this with notes.",
               "fix": "Only the person can change this, on Settings."}
 
 

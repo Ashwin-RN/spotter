@@ -744,10 +744,10 @@ def test_can_and_cant_says_the_units_as_the_contract_words_them(http):
     section = doc[doc.index("## Units"):doc.index("## Goals: eight kinds")]
     for words in ("**Kept in kg and km.** Every weight is kept in kg and a cardio distance in km, at 2 decimal places, but "
                   "for a weigh-in: it is kept unrounded, with the number and unit it was sent in beside it",
-                  "Switching changes no entry.", "Claude says those figures and never converts a number field.",
+                  "Switching changes no entry.", "The assistant says those figures and never converts a number field.",
                   "Spotter converts: lb x 0.45359237, mi x 1.609344, kept as above.",
                   "A routine's weights from `get_routines` go in `weight_kg` as given.",
-                  "comes back with `units_note`: Claude asks once, and saves either answer.",
+                  "comes back with `units_note`: the assistant asks once, and saves either answer.",
                   "**Not offered:** showing weights in stones, a best mile"):
         assert words in section, words
     assert "the sets: exercise, weight, and reps, or a time, or a" in doc and "**Body weight:** every weigh-in, several a day" in doc

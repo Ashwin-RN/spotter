@@ -777,7 +777,7 @@ def _log_food_locked(user_id: int, data: dict, by: str, resolved: dict, again: b
         if asking := asked(rows, day):
             out["note"] = asking
         elif guesses:
-            out["note"] = (f"{formatting.show(guesses, 'count')} {'entry is' if guesses == 1 else 'entries are'} Claude's "
+            out["note"] = (f"{formatting.show(guesses, 'count')} {'entry is' if guesses == 1 else 'entries are'} the assistant's "
                            f"{'estimate' if guesses == 1 else 'estimates'}: the person can confirm or correct "
                            f"{'it' if guesses == 1 else 'them'}, and the day total says how much of it is estimated.")
         return out | _notes(out, held_note)

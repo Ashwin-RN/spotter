@@ -46,10 +46,10 @@ def test_a_stated_number_is_you_said_and_a_guess_is_claude_estimate(user):
     assert set(r["entries"][0]) == {"id", "date", "meal", "description", "kcal", "source", "estimated",
                                     "saved_food_id", "servings", "usda_fdc_id", "grams", "protein_g", "carbs_g",
                                     "fat_g", "macros_estimated", "portion", "revision"}  # rebirth.md
-    assert r["note"].startswith("1 entry is Claude's estimate:")
+    assert r["note"].startswith("1 entry is the assistant's estimate:")
     two = eat(user, {"description": "a", "kcal": 1, "estimated": True, "portion": "1"},
               {"description": "b", "kcal": 2, "estimated": True, "portion": "1"})
-    assert two["note"].startswith("2 entries are Claude's estimates: the person can confirm or correct them")
+    assert two["note"].startswith("2 entries are the assistant's estimates: the person can confirm or correct them")
 
 
 def test_a_saved_food_goes_by_id_and_servings_and_the_app_works_out_kcal(user):

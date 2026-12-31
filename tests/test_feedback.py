@@ -906,8 +906,8 @@ def test_the_privacy_page_says_what_a_note_holds_who_reads_it_and_how_long_it_is
 def test_can_and_cant_says_what_feedback_is_for_the_offer_and_the_rules():
     text = " ".join(CAN_AND_CANT.read_text(encoding="utf-8").split())
     for said in ("`send_feedback` sends a note to Spotter's maker, the person who runs Spotter",
-                 "Claude sends it only when the person asks, or says yes to an offer, in the person's own words.",
-                 "Claude offers once to send it as feedback, and sends it only on a yes.",
+                 "The assistant sends it only when the person asks, or says yes to an offer, in the person's own words.",
+                 "the assistant offers once to send it as feedback, and sends it only on a yes.",
                  "It is a write, allowed at both settings.",  # switch decision 1: was "read only answers"
                  "`send_feedback`'s description gives the number", "`too_much_feedback` and the hours to wait",
                  "no `allow_repeat` for a note", "never what was logged", "No reply comes back through Spotter.",

@@ -986,9 +986,10 @@ class WhoamiResult(BaseModel):
                     "speeds in them. Every number field stays in kg or km, as its name says: say the figures the "
                     "texts give, never a number field you converted. A number the person says with no unit is in "
                     "these units.")
+    # claude_can, claude_estimate and logged_by's claude are names inside the data, and stay: old downloads and old chats know them.
     claude_can: str = Field(
-        description="What the person allows Claude to do. log_delete (the default): everything, delete_entry too. "
-                    "log: everything except delete_entry. Only the person can change it; Claude cannot.")
+        description="What the person allows the assistant to do. log_delete (the default): everything, delete_entry too. "
+                    "log: everything except delete_entry. Only the person can change it; the assistant cannot.")
     links: WhoamiLinks = Field(description="Pages to offer the person. Put links last in a reply.")
     time_zone_note: str | None = Field(
         default=None,
