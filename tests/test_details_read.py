@@ -422,7 +422,7 @@ def test_what_is_logged_reads_no_row_and_asks_no_more_of_a_longer_record(person,
     a_record(person, 5, 10)
     a_record(other, 5, 200)
     for area in fields.AREAS.values():
-        if area.name not in ("saved_foods", "things"):
+        if area.name not in ("saved_foods", "things", "looks"):
             monkeypatch.setitem(fields.AREAS, area.name, replace(area, load=lambda *_: pytest.fail("every row was read")))
     asked = []
     for uid in (person, other):

@@ -3,6 +3,7 @@ data; no network."""
 import csv
 import io
 import json
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -291,6 +292,37 @@ def test_the_download_gives_what_there_is_and_a_look_that_cannot_be_read_too(per
     ok(person, keep=True)
     spoil(person, look="{")
     assert lines(services.export_data(person)["files"])[1:3] == [["now", "{"], ["before", "{}"]]
+
+
+def opened(person, **query) -> list[list]:
+    out = services.get_data(person, {"area": "looks", "fields": ["which", "look"], **query})
+    assert "error" not in out, out
+    return out["rows"]
+
+
+def test_the_open_read_gives_the_kept_look_as_it_was_sent(person, make_user):
+    assert opened(person) == []
+    ok(person, own=PAPER, keep=True)
+    ok(person, own=GAME, new=True, keep=True)
+    ok(person, own=SMALL, new=True)
+    assert [(which, json.loads(look)) for which, look in opened(person)] == [("now", GAME), ("before", PAPER), ("example", SMALL)]
+    assert [json.loads(look) for _, look in opened(person, filters={"which": "before"})] == [PAPER]
+    assert opened(make_user().id) == []
+
+
+def test_the_open_read_gives_a_look_that_cannot_be_read_and_one_of_long_ago(person):
+    ok(person, own=PAPER, keep=True)
+    spoil(person, look="{", at=db.utcnow() - timedelta(days=400))
+    assert opened(person)[0] == ["now", "{"]
+
+
+def test_what_is_logged_says_whether_they_have_a_look_and_counts_it_as_no_entry(person):
+    def said():
+        out = services.what_is_logged(person)
+        return next(area["entries"] for area in out["areas"] if area["area"] == "looks"), out["summary"]
+    none, words = said()
+    ok(person, own=PAPER, keep=True)
+    assert (none, *said()) == (0, 3, words)
 
 
 def test_the_delete_and_the_erase_take_every_look_and_leave_anothers(person, make_user):

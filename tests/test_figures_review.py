@@ -9,7 +9,7 @@ import pytest
 
 from app import db, pieces
 from app.models import User
-from app.services import compare, data, fields, happened, page_reads, taken
+from app.services import compare, data, fields, happened, looks, page_reads, taken
 from tests.test_day_people import say
 from tests.test_figures_compared import says
 from tests.test_figures_targets import sets  # noqa: F401 - a fixture
@@ -39,6 +39,7 @@ def logs_all(diary, size=1, back=range(1, 6)):
     holds = [{"name": "Zorbium", "amount": 100, "unit": "mg", "from": "label"}]
     assert "error" not in taken.log(diary.uid, {"name": "Zorb pill", "count": size, "holds": holds, "date": ago(min(back)).isoformat()},
                                     "claude")
+    assert "error" not in looks.set_look(diary.uid, {"own": {"style": {"answer": {"size": 40 + size}}}, "keep": True}, "claude")
 
 
 # ================================================================ a read kept for a call
