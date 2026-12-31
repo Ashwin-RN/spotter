@@ -35,7 +35,7 @@ from app import calllog, chance, day_rules, db, details, fitness_store, formatti
 from app.look import STANDARD, Look, figure_of
 from app.models import Exercise, User
 from app.services import (
-    body, cardio, common, context_activity, day_facts, entries, food, goals, happened, lifts, looks, measure, measurements, memory,
+    amounts, body, cardio, common, context_activity, day_facts, entries, food, goals, happened, lifts, looks, measure, measurements, memory,
     places, subjects, taken, targets, things,
 )
 from app.services.bears_on import ENTRY_OF
@@ -1040,8 +1040,9 @@ class _Card:
                            [*next_, *(one.next for one in held if one.next)], places.bars(drawn) if self.look.size == STANDARD.size else None, note=says), mine
 
     def _leads(self, found: list) -> str | None:
-        """What stands for some times of 1 thing taken, by its id."""
-        of = taken.come_to(self.s, found).of
+        """What the answer of some times of 1 thing taken is an amount of, by its id: what they hold, or what their count is of."""
+        held = taken.come_to(self.s, found)
+        of = held.of or amounts.counted_as(self.s, held.thing, held.one)
         return of and things.id_of(of)
 
     def _comes_of(self, found: list) -> list[places.Followed]:
