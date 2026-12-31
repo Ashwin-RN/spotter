@@ -1,10 +1,12 @@
 """A look in a person's own words (app/own_look.py): what can be chosen, what is refused and with which fix."""
 import copy
+import random
 import re
 
 import pytest
 
 from app import cards, own_look
+from app.look import contrast
 from app.own_look import checked
 
 # Every name of the first day, by its part, with the ends of its range or its words. A name is only ever added, and a range only ever grows.
@@ -135,3 +137,135 @@ def test_the_movements_and_the_paces_are_the_few_that_were_agreed():
     moves = own_look.NAMES.parts["movement"].parts
     assert {name: kind.words for name, kind in moves.items()} == {"answer": ("still", "slide", "pop"), "picture": ("still", "draw", "rise"), "pace": ("quick", "standard", "slow")}
     assert own_look.PACE == {"quick": .3, "standard": .7, "slow": 1.2}
+
+
+# ================================================================ between 2 choices
+
+PAPER = {"ground": "#f4ecd8", "panel": "#efe5cd", "ink": "#1d2a44", "soft": "#4a566d", "mine": "#1f3a8a", "before": "#7f93bd", "goal": "#66490f", "track": "#e2d8bd"}
+PLACES = ("name", "answer", "compared", "next", "note", "label")
+
+
+def mended(look: dict, faults: list[dict]) -> dict:
+    """The look with the fix of every fault put in."""
+    look = copy.deepcopy(look)
+    for fault in faults:
+        part, passes = re.fullmatch(r"Set (\S+) to (\S+)\.", fault["fix"]).groups()
+        *groups, last = part.split(".")
+        held = look
+        for group in groups:
+            held = held.setdefault(group, {})
+        held[last] = passes
+    return look
+
+
+def said(look: dict) -> dict:
+    return {fault["field"]: (fault["error"], fault["sent"]) for fault in checked(look)[1]}
+
+
+def test_the_default_and_a_light_look_pass():
+    for colours in (own_look.STANDARD, PAPER):
+        assert checked({"colours": colours}) == ({"colours": colours}, [])
+
+
+@pytest.mark.parametrize("criterion, look, field", [
+    ("structure", {"sheet": "x"}, "own"), ("values", {"letters": "wingdings"}, "letters"), ("limits", {"letters": "x" * 16_000}, "own"),
+    ("words_seen", {"colours": {"ink": "#101216"}}, "colours.ink"), ("words_seen", {"style": {"note": {"colour": "panel"}}}, "style.note.colour"),
+    ("graph_apart", {"colours": {"before": "#c08010"}}, "colours.before"), ("graph_apart", {"colours": {"track": "#e5492d"}}, "colours.track"),
+    ("graph_apart", {"style": {"bar": {"border": {"width": 4, "colour": "mine"}}}}, "style.bar.border.colour"),
+    ("signs_seen", {"colours": {"before": "#101a30"}}, "colours.before"), ("signs_seen", {"colours": {"ground": "#ff8b9d", "panel": "#ff8b9d"}}, "colours.ground")])
+def test_every_criterion_has_a_look_that_fails_it(criterion, look, field):
+    assert said(look)[field][0] == criterion
+    assert {*own_look.CRITERIA} == {"structure", "values", "limits", "words_seen", "graph_apart", "signs_seen", *own_look.AT_THE_DRAW}
+
+
+def test_words_are_seen_on_all_they_can_stand_on():
+    for part in PLACES:
+        for behind in ({"colours": {"ground": "#3c3c3c"}}, {"colours": {"panel": "#3c3c3c"}}, {"style": {"card": {"pattern": {"kind": "lines", "gap": 9, "colour": "#3c3c3c"}}}}):
+            look = copy.deepcopy(behind)
+            look.setdefault("style", {})[part] = {"colour": "#8c8c8c"}  # 5.9 and more from Spotter's own ground, 3.3 from #3c3c3c
+            assert (f"style.{part}.colour" in said(look)) == (part != "answer"), (part, behind)
+    assert said({"style": {"answer": {"colour": "#4a4a4a"}}})["style.answer.colour"][1].startswith("#4a4a4a, 2.")
+
+
+def test_the_large_figure_is_seen_on_its_own_shadow():
+    shadow = lambda colour, x: {"style": {"answer": {"shadow": {"x": x, "y": 0, "colour": colour}}}}
+    assert said(shadow("ink", 3)) == {"style.answer.shadow.colour": ("words_seen", "#f3f5f9, 1.0 apart from the answer #f3f5f9")}
+    assert said(shadow("track", 3)) == {} and said(shadow("ink", 0)) == {}  # one that falls nowhere is not drawn
+
+
+def test_new_and_before_are_3_apart():
+    sent = {"colours": {"before": "#3f86f0"}}
+    assert said(sent) == {"colours.before": ("graph_apart", "#3f86f0, 2.29 apart from mine #ffc738")}
+    now = mended(sent, checked(sent)[1])["colours"]["before"]
+    assert contrast(now, own_look.STANDARD["mine"]) >= 3 and contrast(now, own_look.STANDARD["ground"]) >= 2
+
+
+def test_where_before_has_no_room_mine_moves_too():
+    sent = {"colours": {"mine": "#858585", "before": "#858585"}}
+    faults = checked(sent)[1]
+    assert {x["field"] for x in faults} == {"colours.mine", "colours.before"} and not checked(mended(sent, faults))[1]
+    loud = {"colours": {"mine": "#858585", "before": "#ffffff"}}  # the louder of the 2 is before: told apart all the same
+    assert not checked(loud)[1]
+
+
+def test_what_is_not_reached_yet_is_quieter_than_all_that_fills_a_graph():
+    assert said({"colours": {"before": "#b0530a", "track": "#8a8a8a"}})["colours.track"] == ("graph_apart", "#8a8a8a, louder than before #b0530a")
+    assert said({"colours": {"food": "#4a4a4a", "track": "#3f5230"}})["colours.track"][1].startswith("#3f5230, ")  # a page's area is a fill like any other
+    assert said({"colours": {"track": "#2a4a80"}}) == {}
+    assert said({"colours": {"track": "#2f69c8"}}) == {"colours.track": ("graph_apart", "#2f69c8, too like before #3270d5")}
+
+
+@pytest.mark.parametrize("like", ["mine", "before", "track", "food"])
+def test_the_frame_of_a_bar_is_told_from_what_is_in_the_bar(like):
+    look = {"colours": {"food": "#f5823a"}, "style": {"bar": {"height": 14, "border": {"width": 4, "colour": like}}}}
+    [fault] = checked(look)[1]
+    assert (fault["error"], fault["field"]) == ("graph_apart", "style.bar.border.colour") and f"too like {like} " in fault["sent"]
+    look["style"]["bar"]["border"] = {"width": 0, "colour": like}
+    assert not checked(look)[1]  # a frame of 0 px is none
+
+
+def test_the_outline_of_a_set_still_to_do_is_seen():
+    assert said({"style": {"todo": {"border": {"width": 1, "colour": "track"}}}})["style.todo.border.colour"][0] == "signs_seen"
+    assert not checked({"style": {"todo": {"border": {"width": 1, "colour": "soft"}}}})[1]
+
+
+def test_a_done_set_is_never_drawn_as_one_to_do():
+    """Filled is done, in the colour of what was just logged. A look has no name that could say otherwise."""
+    for name in ("fill", "colour"):
+        assert said({"style": {"sets": {name: "ground"}}}) == {"style.sets": ("structure", name)}
+
+
+def test_a_colour_that_was_not_sent_is_called_spotters_own():
+    faults = {x["field"]: x["sent"] for x in checked({"colours": {"ground": "#f4ecd8"}})[1]}
+    assert faults["colours.panel"].startswith("Spotter's own #12151d, ") and faults["colours.ink"].startswith("Spotter's own #f3f5f9, ")
+
+
+def by_chance(rng) -> dict:
+    """Colours nobody would send, in all the places that take one."""
+    one = lambda: rng.choice(["#%06x" % rng.randrange(1 << 24), rng.choice(own_look.PICKED.names)])
+    look = {"colours": {name: "#%06x" % rng.randrange(1 << 24) for name in own_look.PICKED.names if rng.random() < .5}, "style": {}}
+    for part, held in {**{part: {"colour": one()} for part in PLACES}, "card": {"pattern": {"kind": "grid", "gap": 9, "colour": one()}},
+                       "todo": {"border": {"width": 1, "colour": one()}}, "bar": {"border": {"width": 1, "colour": one()}}}.items():
+        if rng.random() < .4:
+            look["style"][part] = held
+    if rng.random() < .4:
+        look["style"].setdefault("answer", {})["shadow"] = {"x": 2, "y": 2, "colour": one()}
+    return look
+
+
+def test_the_fix_of_a_fault_passes_the_check():
+    """300 looks by chance: all the fixes put in together pass, and what passes is measured here again, not by the check."""
+    rng = random.Random(7)
+    for _ in range(300):
+        sent = by_chance(rng)
+        faults = checked(sent)[1]
+        look, none = checked(mended(sent, faults))
+        assert none == [], (sent, faults, none)
+        c = {**own_look.STANDARD, **look["colours"]}
+        real = lambda colour: c.get(colour, c["before"]) if colour in own_look.PICKED.names else colour
+        on = [c["ground"], c["panel"]]
+        stands = [*on, *([real(look["style"]["card"]["pattern"]["colour"])] if "card" in look["style"] else [])]
+        words = {**{name: c[name] for name in ("ink", "soft", "goal", "mine")}, **{part: real(look["style"][part]["colour"]) for part in PLACES if "colour" in look["style"].get(part, {})}}
+        assert all(contrast(colour, behind) >= (3 if name == "answer" else 4.5) for name, colour in words.items() for behind in stands)
+        assert contrast(c["mine"], c["before"]) >= 3 and all(contrast(c[name], behind) >= 2 for name in ("before", *own_look.AREAS) if name in c for behind in on)
+        assert all(contrast(c["track"], behind) < contrast(c[name], behind) for name in ("mine", "before", *own_look.AREAS) if name in c for behind in on)
