@@ -248,6 +248,13 @@ SWITCHED_PAGES = (
     ("full-erase", "full", "/settings/context?erase=1", 200),
     ("full-stop-health", "full", "/settings/stop-health", 200),
     ("full-delete-account", "full", "/settings/delete", 200),
+    ("full-delete-session", "full", "/entries/lift_session/{lift_session}/delete", 200),
+    ("full-delete-food", "full", "/entries/food_entry/{food_entry}/delete", 200),
+    ("record-delete-saved", "record", "/entries/saved_food/{chutney}/delete", 200),
+    # A suspended person: with every choice given, with one just taken back, and with nothing given and nothing logged.
+    ("shut-given", "shut", "/today", 403),
+    ("shut-saved", "shut", "/settings?saved=stop_assistant", 403),
+    ("shut-bare", "shut-bare", "/today", 403),
 )
 # A picked file goes into this input; the page is captured once this part shows.
 PICKS = ("#import-pick", "#import-map:not([hidden])")
@@ -927,8 +934,10 @@ def run_app(page_filter: list[str] | None, views: list[str], out: Path, switched
             if "error" in consent.agree(user.id, consent.BOXES, session):
                 raise RuntimeError("the record's choices failed")
             accounts["record"] = user.id
+        accounts.update(suspended_people(accounts["owner"], settings.auth_provider))
         ids = {**switched_notes(accounts["full"]), **switched_import(accounts["full"]),
-               **switched_history(accounts["full"]), **switched_shapes(shaped), **switched_record(accounts["record"])}
+               **switched_history(accounts["full"]), **switched_shapes(shaped), **switched_record(accounts["record"]),
+               **entry_ids(accounts["full"])}
     else:
         ids = entry_ids(accounts["full"])
 
@@ -1260,6 +1269,34 @@ def switched_record(user_id: int, weeks: int = RECORD_WEEKS) -> dict:
     return {"ride": ride, "guess": guess, "chutney": chutney, "past": past.isoformat(), "past_week": (past - timedelta(days=6)).isoformat(), "goal": lift, "own": own,
             "waits": waits, "ahead": (today + timedelta(days=56)).isoformat(), "flu": flu, "trip": trip, "cut": cut,
             "cut_before": cut_before}
+
+
+def suspended_people(owner: int, provider: str) -> dict[str, int]:
+    """2 accounts the owner has suspended: one with every choice given, and one with each taken back and nothing logged."""
+    from app import db, services
+    from app.models import User
+    from app.services import consent
+
+    now, out = db.utcnow(), {}
+    with db.session_scope() as session:
+        for name in ("shut", "shut-bare"):
+            user = User(provider=provider, subject=f"user_ui_{name}", email=f"{name}@example.com", name="Lee Example", time_zone="UTC",
+                        created_at=now, updated_at=now, last_seen_at=now)
+            session.add(user)
+            session.flush()
+            if "error" in consent.agree(user.id, consent.BOXES, session):
+                raise RuntimeError("a suspended person's choices failed")
+            out[name] = user.id
+    for box in ("assistant", "health"):
+        consent.take_back(out["shut-bare"], box)
+    with db.session_scope() as session:
+        by = session.get(User, owner)
+        session.expunge(by)
+    for name in out:
+        done = services.set_account_status(by, {"account_id": out[name], "action": "suspend", "reason": "made up"})
+        if "error" in done:
+            raise RuntimeError(f"a suspension failed: {done['error']}")
+    return out
 
 
 def entry_ids(user_id: int) -> dict[str, int]:

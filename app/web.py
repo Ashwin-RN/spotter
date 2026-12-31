@@ -1098,7 +1098,7 @@ FRAMES = {
     "settings.html": ("settings-page", None, "settings"),
     "delete_account.html": (None, None, "settings"),
     "message.html": (None, "notice-page", None),
-    "suspended.html": (None, "notice-page", None),
+    "suspended.html": (None, None, None),
     # consent-and-policy.md, K4: the three policy pages one column wide, as hi.html; the sign-in and choices forms;
     # the erase under Settings.
     "privacy.html": (None, "privacy-page", None),
@@ -1107,7 +1107,7 @@ FRAMES = {
     "sign_in.html": (None, "notice-page", None),
     "consent.html": (None, "form-page", None),
     "stop_health.html": (None, None, "settings"),
-    "delete_entry.html": (None, "notice-page", "today"),  # the view names the tab: Settings for a food or routine
+    "delete_entry.html": (None, None, "today"),  # the view names the tab: Settings for a food or routine
 }
 # The address marks of a page after a write (section L, The calm page): any of these, whatever its value,
 # makes the page calm, and so does a form sent back with its error.

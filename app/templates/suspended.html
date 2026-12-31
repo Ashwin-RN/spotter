@@ -1,30 +1,36 @@
-{% extends "base.html" %}
-{% block title %}Account suspended · Spotter{% endblock %}
-{% block main %}
+{# A suspended account (contract owner-accounts.md, decisions 15, 16 and 18): 1 panel, and no bar of tabs, since each of them would
+   answer with this same page. What the person can still do: Export my data (the Settings form, unchanged), the two take-backs
+   (security part 2, D28: Stop sending to my assistant while box 3 is given, the link to Stop keeping my health data while box 2 is
+   given or anything it erases is there), Delete my account (its own page) and Sign out. What leads to a page of its own is a row
+   with a chevron, what acts here is a button. A take-back's saved line (saved_words) or the erase's failure (choices_error) stands
+   over what is left to do. The sentence above the forms names the take-backs only while one is shown (D28). The owner's reason is
+   never shown. #}
+{% extends "signed_in.html" %}
 {% import "_parts.html" as parts %}
-{# A suspended account (contract owner-accounts.md, decisions 15, 16 and 18): one card, at most 480 px wide and centred
-   on a laptop (main.notice-page). What the person can still do: Export my data (the Settings form, unchanged), the two
-   take-backs (security part 2, D28: Stop sending to my assistant while box 3 is given, the link to Stop keeping my
-   health data while box 2 is given or anything it erases is there), Delete my account (its own page) and Sign out.
-   A take-back's saved line (saved_words) or the erase's failure (choices_error) above them. The sentence above the
-   forms names the take-backs only while one is shown (D28). The owner's reason is never shown. #}
-<div class="card">
-  <h1 class="title">Account suspended</h1>
-  <p>This account is suspended, so its pages and your assistant cannot use it.</p>
-  <p class="muted">{% if stop_assistant or health_held %}You can still export your data, take back your choices and delete your account.{% else %}You can still export your data and delete your account.{% endif %}</p>
+{% import "_rows.html" as rows %}
+{% block title %}Account suspended · Spotter{% endblock %}
+{% block tab_bar %}{% endblock %}
+{% block main %}
+{{ rows.title("Account suspended") }}
+<div class="board one">
+<section class="panel"><h2>This account is suspended, so its pages and your assistant cannot use it.</h2>
+  <p class="note">{% if stop_assistant or health_held %}You can still export your data, take back your choices and delete your account.{% else %}You can still export your data and delete your account.{% endif %}</p>
   <form method="post" action="/settings/export">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button class="secondary">Export my data</button>
   </form>
-  <p class="small">A zip of CSV files: everything you have logged, deleted entries included.</p>
+  <p class="note">A zip of CSV files: everything you have logged, deleted entries included.</p>
   {% if saved_words %}{{ parts.saved_line(saved_words) }}{% endif %}
-  {% if choices_error %}<div class="error"><p class="error" id="choices-error">{{ choices_error }}</p></div>{% endif %}
+  {% if choices_error %}<p class="error" id="choices-error">{{ choices_error }}</p>{% endif %}
   {% if stop_assistant %}{{ parts.stop_assistant_form(csrf_token) }}{% endif %}
-  {% if health_held %}<p><a class="action" href="/settings/stop-health">Stop keeping my health data</a></p>{% endif %}
-  <p><a class="action is-danger" href="/settings/delete">Delete my account</a></p>
+  <div class="list">
+    {% if health_held %}{{ rows.go("Stop keeping my health data", "/settings/stop-health") }}{% endif %}
+    {{ rows.go("Delete my account", "/settings/delete", danger=true) }}
+  </div>
   <form class="sign-out" method="post" action="/sign-out">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button class="secondary">Sign out</button>
   </form>
+</section>
 </div>
 {% endblock %}

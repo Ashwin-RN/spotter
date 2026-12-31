@@ -216,6 +216,8 @@ One builder built P1, then P2 on top. Nothing is committed.
   equals a fresh 0015.
 - **Left as built.** A reason may hold a line break (M2). The suspended page keeps the four tabs, each of which answers
   the same suspended page (M3).
+  **31 December 2026:** the suspended page stands in the signed-in look (`signed-in-look.md`) and has no tabs. Sign out
+  stays in its panel.
 - **A new account's status.** A new account's first MCP call reads `status` back from the insert (the database's
   default, RETURNING). Checked on SQLite by a test, and on Postgres in the exit check's run: an account made
   there read `active` straight after it was made, twice.
