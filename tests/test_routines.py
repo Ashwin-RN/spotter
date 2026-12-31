@@ -985,8 +985,8 @@ def routine_rows(markup: str) -> list[tuple[str, str, str]]:
 
 def routine_cards(markup: str) -> list[str]:
     """The name of each routine card, in order."""
-    return re.findall(r'<section class="card saved-foods routine" aria-labelledby="routine-\d+-title">\s*'
-                      r'<div class="card-head">\s*<h2 id="routine-\d+-title">([^<]*)</h2>', markup)
+    return re.findall(r'<section class="panel" aria-labelledby="routine-\d+-title">\s*'
+                      r'<div class="hrow">\s*<h2 id="routine-\d+-title">([^<]*)</h2>', markup)
 
 
 NB = " "

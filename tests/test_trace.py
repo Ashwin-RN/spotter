@@ -221,11 +221,11 @@ def test_what_each_call_tried_is_names_and_counts_and_a_web_write_reads_like_an_
 
 def test_a_name_spotter_does_not_know_is_counted_never_written(http):
     token = sign()
-    tools_call(http, token, "log", {**WEIGH_IN, MARKER: 1, "colour": "red"})
+    tools_call(http, token, "log", {**WEIGH_IN, MARKER: 1, "flavour": "red"})
     assert last().tried == "details{kg} kind other[2]"
     tools_call(http, token, "import_entries", {"rows": [{"kind": "bodyweight", "date": "2026-11-01", "weight": 80,
                                                           MARKER: 1, "entries": [{"description": "Oats", "kcal": 1,
-                                                                                  "meal": "lunch", "colour": 1}]}],
+                                                                                  "meal": "lunch", "flavour": 1}]}],
                                                "weight_unit": "kg"})
     # One level deep: a list inside an item is its name only, so the name inside entries is not even counted.
     assert last().tried == "other[1] rows[1]{date,entries,kind,weight} rows.kind{bodyweight=1} weight_unit"
