@@ -47,7 +47,7 @@ KNOWN_FROM = tuple(source for source in SOURCES if source != NONE)
 ESTIMATED = ("web", "estimate")  # the sources a sum counts as estimated
 # What each number of a call is, for whoever sends it again.
 ASKED = {"amount": " as a number alone, such as 200.", "per": ", how many the label's amount is for, such as 2.",
-         "count": ", how many they took, such as 2."}
+         "count": ", how many they took, such as 2.", "one_is": ", how many of the unit it is kept in 1 of this unit is, such as 28.35."}
 NOT_ALL_KNOWN = "not every amount known"  # why a day is in no average of a thing, beside the whys of day_rules
 # What is added up, a thing that happened on a day, and what each is called: its own words, or the thing that was taken.
 ENTRIES = {FoodLog: FoodLog.description, Tally: Tally.thing_id}
@@ -62,15 +62,17 @@ KEPT = {rules.words_key(said): column for column, words in _COLUMNS.items() for 
 
 class Told(NamedTuple):
     """One amount as it was said: a name, and the figure on the label or from wherever it came. per: how many the figure is for,
-    as in 200 mg per 2. None: for 1 of what is taken, and for the whole portion of a food."""
+    as in 200 mg per 2. None: for 1 of what is taken, and for the whole portion of a food. one_is: how many of the unit the thing is kept
+    in 1 of this unit is, read only where Spotter cannot turn the one into the other."""
     name: str
     source: str
     value: float | None = None
     unit: str | None = None
     per: float | None = None
+    one_is: float | None = None
 
 
-HOLDS = ("name", "amount", "unit", "from")  # the fields of one amount in a call
+HOLDS = ("name", "amount", "unit", "one_is", "from")  # the fields of one amount in a call
 
 
 class Wrote(NamedTuple):
@@ -111,7 +113,7 @@ def of_a_food(name) -> bool:
 
 
 def sent(holds, per=None) -> tuple[list[Told], list[dict]]:
-    """(the amounts of a call, its errors). holds: a list of {name, amount, unit, from}, as text of a list too. per: how many every
+    """(the amounts of a call, its errors). holds: a list of {name, amount, unit, one_is, from}, as text of a list too. per: how many every
     figure is for. A figure with no mark is an estimate, and one that is not there is not known, whatever its mark."""
     held = common.listed(holds)
     if held is None:
@@ -128,7 +130,8 @@ def sent(holds, per=None) -> tuple[list[Told], list[dict]]:
         errors += [err] if err else []
         value = one.get("amount") if common.sent(one.get("amount")) else None
         source = str(one["from"]).strip().casefold() if common.sent(one.get("from")) else "estimate"
-        told.append(Told(name or "", source, value, one.get("unit"), per if common.sent(per) else None))
+        told.append(Told(name or "", source, value, one.get("unit"), per if common.sent(per) else None,
+                         one.get("one_is") if common.sent(one.get("one_is")) else None))
     return told, errors
 
 
@@ -163,11 +166,17 @@ def _known(told: Told, unit: str, row, count: float | None) -> tuple[dict | None
         return None, err or wrong
     words, no_unit = things.amount_unit(told.unit, told.name)
     held, err = (None, no_unit) if no_unit else things.in_unit(figure, words, unit)
+    if err and not no_unit and told.one_is is not None:
+        one_is, err = number(told.one_is, "one_is", told.name, above=True)
+        if err:
+            return None, err
+        held = Decimal(str(figure)) * Decimal(str(one_is))
     if err:
         return None, err if no_unit else {
             **err, "message": f"{rules.quote(told.name)} is kept in {rules.quote(unit)}. {err['message']}",
-            "fix": f"{things.WROTE_NOTHING} If you know the conversion for {rules.quote(told.name)}, send the result in "
-                   f"{rules.quote(unit)}, from: estimate. Otherwise ask for the amount in {rules.quote(unit)}."}
+            "fix": f"{things.WROTE_NOTHING} Send the amount as it was given again, with one_is: how many {rules.quote(unit)} 1 "
+                   f"{rules.quote(words)} of {rules.quote(told.name)} is. Spotter works it out. If you do not know it, ask for the amount "
+                   f"in {rules.quote(unit)}."}
     if per is not None:
         held = held / Decimal(str(per)) * Decimal(str(count))
     value, err = number(float(held), "amount", told.name)

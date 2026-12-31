@@ -245,6 +245,7 @@ class HeldIn(BaseModel):
     name: Any = Field(default=None, description="What it holds, such as a vitamin or a mineral.")
     amount: Any = Field(default=None, description="The figure alone, as the person or the label gives it. null: not known.")
     unit: Any = Field(default=None, description="The figure's unit, as it is written.")
+    one_is: Any = Field(default=None, description="Only when an answer asks for it.")
     from_: Any = Field(default=None, alias="from", description="said, label, web, estimate or none.")
 
 

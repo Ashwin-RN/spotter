@@ -95,8 +95,8 @@ def a_word_for_what_amounts_are_kept_in(s, me):
 APART = "Zorb and Zorbium cannot be joined: "
 REFUSALS = {
     "another unit": (adding(Told("Zorbium", "label", 5, "IU")), "Zorbium is kept in mg. Spotter cannot turn IU into mg.",
-                     "Nothing was saved. If you know the conversion for Zorbium, send the result in mg, from: estimate. Otherwise ask "
-                     "for the amount in mg."),
+                     "Nothing was saved. Send the amount as it was given again, with one_is: how many mg 1 IU of Zorbium is. Spotter works "
+                     "it out. If you do not know it, ask for the amount in mg."),
     "from": (adding(ZORB._replace(source="guess")), "Zorbium: from 'guess' is not one of said, label, web, estimate, none.",
              "Nothing was saved. Send from as one of them."),
     "a figure not known": (adding(ZORB._replace(source="none")), "Zorbium: an amount came with from: none, which means not known.",

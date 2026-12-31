@@ -262,6 +262,6 @@ def test_a_card_takes_no_pill_for_a_food(site, take, send):  # noqa: F811
 def test_the_guide_says_how(site, send):  # noqa: F811
     page = send("guide", topic="taken")
     assert page["topic"] == "taken" and set(page["details"]["properties"]) == {"name", "count", "form", "holds", "per"}
-    assert set(page["details"]["properties"]["holds"]["items"]["properties"]) == {"name", "amount", "unit", "from"}
+    assert set(page["details"]["properties"]["holds"]["items"]["properties"]) == {"name", "amount", "unit", "one_is", "from"}
     http, token, _, _ = site
     call(http, token, "log", kind="taken", details={"name": "Zorb", "count": 1})  # the answer fits what is published
