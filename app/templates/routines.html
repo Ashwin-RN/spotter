@@ -1,23 +1,20 @@
-{% extends "base.html" %}
+{% extends "signed_in.html" %}
 {% block title %}Routines · Spotter{% endblock %}
 {% block main %}
-{% import "_parts.html" as parts %}
-{# Routines (contracts routines.md and routines-and-programs.md, the page): the page head with its two grey lines,
-   one strip after a write, then a card a routine, read at the gym. Foods' frame and row table, with no form: a
-   routine is saved and logged by talking to the assistant. Each card is named by its h2, the routine's name, with
-   Delete beside it. Its table is Item (td.lead), Plan (the item's plan by its kind: a lift's sets and reps, a
-   hold's time, a carry's distance, each with the weight get_routines gives, or cardio's minutes, distance,
-   incline, speed, heart rate and machine calories, from routines.page_read's plans) and Last time (the day,
-   then the sets or the session as get_routines' last words say them, or "Not logged yet."), from
-   web.routine_rows, every number through app.formatting. An item get_routines leaves out shows its line under the
-   table. Under the cards, how each weight is chosen. No routines: a dashed card. The program card (C5c) above
-   them, drawn with or without a live routine: h2 the program's name with Delete beside it, then web.program_card's
-   lines: running, the week line, this week's days as a Day (td.lead) and Routine table with today's row marked by
-   a tag, the next routine day and any routine not saved now; not started or ended, get_routines' own words. #}
-<div class="page-head">
-  <h1>Routines</h1>
-  <p class="lede">Workouts you do often, saved by name. Say "log my push day" and your assistant logs its sets. Routines are saved by talking to your assistant.</p>
-</div>
+{% import "_parts.html" as parts %}{% import "_rows.html" as rows %}
+{# Routines (contracts routines.md and routines-and-programs.md, the page): the way back to Settings, the title and its
+   lines, one strip after a write, then a panel a routine, open, since it is read at the gym. No form: a routine is saved and
+   logged by talking to the assistant. Each panel is named by its h2, the routine's name, with Delete beside it. Its table is
+   Item, Plan (the item's plan by its kind: a lift's sets and reps, a hold's time, a carry's distance, each with the weight
+   get_routines gives, or cardio's minutes, distance, incline, speed, heart rate and machine calories, from
+   routines.page_read's plans) and Last time (the day, then the sets or the session as get_routines' last words say them, or
+   "Not logged yet."), from web.routine_rows, every number through app.formatting. On a phone each item stands over its plan
+   and its last time (table.rows). An item get_routines leaves out shows its line under the table. Under the panels, how each
+   weight is chosen. The program's panel (C5c) stands above them, drawn with or without a live routine: h2 the program's name
+   with Delete beside it, then web.program_card's lines: running, the week line, this week's days with today's row marked by a
+   word, the next routine day and any routine not saved now; not started or ended, get_routines' own words. #}
+{{ rows.title("Routines", "Settings", "/settings") }}
+<p class="note asked">Workouts you do often, saved by name. Say "log my push day" and your assistant logs its sets. Routines are saved by talking to your assistant.</p>
 
 {% if strip and strip.undo %}
 {{ parts.undo_strip(strip.words, "/routines/" ~ strip.undo ~ "/restore", csrf_token, (), strip.revision|default(none)) }}
@@ -25,9 +22,10 @@
 {{ parts.saved_line(strip.words) }}
 {% endif %}
 
+<div class="board">
 {% if program %}
-<section class="card saved-foods program" aria-labelledby="program-{{ program.id }}-title">
-  <div class="card-head">
+<section class="panel" aria-labelledby="program-{{ program.id }}-title">
+  <div class="hrow">
     <h2 id="program-{{ program.id }}-title">{{ program.name }}</h2>
     <form method="post" action="/routines/program/{{ program.id }}/delete" class="inline">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% if program.revision is defined %}<input type="hidden" name="revision" value="{{ program.revision }}">{% endif %}
@@ -36,11 +34,11 @@
     </form>
   </div>
   {% for line in program.lines %}
-  <p class="muted">{{ line }}</p>
+  <p class="note">{{ line }}</p>
   {% endfor %}
   {% if program.days %}
   <div class="table-wrap">
-    <table class="rows" aria-labelledby="program-{{ program.id }}-title">
+    <table aria-labelledby="program-{{ program.id }}-title">
       <thead><tr><th scope="col">Day</th><th scope="col">Routine</th></tr></thead>
       <tbody>
         {% for d in program.days %}
@@ -55,11 +53,9 @@
   {% endfor %}
 </section>
 {% endif %}
-
-{% if routines %}
 {% for r in routines %}
-<section class="card saved-foods routine" aria-labelledby="routine-{{ r.id }}-title">
-  <div class="card-head">
+<section class="panel" aria-labelledby="routine-{{ r.id }}-title">
+  <div class="hrow">
     <h2 id="routine-{{ r.id }}-title">{{ r.name }}</h2>
     <form method="post" action="/routines/{{ r.id }}/delete" class="inline">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{% if r.revision is defined %}<input type="hidden" name="revision" value="{{ r.revision }}">{% endif %}
@@ -84,10 +80,7 @@
   {% endfor %}
 </section>
 {% endfor %}
-<p class="small saved-foods">Each weight is the one your assistant would log today: your latest session's, or the routine's own when it was saved on a later day.</p>
-{% else %}
-<div class="card saved-foods is-empty">
-  <p class="empty-line">No routines yet. Tell your assistant a workout you do often, such as your push day, and ask it to save it.</p>
 </div>
-{% endif %}
+{% if routines %}<p class="note asked">Each weight is the one your assistant would log today: your latest session's, or the routine's own when it was saved on a later day.</p>
+{% else %}<p class="note asked">No routines yet. Tell your assistant a workout you do often, such as your push day, and ask it to save it.</p>{% endif %}
 {% endblock %}

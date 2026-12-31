@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import func, select
 
-from app import db, services, web
+from app import db, formatting, services, web
 from app.fitness_store import ActivitySession
 from tests import test_page_rules as rules
 from tests.live import FoodEntry, SavedFood
@@ -20,13 +20,18 @@ from tests.test_signed_in_look import full, main_of, pages  # noqa: F401 - full 
 from tests.test_web import client, only_user, post, seam, sign_in, today_of, web_client  # noqa: F401 - fixtures
 
 TEMPLATES = Path(web.HERE) / "templates"
-STILL_OLD = {"athlete_climbing.html", "delete_entry.html", "foods.html",
-             "import_cap.html", "import_file.html", "memory_notes.html", "own_exercises.html", "owner_accounts.html",
-             "owner_calls.html", "owner_feedback.html", "progress_lift.html", "routines.html", "suspended.html", "view.html"}
+STILL_OLD = {"athlete_climbing.html", "delete_entry.html", "import_cap.html", "import_file.html", "memory_notes.html",
+             "own_exercises.html", "owner_accounts.html", "owner_calls.html", "owner_feedback.html", "progress_lift.html",
+             "suspended.html", "view.html"}
 # The pages that are not behind a tab and stand on the new frame, each at an address that draws it.
 MOVED = {"erase_notes.html": "/settings/context?erase=1", "stop_health.html": "/settings/stop-health",
          "delete_account.html": "/settings/delete", "athlete_weight_confirm.html": "/settings/weigh-in-confirm",
-         "edit.html": "/entries/lift_session/{lift_session}/edit", "food_edit.html": "/foods/{saved_food}/edit"}
+         "edit.html": "/entries/lift_session/{lift_session}/edit", "food_edit.html": "/foods/{saved_food}/edit",
+         "foods.html": "/foods", "routines.html": "/routines"}
+
+
+# Pages this person has nothing on: each has a test of its own below, with something on it.
+EMPTY = {"athlete_weight_confirm.html", "routines.html"}
 
 
 def at(name: str) -> str:
@@ -64,7 +69,9 @@ def test_a_page_not_behind_a_tab_has_one_title_and_a_heading_in_each_panel(full,
     main = main_of(full.get(at(name)).text)
     assert len(main.find_all("h1")) == 1
     held = main.find_all("section", "panel")
-    assert (held or name == "athlete_weight_confirm.html") and all(panel.find_all("h2") for panel in held)  # its question: below
+    assert held or name in EMPTY
+    for panel in held:  # a screen reader names each by its own heading
+        assert [h.attrs.get("id") for h in panel.find_all("h2")][:1] == [panel.attrs.get("aria-labelledby", "none")]
 
 
 def test_the_weigh_in_that_is_asked_about_is_one_panel_with_its_day_figure_and_2_answers(full):
@@ -91,7 +98,7 @@ def test_the_longest_names_break_and_no_figure_runs_off_a_phone(client):
     named = next(f["id"] for f in services.list_saved_foods(uid)["foods"] if f["name"] == LONGEST["name"])
     css = Sheet((Path(web.HERE) / "static" / "site" / "signed-in.css").read_text(encoding="utf-8"))
     long = 0
-    for address in [at("/entries/food_entry/{food_entry}/edit"), f"/foods/{named}/edit"]:
+    for address in [at("/entries/food_entry/{food_entry}/edit"), f"/foods/{named}/edit", "/foods"]:
         page = client.get(address).text
         for width in rules.PHONE_WIDTHS:
             phone, inside = rules._at(css, width), width - rules._inside_px(css)
@@ -107,6 +114,43 @@ def test_the_longest_names_break_and_no_figure_runs_off_a_phone(client):
                 if any(rules._set_on(css, n, "white-space", "nowrap", phone) for n in (node, *node.ancestors())):
                     assert len(" ".join(own.split())) * em <= inside, (width, address, node.tag, node.classes, own)
     assert long  # the sample's longest name was met
+
+
+def test_the_form_that_saves_a_food_waits_closed_at_the_end_of_the_list_and_opens_on_a_refusal(full):
+    def fold(page: str):
+        [panel] = main_of(page).find_all("section", "panel")
+        [form] = [f for f in panel.find_all("form") if f.attrs["action"] == "/foods#save-food"]
+        assert panel.elements()[-1] in form.ancestors()
+        return next(n for n in form.ancestors() if n.tag == "details")
+
+    assert "open" not in fold(full.get("/foods").text).attrs
+    for food in services.list_saved_foods(only_user().id)["foods"]:
+        services.delete_entry(only_user().id, "saved_food", food["id"], "web")
+    assert "open" in fold(full.get("/foods").text).attrs  # nothing saved yet: no list to stand at the end of
+    refused = post(full, "/foods", name="", serving_label="", kcal_per_serving="abc")
+    assert refused.status_code == 400 and "open" in fold(refused.text).attrs
+
+
+def test_every_saved_food_is_a_row_with_its_kcal_and_the_rest_inside(full):
+    held = services.list_saved_foods(only_user().id)["foods"]
+    [listed] = main_of(full.get("/foods").text).find_all("div", "list")
+    rows = [n for n in listed.elements() if n.tag == "details"]
+    assert held and len(rows) == len(held)
+    for row, food in zip(rows, held):
+        [summary] = row.find_all("summary")
+        assert food["name"] in summary.text() and summary.find_all("b")[0].text() == formatting.show(food["kcal_per_serving"], "kcal_per_serving", unit=False)
+        assert [dt.text() for dt in row.find_all("dt")][0] == "One serving is" and food["serving_label"] in row.text()
+
+
+def test_a_routine_is_an_open_panel_with_a_row_an_item_and_its_delete_beside_its_name(full):
+    made = services.save_routine(only_user().id, {"name": "Push day", "lifts": [
+        {"exercise": "Bench Press", "sets": 3, "reps": 8, "weight_kg": 60}, {"exercise": "Overhead Press", "sets": 3, "reps": 10}]}, "web")
+    assert "error" not in made, made
+    [panel] = main_of(full.get("/routines").text).find_all("section", "panel")
+    [top] = panel.find_all("div", "hrow")
+    assert top.find_all("h2")[0].text() == "Push day" and [b.text() for b in top.find_all("button")] == ["Delete"]
+    assert [td.text() for td in panel.find_all("td", "lead")] == ["Bench Press", "Overhead Press"] and not panel.find_all("details")
+    assert {td.attrs.get("data-label") for td in panel.find_all("td")} == {None, "Plan", "Last time"}  # said before each on a phone
 
 
 # A question that takes things away: its address, what keeps them, what takes them.
