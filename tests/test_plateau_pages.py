@@ -13,7 +13,7 @@ from app import db, services
 from app.models import User
 from app.services import progress
 
-from . import text_rules as tr
+from . import signed_in, text_rules as tr
 from .test_pages_text import parse
 from .test_web import client, only_user, seam, sign_in, web_client  # noqa: F401 - fixtures
 
@@ -24,14 +24,7 @@ VERDICT = re.compile(r"\b(stall\w*|plateau\w*|rising|holding|slow\w*)\b", re.IGN
 NEW_BEST = re.compile(r"\bnew best", re.IGNORECASE)
 ZERO_KG = re.compile(r"(?<![\d.,])0\s?kg")
 KG = re.compile(r"\bkg\b")
-BASIS = {
-    "Estimated max": "From sets of 1 to 10 reps with added weight. Now, 12 weeks ago and a year ago are each the best "
-                     "of 28 days.",
-    "Most reps with no added weight": "From sets with no added weight. Now, 12 weeks ago and a year ago are each the "
-                                      "most of 28 days.",
-    "Longest hold with no added weight": "From holds with no added weight. Now, 12 weeks ago and a year ago are each "
-                                         "the longest of 28 days.",
-}
+BASIS = ["The best of the 28 days up to then."]
 
 
 @pytest.fixture
@@ -84,26 +77,23 @@ def main_of(markup: str):
     return main
 
 
-def card_of(markup: str):
-    """The How it has moved card in a lift page's main, or None."""
-    cards = main_of(markup).find_all("section", "moved-card")
-    assert len(cards) <= 1
-    return cards[0] if cards else None
+MOVED = ("Best estimated max", "Most reps with no added weight", "Longest hold with no added weight", "12 weeks ago", "A year ago",
+         "Your body weight", "Eaten a day, 12 weeks", "Sessions")
 
 
-def blocks(markup: str) -> list[tuple[str, str | None, list[str]]]:
-    """Each block of the card: (its heading, the line under it or None, its lines as a person reads them)."""
+def moved(markup: str) -> list[tuple]:
+    """The rows that say how a lift has moved, in order: (its name, its figure, {a term: its value}, the lines under them)."""
+    top = signed_in.main(markup).find_all("section", "panel")[0]
     out = []
-    for block in card_of(markup).find_all("div", "moved"):
-        [h3] = block.find_all("h3")
-        small = block.find_all("p", "small")
-        out.append((h3.text(), small[0].text() if small else None, [li.text() for li in block.find_all("li")]))
+    for one in top.find_all("details"):
+        head, inside = one.elements()
+        name, *rest = [signed_in.text(e) for e in head.elements()]
+        if name in MOVED:
+            lists = inside.find_all("dl", "facts")
+            held = [(signed_in.text(t), signed_in.text(v)) for dl in lists
+                    for t, v in zip(dl.find_all("dt"), dl.find_all("dd"), strict=True)]
+            out.append((name, " ".join(rest), held, [signed_in.text(p) for p in inside.find_all("p")]))
     return out
-
-
-def order(markup: str) -> list[tuple[str, ...]]:
-    """main's children as (tag, classes less is-empty)."""
-    return [(c.tag, *[k for k in c.classes if k != "is-empty"]) for c in main_of(markup).elements()]
 
 
 def page(client, slug: str) -> str:
@@ -112,143 +102,133 @@ def page(client, slug: str) -> str:
     return r.text
 
 
-def test_a_weighted_lift_draws_each_line_after_the_tiles(person):
-    """The best by its measure with its day and the sessions since, now, 12 weeks ago and a year ago each with its
-    change to now, the sessions against the 12 weeks before; the card sits after the tiles, a section named by its
-    own h2, its best's day a link to that day."""
+def test_a_weighted_lift_says_each_figure_in_a_row_of_its_own(person):
+    """The best by its measure with its day and the sessions since, the best of the last 28 days, 12 weeks ago and a year ago each with
+    its change to now, the sessions against the 12 weeks before; the best's day is a link to that day."""
     client, uid = person
     squat_year(uid)
     markup = page(client, "back-squat")
-    assert order(markup) == [("div", "page-head"), ("div", "tiles"), ("section", "card", "moved-card"),
-                             ("section", "card", "chart-card"), ("section", "card", "bests-card"), ("section", "card")]
-    card = card_of(markup)
-    assert card.attrs == {"class": "card moved-card", "aria-labelledby": "moved-title"}
-    assert [(h.attrs, h.text()) for h in card.find_all("h2")] == [({"id": "moved-title"}, "How it has moved")]
-    assert blocks(markup) == [("Estimated max", BASIS["Estimated max"], [
-        f"Best estimated max 87.5{NB}kg on Sat 14 Nov, 0 sessions since",
-        f"Now: 87.5{NB}kg",
-        f"12 weeks ago: 81.7{NB}kg, +5.8{NB}kg (+7%) since",
-        f"A year ago: 70{NB}kg, +17.5{NB}kg (+25%) since",
-        "Sessions: 1 in the last 12 weeks, 1 in the 12 before"])]
-    assert [a.attrs["href"] for a in card.find_all("a")] == [f"/day/{ago(2)}"]
-    # The page and the assistant say the same changes: the summary's words, with a no-break space before each unit.
+    assert signed_in.lift(markup)["panels"] == ["Estimated max", "Muscles", "New bests"]
+    assert moved(markup) == [
+        ("Best estimated max", "87.5 kg", [("Done on", "Sat 14 Nov"), ("Sessions since", "No sessions"), ("Best of the last 28 days", "87.5 kg")], []),
+        ("12 weeks ago", "81.7 kg", [("Since then", "+5.8 kg (+7%)")], BASIS),
+        ("A year ago", "70 kg", [("Since then", "+17.5 kg (+25%)")], BASIS),
+        ("Sessions", "3", [("Last trained", "Sat 14 Nov"), ("In the last 12 weeks", "1"), ("In the 12 before", "1")], [])]
+    best = signed_in.row(signed_in.main(markup), "Best estimated max")
+    assert [a.attrs["href"] for a in best.find_all("a")] == [f"/day/{ago(2)}"]
+    # The page and the assistant say the same changes: the summary's words.
     summary = services.get_progress(uid, "Back Squat")["summary"]
-    for change in (f"+5.8{NB}kg (+7%)", f"+17.5{NB}kg (+25%)"):
-        assert change.replace(NB, " ") in summary and change in card.text()
+    for change in ("+5.8 kg (+7%)", "+17.5 kg (+25%)"):
+        assert change in summary and change in signed_in.text(signed_in.main(markup))
 
 
-def test_a_pull_up_at_no_added_weight_draws_its_most_reps(person):
-    """A pull-up never above 0 kg: the tiles say it needs added weight, the chart is not drawn, and the card says its
-    most reps, named apart from the tile and never as 0 kg. A history shorter than 24 weeks draws no line for the
-    12 weeks before."""
+def test_a_pull_up_at_no_added_weight_says_its_most_reps(person):
+    """A pull-up never above 0 kg goes by its most reps, never as 0 kg: no line is drawn, and the page says what a line starts from. A
+    history shorter than 24 weeks says nothing of the 12 weeks before."""
     client, uid = person
     lifted(uid, 100, ("Pull-Up", 0, 5))
     lifted(uid, 3, ("Pull-Up", 0, 8), ("Pull-Up", 0, 6))
     markup = page(client, "pull-up")
-    assert order(markup)[2] == ("section", "card", "moved-card")
-    assert blocks(markup) == [("Most reps with no added weight", BASIS["Most reps with no added weight"], [
-        "Most reps 8 on Fri 13 Nov, 0 sessions since",
-        f"Now: 8{NB}reps",
-        f"12 weeks ago: 5{NB}reps, +3{NB}reps (+60%) since",
-        "Sessions: 1 in the last 12 weeks"])]
-    main = main_of(markup)
-    assert not ZERO_KG.search(main.text()) and "Needs added weight" in main.text()
-    assert not main.find_all("svg")
+    held = signed_in.lift(markup)
+    assert (held["name"], held["figure"], held["notes"]) == ("Most reps", "8 reps", ["The line starts from a set with added weight."])
+    assert moved(markup) == [
+        ("Most reps with no added weight", "8 reps", [("Done on", "Fri 13 Nov"), ("Sessions since", "No sessions"), ("Best of the last 28 days", "8 reps")], []),
+        ("12 weeks ago", "5 reps", [("Since then", "+3 reps (+60%)")], BASIS),
+        ("Sessions", "2", [("Last trained", "Fri 13 Nov"), ("In the last 12 weeks", "1")], [])]
+    assert not ZERO_KG.search(main_of(markup).text()) and not main_of(markup).find_all("svg")
 
 
-def test_a_pull_up_with_both_measures_draws_two_blocks_in_order(person):
-    """A pull-up done at 0 kg and with added weight: the estimated max block, then the most reps block."""
+def test_a_pull_up_with_both_measures_says_both_in_order(person):
+    """A pull-up done at 0 kg and with added weight: the estimated max, then the most reps, each with its own sessions since."""
     client, uid = person
     lifted(uid, 10, ("Pull-Up", 0, 9))
     lifted(uid, 3, ("Pull-Up", 10, 5), ("Pull-Up", 0, 1))
-    shown = blocks(page(client, "pull-up"))
-    assert [b[0] for b in shown] == ["Estimated max", "Most reps with no added weight"]
-    assert shown[0][2][0] == f"Best estimated max 11.7{NB}kg on Fri 13 Nov, 0 sessions since"
-    assert shown[1][2][:2] == ["Most reps 9 on Fri 6 Nov, 1 session since", f"Now: 9{NB}reps"]
+    shown = moved(page(client, "pull-up"))
+    assert [name for name, *_ in shown] == ["Best estimated max", "Most reps with no added weight", "Sessions"]
+    assert shown[0][1:3] == ("11.7 kg", [("Done on", "Fri 13 Nov"), ("Sessions since", "No sessions"), ("Best of the last 28 days", "11.7 kg")])
+    assert shown[1][1:3] == ("9 reps", [("Done on", "Fri 6 Nov"), ("Sessions since", "1"), ("Best of the last 28 days", "9 reps")])
 
 
-def test_a_hold_draws_its_longest_hold_at_no_added_weight_beside_its_weighted_record(person):
-    """A plank whose record is a weighted set: its tile says that set, the card says the longest hold with no added
-    weight only, and the card sits between the tiles and Bests. No estimated max on a hold's page."""
+def test_a_hold_says_its_longest_hold_at_no_added_weight_beside_its_weighted_record(person):
+    """A plank whose record is a weighted set: the figure at the top is that set's, and a row of its own says the longest hold with no
+    added weight. No estimated max on a hold's page."""
     client, uid = person
     lifted(uid, 100, ("Plank", 0, None, 60))
     lifted(uid, 5, ("Plank", 10, None, 120))
     lifted(uid, 3, ("Plank", 0, None, 90))
     markup = page(client, "plank")
-    assert order(markup) == [("div", "page-head"), ("div", "tiles"), ("section", "card", "moved-card"),
-                             ("section", "card", "bests-card")]
-    assert blocks(markup) == [("Longest hold with no added weight", BASIS["Longest hold with no added weight"], [
-        f"Longest hold 90{NB}s on Fri 13 Nov, 0 sessions since",
-        f"Now: 90{NB}s",
-        f"12 weeks ago: 60{NB}s, +30{NB}s (+50%) since",
-        "Sessions: 1 in the last 12 weeks"])]
-    tile = main_of(markup).find_all("div", "tiles")[0].text()
-    assert "120" in tile and "longest hold" in tile
+    held = signed_in.lift(markup)
+    assert held["panels"] == ["Longest hold", "Muscles", "New bests"] and held["figure"] == "120 s"
+    assert dict(held["rows"])["Best set"] == "120 s at 10 kg"
+    assert moved(markup) == [
+        ("Longest hold with no added weight", "90 s", [("Done on", "Fri 13 Nov"), ("Sessions since", "No sessions"), ("Best of the last 28 days", "90 s")], []),
+        ("12 weeks ago", "60 s", [("Since then", "+30 s (+50%)")], BASIS),
+        ("Sessions", "3", [("Last trained", "Fri 13 Nov"), ("In the last 12 weeks", "1")], [])]
     assert "Estimated max" not in markup
 
 
-def test_a_null_figure_draws_no_line(person):
-    """One session today: no 12 weeks ago or year ago line and no 12 before. A lift last trained over 28 days ago:
-    no now line, and 12 weeks ago with no change. A lift with no measure has no card."""
+def test_a_null_figure_draws_no_row(person):
+    """One session today: no 12 weeks ago or year ago row and no 12 before. A lift last trained over 28 days ago: no best of the last 28
+    days, and 12 weeks ago with no change. A lift with no measure says its sessions alone."""
     client, uid = person
     lifted(uid, 0, ("Deadlift", 100, 5))
     lifted(uid, 90, ("Front Squat", 60, 5))
     lifted(uid, 2, ("Bench Press", 40, 15))  # no set of 1 to 10 reps, and not a bodyweight lift
-    assert blocks(page(client, "deadlift"))[0][2] == [
-        f"Best estimated max 116.7{NB}kg on Mon 16 Nov, 0 sessions since", f"Now: 116.7{NB}kg",
-        "Sessions: 1 in the last 12 weeks"]
-    assert blocks(page(client, "front-squat"))[0][2] == [
-        f"Best estimated max 70{NB}kg on Tue 18 Aug, 0 sessions since", f"12 weeks ago: 70{NB}kg",
-        "Sessions: 0 in the last 12 weeks"]
-    bench = page(client, "bench-press")
-    assert card_of(bench) is None and "How it has moved" not in bench
+    assert moved(page(client, "deadlift")) == [
+        ("Best estimated max", "116.7 kg", [("Done on", "Mon 16 Nov"), ("Sessions since", "No sessions"), ("Best of the last 28 days", "116.7 kg")], []),
+        ("Sessions", "1", [("Last trained", "Mon 16 Nov"), ("In the last 12 weeks", "1")], [])]
+    assert moved(page(client, "front-squat")) == [
+        ("Best estimated max", "70 kg", [("Done on", "Tue 18 Aug"), ("Sessions since", "No sessions")], []),
+        ("12 weeks ago", "70 kg", [], BASIS),
+        ("Sessions", "1", [("Last trained", "Tue 18 Aug"), ("In the last 12 weeks", "No sessions")], [])]
+    assert moved(page(client, "bench-press")) == [("Sessions", "1", [("Last trained", "Sat 14 Nov")], [])]
 
 
 def test_the_same_12_weeks_drawn_with_each_figure_and_absent_with_none(person):
-    """Body weight and calories over the same 12 weeks as their own block after the measures: each line only with its
-    figure, and no block with neither. The weight now stands alone with no weigh-in near 12 weeks ago."""
+    """Body weight and calories over the same 12 weeks, a row each after the measures: each only with its figure. The weight now stands
+    alone with no weigh-in near 12 weeks ago, and says so."""
     client, uid = person
+
+    def same(slug: str) -> list[tuple]:
+        return [one for one in moved(page(client, slug)) if one[0] in ("Your body weight", "Eaten a day, 12 weeks")]
     lifted(uid, 90, ("Back Squat", 70, 5))  # 12 weeks ago: a change over 12 weeks
     lifted(uid, 2, ("Back Squat", 75, 5), ("Deadlift", 100, 5))
-    assert [b[0] for b in blocks(page(client, "back-squat"))] == ["Estimated max"]
+    assert same("back-squat") == []
     weigh(uid, 0, 80)  # one end only: the weight now, and no change
     eat(uid, 10, 1800)
-    assert blocks(page(client, "back-squat"))[1] == (
-        "The same 12 weeks", None, [f"Body weight: 80{NB}kg now", f"Eaten: 1,800{NB}kcal a day on 1 day logged"])
+    assert same("back-squat") == [("Your body weight", "80 kg", [], ["No weigh-in near 12 weeks ago to set it beside."]),
+                                  ("Eaten a day, 12 weeks", "1,800 kcal", [("Days logged", "1")], [])]
     # A lift with no change over 12 weeks has no same 12 weeks, though food is logged: get_progress gives it null.
-    assert [b[0] for b in blocks(page(client, "deadlift"))] == ["Estimated max"]
+    assert same("deadlift") == []
     weigh(uid, 6, 81)
     weigh(uid, 84, 82)
     eat(uid, 0, 1200)
     eat(uid, 83, 1500)
-    assert blocks(page(client, "back-squat"))[1] == ("The same 12 weeks", None, [
-        f"Body weight: 80{NB}kg now, -2{NB}kg since Mon 24 Aug",
-        f"Eaten: 1,650{NB}kcal a day on 2 days logged, without today, which is not over yet"])  # 1,800 and 1,500
+    assert same("back-squat") == [
+        ("Your body weight", "80 kg", [("Since Mon 24 Aug", "-2 kg")], []),
+        ("Eaten a day, 12 weeks", "1,650 kcal", [("Days logged", "2"), ("Left out", "today, which is not over yet")], [])]  # 1,800 and 1,500
     summary = services.get_progress(uid, "Back Squat")["summary"]
     assert "body weight -2 kg since Mon 24 Aug to 80 kg now, 1,650 kcal a day on 2 days logged" in summary
 
 
 def test_a_person_in_lb_sees_lb_from_the_unrounded_figures(person):
     """lb on every figure and change, converted from the unrounded read (exact_read): 5.83 kg is 12.9 lb where the
-    rounded 5.8 kg would read 12.8 lb (81.67 kg, get_progress' own, is 180.1 lb). The page says the summary's changes. No kg in the card."""
+    rounded 5.8 kg would read 12.8 lb (81.67 kg, get_progress' own, is 180.1 lb). The page says the summary's changes. No kg on it."""
     client, uid = person
     in_lb(uid)
     squat_year(uid)
     weigh(uid, 0, 80)
     weigh(uid, 84, 82)
     markup = page(client, "back-squat")
-    shown = blocks(markup)
-    assert shown[0][2] == [
-        f"Best estimated max 192.9{NB}lb on Sat 14 Nov, 0 sessions since",
-        f"Now: 192.9{NB}lb",
-        f"12 weeks ago: 180.1{NB}lb, +12.9{NB}lb (+7%) since",
-        f"A year ago: 154.3{NB}lb, +38.6{NB}lb (+25%) since",
-        "Sessions: 1 in the last 12 weeks, 1 in the 12 before"]
-    assert shown[1][2] == [f"Body weight: 176.35{NB}lb now, -4.4{NB}lb since Mon 24 Aug"]
+    assert [one[:3] for one in moved(markup)][:4] == [
+        ("Best estimated max", "192.9 lb", [("Done on", "Sat 14 Nov"), ("Sessions since", "No sessions"), ("Best of the last 28 days", "192.9 lb")]),
+        ("12 weeks ago", "180.1 lb", [("Since then", "+12.9 lb (+7%)")]),
+        ("A year ago", "154.3 lb", [("Since then", "+38.6 lb (+25%)")]),
+        ("Your body weight", "176.35 lb", [("Since Mon 24 Aug", "-4.4 lb")])]
     summary = services.get_progress(uid, "Back Squat")["summary"]
     for change in (f"+12.9{NB}lb (+7%)", f"+38.6{NB}lb (+25%)", f"-4.4{NB}lb"):
         assert change.replace(NB, " ") in summary
-    assert not KG.search(card_of(markup).text())
+    assert not KG.search(main_of(markup).text())
 
 
 @pytest.mark.parametrize("unit", ["kg", "lb"])
@@ -265,12 +245,15 @@ def test_a_half_rounds_up_and_a_change_that_shows_as_0_has_no_sign(person, unit)
     weigh(uid, 84, 80.0)
     then, fall, flat = {"kg": ("116.7", "-0.3", "0"), "lb": ("257.3", "-0.7", "0")}[unit]
     squat, front = page(client, "back-squat"), page(client, "front-squat")
-    assert f"12 weeks ago: {then}{NB}{unit}, {fall}{NB}{unit} (0%) since" in blocks(squat)[0][2]
-    assert f"12 weeks ago: {then}{NB}{unit}, {flat}{NB}{unit} (0%) since" in blocks(front)[0][2]
-    weighed = {"kg": f"80.1{NB}kg now, +0.1{NB}kg", "lb": f"176.6{NB}lb now, +0.2{NB}lb"}[unit]
-    assert blocks(squat)[1][2] == [f"Body weight: {weighed} since Mon 24 Aug"]
+
+    def said(markup: str, name: str) -> tuple:
+        return next(one[1:3] for one in moved(markup) if one[0] == name)
+    assert said(squat, "12 weeks ago") == (f"{then} {unit}", [("Since then", f"{fall} {unit} (0%)")])
+    assert said(front, "12 weeks ago") == (f"{then} {unit}", [("Since then", f"{flat} {unit} (0%)")])
+    now, since = {"kg": ("80.1 kg", "+0.1 kg"), "lb": ("176.6 lb", "+0.2 lb")}[unit]
+    assert said(squat, "Your body weight") == (now, [("Since Mon 24 Aug", since)])
     for markup in (squat, front):
-        assert not re.search(r"-0(?![.\d])", card_of(markup).text()), card_of(markup).text()
+        assert not re.search(r"-0(?![.\d])", main_of(markup).text()), main_of(markup).text()
 
 
 def test_each_figure_goes_through_its_filter(person, monkeypatch):
@@ -297,21 +280,20 @@ def test_each_figure_goes_through_its_filter(person, monkeypatch):
         return {**out, "lift": {**out["lift"], "moved": moved, "same_weeks": same},
                 "weighed": progress.Weighed(80.004, (TODAY - timedelta(days=84), 80.0))}
     monkeypatch.setattr(services, "get_progress", unrounded)
-    assert blocks(page(client, "back-squat")) == [
-        ("Estimated max", BASIS["Estimated max"], [
-            f"Best estimated max 116.7{NB}kg on Sat 14 Nov, 1 session since", f"Now: 116.7{NB}kg",
-            f"12 weeks ago: 116.7{NB}kg, 0{NB}kg (0%) since", f"A year ago: 120.1{NB}kg, -3.3{NB}kg (-3%) since",
-            "Sessions: 11 in the last 12 weeks, 0 in the 12 before"]),
-        ("Most reps with no added weight", BASIS["Most reps with no added weight"], [
-            "Most reps 6 on Sat 14 Nov, 0 sessions since", f"Now: 6{NB}reps",
-            f"12 weeks ago: 5{NB}reps, +1{NB}rep (+20%) since", "Sessions: 1 in the last 12 weeks"]),
-        ("The same 12 weeks", None, [f"Body weight: 80{NB}kg now, 0{NB}kg since Mon 24 Aug",
-                                     f"Eaten: 1,680{NB}kcal a day on 70 days logged"])]
+    shown = moved(page(client, "back-squat"))
+    assert [one[:3] for one in shown[:-1]] == [
+        ("Best estimated max", "116.7 kg", [("Done on", "Sat 14 Nov"), ("Sessions since", "1"), ("Best of the last 28 days", "116.7 kg")]),
+        ("12 weeks ago", "116.7 kg", [("Since then", "0 kg (0%)")]), ("A year ago", "120.1 kg", [("Since then", "-3.3 kg (-3%)")]),
+        ("Most reps with no added weight", "6 reps", [("Done on", "Sat 14 Nov"), ("Sessions since", "No sessions"), ("Best of the last 28 days", "6 reps")]),
+        ("12 weeks ago", "5 reps", [("Since then", "+1 rep (+20%)")]),
+        ("Your body weight", "80 kg", [("Since Mon 24 Aug", "0 kg")]), ("Eaten a day, 12 weeks", "1,680 kcal", [("Days logged", "70")])]
+    assert shown[-1][2] == [("Last trained", "Sat 14 Nov"), ("In the last 12 weeks", "11"), ("In the 12 before", "No sessions"),
+                            ("In the last 12 weeks", "1")]
 
 
 def test_the_card_says_no_verdict_and_keeps_the_text_rules(person):
-    """No verdict word and no "new best" in the card (decisions 1 and 10), and every piece of it keeps the page's
-    text rules, in kg and in lb."""
+    """No verdict word anywhere on the page, and no "new best" in the panel that says how it moved (decisions 1 and 10): that is the
+    name of a panel of its own. Every piece of the page keeps the text rules, in kg and in lb."""
     client, uid = person
     squat_year(uid)
     lifted(uid, 100, ("Pull-Up", 0, 5))
@@ -325,10 +307,9 @@ def test_the_card_says_no_verdict_and_keeps_the_text_rules(person):
             in_lb(uid)
         for slug in ("back-squat", "pull-up", "plank"):
             markup = page(client, slug)
-            text = card_of(markup).text()
-            assert not VERDICT.search(text) and not NEW_BEST.search(text), (slug, text)
-            section = re.search(r'<section class="card moved-card".*?</section>', markup, re.S).group(0)
-            for piece in tr.html_text(section):
+            text = signed_in.text(main_of(markup).find_all("section", "panel")[0])
+            assert not VERDICT.search(main_of(markup).text()) and not NEW_BEST.search(text), (slug, text)
+            for piece in tr.html_text(re.search(r"<main.*?</main>", markup, re.S).group(0)):
                 assert tr.check(piece.text, tr.TITLE if piece.kind == "title" else tr.PAGE) == [], (slug, piece)
 
 
@@ -366,7 +347,7 @@ def test_the_card_reads_get_progress_own_figures_with_no_sum_in_the_template():
     from app import web  # noqa: PLC0415
 
     source = (web.HERE / "templates" / "progress_lift.html").read_text(encoding="utf-8")
-    card = source[source.index('<section class="card moved-card"'):source.index("</section>", source.index("moved-card"))]
+    card = source[source.index("{% for m in lift.moved %}"):source.index('{% call rows.row("Sessions"')]
     assert not re.search(r"\{\{[^}]*[-+*/][^}]*\}\}", card), card
     assert not re.search(r"\|\s*(round|int|float|sum)\b", card), card
 
@@ -393,8 +374,9 @@ def test_a_filled_card_keeps_every_page_rule(person, unit):
     for slug in ("back-squat", "pull-up", "plank"):
         address = f"/progress/{slug}"
         markup = page(client, slug)
-        if slug == "back-squat":  # every line drawn: both changes, the 12 before, and the same 12 weeks
-            assert [len(lines) for _, _, lines in blocks(markup)] == [5, 2]
+        if slug == "back-squat":  # every row drawn: both changes, the 12 before, and the same 12 weeks
+            assert [(name, len(held)) for name, _, held, _ in moved(markup)] == [
+                ("Best estimated max", 3), ("12 weeks ago", 1), ("A year ago", 1), ("Your body weight", 1), ("Eaten a day, 12 weeks", 2), ("Sessions", 3)]
         s = Seen(address, markup, True, zone_missing=not user.time_zone, today=TODAY.isoformat())
         findings = frame_findings(s) + page_rule_findings(s) + titled_card_findings(s) + built_findings(s, uid)
         findings += page_findings(address, markup, entered_text(uid), uid)

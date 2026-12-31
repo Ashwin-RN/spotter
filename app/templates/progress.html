@@ -143,4 +143,6 @@
 {% endif %}
 </div>
 {% endif %}
+{# The way to every thing they track: a line under the board, with or without one, and no 0. #}
+<nav class="list to-tracked" aria-label="What you track">{{ rows.go("What you track", "/tracked", tracks|show("count") if tracks else none) }}</nav>
 {% endblock %}

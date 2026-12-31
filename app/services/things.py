@@ -10,19 +10,22 @@ word_for_one   the person's word for one of what they take, such as scoop, from 
 join      one thing is read as another from now on, and separate undoes it. It sets same_as and nothing else here. What a join tells
           of earlier entries is amounts.fill's, and they keep it once the two are separate.
 joined_to   a thing and all that was joined to it. tracked: what is added up.
+food_from   the day from which a food is asked about each thing: always for a weight, else from the first food or pill that says how much of it
+          it holds.
 in_use    why a thing cannot be deleted. delete: it is out of use. Its names stay its own, so making one of that name brings it back.
 follow_named  what a pill is named for is followed from what is taken, unless the person stopped that once.
 twice     two of some things that are read as one: nothing that is not deleted ever has a figure for each. The writer, a join, an undo
           and what comes back all keep to it. standing: which amount counts, where one is a figure and others are not known.
 no_way_in     why something deleted cannot come back, asked before it does.
 no_way_back   why an undo cannot put a version of a row back, asked before it writes. undo: the last change of a thing, undone.
-in_unit   an amount in another unit of the three that turn into each other. Any other pair is refused, never guessed.
+in_unit   an amount in another unit that measures the same (MEASURED). Any other pair is refused, never guessed.
 
 Each works in the caller's transaction, under the person's lock, on that person's rows alone. Each gives (the answer, None) or
 (None, an error of rules.error), and an error has written nothing."""
 import json
 import re
 from collections.abc import Iterable
+from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import func, select
@@ -30,7 +33,7 @@ from sqlalchemy import func, select
 from app import db, formatting, reading, rules, users
 from app.fitness_store import FoodLog, FoodSaved, PlanChange, PlanGoal, Revision
 from app.models import User
-from app.services import common
+from app.services import common, happened
 from app.thing_store import Amount, Tally, Thing, ThingName, amounts_of, link
 from migrations.things_v1 import FOLLOWED, HOLDERS, SORTS, WORDS
 
@@ -40,11 +43,15 @@ NOT_FOLLOWED, WHEN_TAKEN, IN_FOOD_TOO = FOLLOWED
 TRACKED = "tracked"  # the one word for followed, in what is said
 THINGS_MOST = 500  # a person's things, deleted ones too, as own exercises count hidden ones
 NAMES_MOST = 1_000  # the names of all of them: as many as own exercises may have
-IN_MCG = {"mcg": 1, "mg": 1_000, "g": 1_000_000}  # the only units known, to turn one into another
+IN_MCG = {"mcg": 1, "mg": 1_000, "g": 1_000_000}  # what a food or a pill holds is weighed in these
 # How each of them is written. Its two signs for micro, U+00B5 and U+03BC, are one in lower case.
 UNIT_WORDS = {"mcg": ("mcg", "mcgs", chr(0x3bc) + "g", "ug", "microgram", "micrograms"),
               "mg": ("mg", "mgs", "milligram", "milligrams"), "g": (*reading.UNIT_WORDS["grams"]["g"], "gm", "gms")}
-_UNIT_OF = {said: unit for unit, words in UNIT_WORDS.items() for said in words}
+# Every unit that Spotter measures with: (what it measures, how many it is of the first of its sort). A mass that something holds and a
+# weight that a person lifts are 2 sorts. A count, such as times or reps, measures nothing.
+MEASURED = {unit: ("mass", by) for unit, by in IN_MCG.items()} | {
+    unit: (one.sort, one.by) for unit, one in happened.UNITS.items() if one.sort != "count"}
+_UNIT_OF = {said.casefold(): unit for unit in MEASURED for said in (UNIT_WORDS[unit] if unit in UNIT_WORDS else happened.UNITS[unit].words)}
 WROTE_NOTHING = "Nothing was saved."
 
 
@@ -73,6 +80,11 @@ def unit_key(unit) -> str:
     return one_unit(unit).casefold()
 
 
+def same_word(unit, other) -> bool:
+    """Whether two words for one are the same: "session" and "sessions" are."""
+    return rules.words_key(one_unit(unit)) == rules.words_key(one_unit(other))
+
+
 def amount_unit(unit, name) -> tuple[str | None, dict | None]:
     """The unit an amount of a thing of that name was sent in."""
     said, err = line(unit, "unit", rules.quote(name))
@@ -86,8 +98,9 @@ def in_unit(value, unit, to) -> tuple[Decimal | None, dict | None]:
     held, said, wanted = Decimal(str(value)), unit_key(unit), unit_key(to)
     if said == wanted:
         return held, None
-    if said in IN_MCG and wanted in IN_MCG:
-        return held * IN_MCG[said] / IN_MCG[wanted], None
+    (of, by), (into, each) = (MEASURED.get(one, (None, 1)) for one in (said, wanted))
+    if of is not None and of == into:
+        return held * Decimal(str(by)) / Decimal(str(each)), None
     return None, rules.error("wrong_unit", f"Spotter cannot turn {rules.quote(unit)} into {rules.quote(to)}.",
                              f"{WROTE_NOTHING} Give the amount in {rules.quote(to)}.")
 
@@ -283,6 +296,20 @@ def _held_to(s, thing: Thing) -> dict | None:
     """The refusal to stop following what an open target is of, or None."""
     return rules.error("in_use", f"{rules.quote(thing.name)} has an open target, so it is {TRACKED}.", f"{WROTE_NOTHING} The target must end first.") \
         if thing.same_as is None and _with_target(s, thing.user_id, {*joined_to(s, thing)}) else None
+
+
+def food_from(s, user_id: int) -> dict[int, date]:
+    """{each thing that a food can hold, by what the record shows: the day from which}, by the ids of what they are read as. One kept in a
+    weight, always. Any other from the first day that a food or a pill said how much of it it holds. "Not known" says no such thing."""
+    ends, today = roots(s, user_id), users.today_for(s.get(User, user_id))
+    out = {id_: date.min for id_, unit in s.execute(select(Thing.id, Thing.unit).where(
+        Thing.user_id == user_id, Thing.sort == SUBSTANCE)) if ends[id_] == id_ and unit_key(unit) in IN_MCG}
+    for model in (FoodLog, Tally):
+        for id_, day in s.execute(select(Amount.thing_id, func.min(model.date)).join(model, (model.user_id == Amount.user_id) & (
+                model.id == getattr(Amount, link(model)))).where(Amount.user_id == user_id, Amount.value.is_not(None), model.deleted_at.is_(None))
+                .group_by(Amount.thing_id)):
+            out[ends[id_]] = min(day, today, out.get(ends[id_], today))
+    return out
 
 
 def follow_aimed(s, user_id: int, by: str) -> None:

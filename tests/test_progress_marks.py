@@ -9,6 +9,7 @@ from app import db, services
 from app.models import User
 from app.services import happened, spells
 
+from . import signed_in as signed_in_page
 from .test_pages_text import parse
 from .test_time_frames import TODAY, ago, squat, weigh
 from .test_web import client, only_user, pinned, seam, sign_in, web_client  # noqa: F401 - fixtures
@@ -44,10 +45,12 @@ def test_what_was_going_on_in_the_chart_s_days_is_marked_and_said(signed_in, add
     event(uid, "ill", "flu", 14, 10)
     event(uid, "away", "old trip", 400, 390)  # before the chart's first day
     marked = page.get(address).text
-    # The days are shaded once on the chart, and the words stand under it. A lift's chart carries the word on it too.
-    [bands], [said] = (parse(marked).find_all(tag, name) for tag, name in (("g", "mark-bands"), ("ul", "mark-says")))
+    # The days are shaded once on the chart, and the words stand under it, or in a row of their own on a lift's page.
+    [bands] = parse(marked).find_all("g", "mark-bands")
+    [said] = parse(marked).find_all("ul", "mark-says") if address == "/progress" else signed_in_page.row(
+        signed_in_page.main(marked), "Marked on the line").find_all("ul")
     assert len(bands.find_all("rect")) == 1 and [li.text().split(":")[1].strip() for li in said.find_all("li")] == ["flu"]
-    assert marked.count("mark-word") == (1 if address == "/progress/back-squat" else 0) and "old trip" not in marked
+    assert "mark-word" not in marked and "old trip" not in marked
 
 
 def test_only_what_the_person_said_happened_is_marked(signed_in):

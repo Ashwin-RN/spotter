@@ -211,17 +211,6 @@ def test_the_cardio_rows_hold_get_cardio_figures(client, account):
         assert [link.attrs["href"] for link in opened.find_all("a")] == [f"/day/{a['last_date']}"]
 
 
-def lift_tile(page: str, variant: str) -> str:
-    """A lift page's tile of that variant, its text as a person reads it."""
-    return text_of(re.search(rf'<div class="tile tile-{variant}(?: is-empty)?">(.*?)</div>', page, re.S).group(1))
-
-
-def lift_list(page: str, title_id: str) -> list[str]:
-    """Each line of the lift page's card named by that h2 id, its text as a person reads it."""
-    card = re.search(rf'aria-labelledby="{title_id}">(.*?)</section>', page, re.S).group(1)
-    return [text_of(li) for li in re.findall(r"<li[^>]*>(.*?)</li>", card, re.S)]
-
-
 @pytest.mark.parametrize("name", sorted(ACCOUNTS))
 def test_a_lifts_page_holds_its_figures(client, monkeypatch, name):
     """Every lift's page, on both accounts at the fixed day: each tile, the chart card's figure, each best and each
@@ -237,36 +226,41 @@ def test_a_lifts_page_holds_its_figures(client, monkeypatch, name):
         result = services.get_progress(account, row["exercise"])
         lift, today = result["lift"], result["today"]
         page = client.get(f"/progress/{links.slug(row['exercise'])}").text
-        top, best, sessions = (lift_tile(page, v) for v in ("max", "best", "sessions"))
-        bare = reps_only(account).get(row["exercise"])
-        if lift["current_estimated_max_kg"] is not None:
-            figure(top, lift["current_estimated_max_kg"], "estimated_max", unit=False)
-            chart = text_of(re.search(r'<p class="figure">(.*?)</p>', page, re.S).group(1))
-            figure(chart, lift["current_estimated_max_kg"], "estimated_max")
-        else:  # the Lifts card's two reasons, told apart by reps_only
-            assert top.endswith("Needs added weight" if bare else "Needs a weighted set of 1 to 10 reps")
-            assert '<p class="figure">' not in page
+        held, bare = signed_in.lift(page), reps_only(account).get(row["exercise"])
+        main, rows_ = signed_in.main(page), dict(held["rows"])
+        now = lift["current_estimated_max_kg"]
+        if now is not None:
+            assert (held["name"], held["figure"]) == ("Estimated max", show(now, "estimated_max"))
+        elif bare:
+            assert (held["name"], held["figure"]) == ("Most reps", f"{show(bare['reps'], 'reps')} reps")
+            assert signed_in.facts(signed_in.row(main, "Most reps with no added weight"))["Done on"] == day(bare["date"], today)
+        else:
+            assert (held["name"], held["figure"]) == ("Estimated max", "Not known")
+        if now is None:  # the 2 reasons there is no line, told apart by reps_only
+            assert held["notes"] == [f"The line starts from {'a set with added weight' if bare else 'a weighted set of 1 to 10 reps'}."]
         assert not re.search(r"(?<![\d.,])0\s?kg", text_of(page))
+        assert ("Heaviest set" in rows_) == bool(lift["best_set"])
         if lift["best_set"]:
             b = lift["best_set"]
-            figure(best, b["weight_kg"], "weight_kg", unit=False)
-            assert holds(best, f"kg \u00d7 {show(b['reps'], 'reps')}") and holds(best, day(b["date"], today))
-        elif bare:
-            assert holds(best, f"{show(bare['reps'], 'reps')} reps") and holds(best, day(bare["date"], today))
-        else:  # neither a best set nor reps_only: the empty tile says why
-            assert best.endswith("No weighted set of 1 to 10 reps yet"), best
-        figure(sessions, lift["sessions"], "count")
-        assert holds(sessions, f"last trained {day(lift['last_trained'], today)}")
-        want = []
-        for p in reversed(lift["bests"]):
+            assert rows_["Heaviest set"] == f"{show(b['weight_kg'], 'weight_kg')} × {show(b['reps'], 'reps')}"
+            assert signed_in.facts(signed_in.row(main, "Heaviest set")) == {"Done on": day(b["date"], today)}
+        assert rows_["Sessions"] == show(lift["sessions"], "count")
+        last = signed_in.row(main, "Sessions").find_all("dl")[0]
+        assert signed_in.facts(last) == {"Last trained": day(lift["last_trained"], today)}
+        # Every best, on its own day, newest day first: a day stands by its estimated max, with its heaviest weight beside it. A day with
+        # a heaviest weight alone stands by that, and says so where other days stand by an estimated max.
+        by_day: dict = {}
+        for p in lift["bests"]:
             q = "estimated_max" if p["kind"] == "estimated_max" else "weight_kg"
             wide = q == "estimated_max" and show(p["value"], q) == show(p["previous"], q)
-            want.append(f"{day(p['date'], today)}: {lifts.BEST_LABELS[p['kind']]} {show(p['value'], q, page=True, widened=wide)}, "
-                        f"up from {show(p['previous'], q, page=True, widened=wide)}")
-        assert lift_list(page, "bests-title") == want
-        assert lift_list(page, "sessions-title") == [
-            f"{day(p['date'], today)}: estimated max {show(p['estimated_max_kg'], 'estimated_max', page=True)}"
-            for p in reversed(lift["estimated_max_over_time"])]
+            by_day.setdefault(p["date"], {})[p["kind"]] = show(p["value"], q, widened=wide)
+        some_max = any("estimated_max" in new for new in by_day.values())
+        assert held["bests"] == ((("Estimated max" if some_max else "Heaviest weight") if by_day else None), [
+            (day(on, today), new["estimated_max"], f"Heaviest weight {new['weight']}" if "weight" in new else "", f"/day/{on}")
+            if "estimated_max" in new else (day(on, today), new["weight"], "Heaviest weight" if some_max else "", f"/day/{on}")
+            for on, new in sorted(by_day.items(), reverse=True)])
+        assert [s[:2] for s in held["sessions"]] == [(day(p["date"], today), show(p["estimated_max_kg"], "estimated_max"))
+                                                     for p in reversed(lift["estimated_max_over_time"])]
 
 
 # ---------------------------------------------------------------- Goals, get_goals and goal_charts

@@ -36,7 +36,7 @@ def test_settings_links_the_page_and_an_empty_page_says_how_one_is_made(site):
     client, _, uid, _ = site
     assert 'href="/settings/exercises"' in page_of(client, "/settings")
     html = page_of(client, PAGE)
-    assert "No exercises of your own yet." in html and "Make one" in html
+    assert "None yet." in html and "Make one" in html
     assert "Your own exercises" not in html and "Your names" not in html
 
 
@@ -48,7 +48,7 @@ def test_make_rename_link_hide_and_show_again_each_by_the_page(site):
     assert (mine["kind"], mine["records"], mine["linked_to"], mine["hidden"]) == ("lift", "reps", "Sled Push", False)
     html = page_of(client, f"{PAGE}?saved=made")
     assert "Made. It is one of your own exercises now." in html
-    assert '<a href="/progress/zorbo-sled-drive">Zorbo Sled Drive</a>' in html and "Sled Push" in html
+    assert '<a class="go" href="/progress/zorbo-sled-drive"><span>Open its page</span>' in html and "Sled Push" in html
     landed(post(client, action="rename", exercise=str(mine["id"]), name="Zorbo Sled Push"), "renamed")
     assert set(own_of(uid)) == {"Zorbo Sled Push"}
     landed(post(client, action="link", exercise=str(mine["id"]), linked_to=""), "unlinked")
@@ -68,7 +68,7 @@ def test_a_hidden_lift_keeps_its_entries_and_comes_back_shown(site):
     landed(post(client, action="hide", exercise=str(hold["id"])), "hidden")
     assert own_of(uid)["Zorbo Wall Hold"]["hidden"] is True
     html = page_of(client, PAGE)
-    assert '<span class="tag">Hidden</span>' in html and "Zorbo Wall Hold (hidden)" in html
+    assert '<small>Hidden</small>' in html and "Zorbo Wall Hold (hidden)" in html
     assert page_of(client, "/progress/zorbo-wall-hold")  # a hidden lift keeps its page and its entries
     landed(post(client, action="show", exercise=str(hold["id"])), "shown")
     assert own_of(uid)["Zorbo Wall Hold"]["hidden"] is False

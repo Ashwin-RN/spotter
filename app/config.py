@@ -18,6 +18,9 @@ address, Contact goes to the project's issues page.
 
 CARDS=0 turns off the card a chat app draws for what was just logged (app/cards): the answers' words stay as they are.
 
+OWN_LOOKS=0 turns off every look in a person's own words (app/services/own_looks.py), on the cards and the pages: each person has Spotter's
+own look with their quick choices, and what they made is kept for when it is on again.
+
 OPERATOR_NAME, OPERATOR_CITY and OPERATOR_STATE fill in who runs Spotter on the three policy pages (contract
 consent-and-policy.md, decision 20). Until all three and CONTACT_EMAIL are set, those pages answer 503. None is a
 secret: each shows in a repr.
@@ -95,6 +98,8 @@ class Settings:
     import_runner: bool = False
     # The card for what was just logged (app/cards), sent beside write_log's answer. load_settings turns it on unless CARDS=0.
     cards: bool = False
+    # Whether a look in a person's own words is worn (app/services/own_looks.py). load_settings turns it on unless OWN_LOOKS=0.
+    own_looks: bool = True
 
     @property
     def policy_problem(self) -> str | None:
@@ -256,6 +261,7 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         diagnostic_labels=(env.get("SPOTTER_DIAGNOSTICS") or "").strip() == "1",
         import_runner=(env.get("IMPORT_RUNNER") or "").strip() != "0",
         cards=(env.get("CARDS") or "").strip() != "0",
+        own_looks=(env.get("OWN_LOOKS") or "").strip() != "0",
     )
 
 

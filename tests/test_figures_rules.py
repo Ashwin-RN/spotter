@@ -240,7 +240,8 @@ def test_every_page_breaks_a_line_at_the_same_day(site, held):
         assert len(line["dots"]) == days + 1 and line["lined"]  # a line from the 2nd day on
         assert [len(run) for run in runs] == [days, 1], path
     for frame in ("1m", "3m"):
-        assert len(lines(client.get(f"/progress/back-squat?range={frame}").text, "progress-chart")) == (joined or frame == "3m")
+        page = signed_in.main(client.get(f"/progress/back-squat?range={frame}").text)
+        assert len([path for path in page.find_all("path", "ln") if "L" in path.attrs["d"]]) == (joined or frame == "3m"), frame
     for name in ("weight", "lift:back-squat"):
         assert client.get(f"/view?show={name}&over=4w").text.count('class="strip-run"') == joined, name
 

@@ -60,6 +60,7 @@ WRITE_LOG = (
     "the compound), amount, unit, from}], per (how many the label's amount is for)}. from: said, label, web or estimate. amount null "
     "when the product is not known: the answer says what is missing\n"
     "thing: details: {name, follow: true, unit (if new)}: they ask to track or watch a nutrient, with no number to keep to\n"
+    "exercise: details: {name, main, also, from}: the muscles of a new lift, when the answer asks\n"
     "context: details: {text, kind, about, lasts, unsaid}: what they say of themselves that would change a later answer: a limit, "
     "aim, illness, trip, preference, something they try. "
     "Never a joke, a mood, somebody else's business or your guess. text: their sentence. kind: limit (cannot, or do "

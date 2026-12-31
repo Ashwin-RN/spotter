@@ -195,6 +195,16 @@ def told(s, user_id: int, out: dict) -> Look:
     return _in(None if "own" in out["changed"] else own_looks.worn(s, user_id), quick)  # changed: standard takes theirs off
 
 
+def card_said(user_id: int, drawn: dict) -> None:
+    """After a card is made. One that says a look can no longer be drawn is the only one that does. It never raises."""
+    if (drawn.get("card") or {}).get("look") != own_looks.LOST:
+        return
+    try:
+        own_looks.was_told(user_id)
+    except Exception as err:  # noqa: BLE001 - no answer fails for its card
+        log_.error("That a look was lost could not be kept: %s.", calllog.crash_text(err))
+
+
 def drawn_anew(out: dict) -> bool:
     return "own" in out or bool(out["seen"])
 

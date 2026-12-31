@@ -269,7 +269,7 @@ def test_the_climbing_page_lists_recent_climbs_with_an_edit_and_a_delete(site):
     older = climb(uid, "V3", key="climb-key-a1", on=date(2026, 12, 16))
     newer = climb(uid, "V4", key="climb-key-a2")
     html = page_of(client, "/settings/climbing")
-    assert html.index('action="/settings/climbing" class="card stack"') < html.index("Recent climbs")
+    assert html.index('action="/settings/climbing" class="stack"') < html.index("Recent climbs")
     forms = climb_forms(html)
     assert [re.search(r'name="id" value="(\d+)"', f).group(1) for f in forms] == [str(newer), str(older)]
     for form in forms:

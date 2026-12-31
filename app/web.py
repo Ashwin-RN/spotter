@@ -205,7 +205,7 @@ from app.services import goals as goal_rules, owner as owner_service, programs, 
 from app.services import import_parts, spells, targets as amounts_kept
 from app.services import looks, memory, own_looks, wants as kept_wants
 from app.services.routines import page_read as routine_page_read
-from app.tracked_web import tracked_page
+from app.tracked_web import count as tracked_count, tracked_page
 from app.wants import QUESTIONS, Question
 
 log = logging.getLogger("spotter")
@@ -2660,10 +2660,10 @@ def record_look(user_id: int, example: bool = False) -> look.Look:
         return looks.on_pages(s, user_id, example)
 
 
-def wants_and_look(user_id: int) -> tuple[kept_wants.Wants, look.Look, bool | None]:
-    """A person's answers, their quick look, and how it is with one in their own words (own_looks.fits), in one trip for Settings."""
+def wants_and_look(user_id: int) -> tuple[kept_wants.Wants, look.Look, str | None]:
+    """A person's answers, their quick look, and how it is with one in their own words (own_looks.how), in one trip for Settings."""
     with db.new_session() as s:
-        return *looks.beside(s, user_id), own_looks.fits(s, user_id)
+        return *looks.beside(s, user_id), own_looks.how(s, user_id)
 
 
 def look_rows(held: look.Look, refused: str | None = None) -> list[dict]:
@@ -2787,7 +2787,7 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
                    or delete_confirm_error or questions_error or answers_refused is not None or look_refused is not None)
     # The erase is offered while box 2 is given, and after it while anything it erases is still there.
     health_held = given["health"] is not None or await _db(holds_health_data, user.id)
-    in_use, (asked, held, own_fits) = users.units_for(user), await _db(wants_and_look, user.id)
+    in_use, (asked, held, own_is) = users.units_for(user), await _db(wants_and_look, user.id)
     saved = request.query_params.get("saved")
     saved_card = SETTINGS_CARDS[saved] if saved in SETTINGS_SAVED and not refused else None
     return page(request, "settings.html", status_code=status_code, user=user, cards=SETTINGS_CARDS,
@@ -2805,7 +2805,7 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
                 questions_on=await _db(suggests_questions, user.id),
                 questions_error=questions_error,
                 look=held, look_rows=look_rows(held, look_refused), look_refused=look_refused, look_back=LOOK_BACK,
-                look_off=LOOK_OFF, own_fits=own_fits, won_over=looks.WON_OVER if own_fits is not None else (),
+                look_off=LOOK_OFF, own_is=own_is, won_over=looks.WON_OVER if own_is in ("on", "lost") else (),
                 look_error=None if look_refused is None else LOOK_EMPTY if look_refused == "hide" else LOOK_ERROR,
                 look_lifted=held.colour is not None and look.lifted(held.colour),
                 asked_rows=question_rows(asked, answers_refused),
@@ -3515,22 +3515,6 @@ def cardio_pace(entry: dict, units=None) -> str | None:
     return metrics.pace(entry["distance_km"] / formatting.MI, entry["minutes"])
 
 
-SIZE_WORDS = ("small", "medium", "large")
-UNIT_WORDS = {"g", "kg", "mg", "ml", "l", "oz", "lb", "tbsp", "tsp", "pc", "pcs"}
-IRREGULAR = {"child", "person", "man", "woman", "foot", "tooth", "mouse", "goose", "leaf", "loaf", "knife", "half",
-             "fish", "sheep", "deer"}
-
-
-def _plural(word: str) -> str | None:
-    """The word with a plain -s, or None when -s would be wrong or a guess (units, -o, -y, -s and the like)."""
-    w = word.casefold()
-    if not w.isalpha() or len(w) < 2 or w in UNIT_WORDS or w in IRREGULAR or w in SIZE_WORDS:
-        return None
-    if w.endswith(("s", "x", "z", "ch", "sh", "y", "o", "f", "fe")):
-        return None
-    return word + "s"
-
-
 def serving_text(servings, label, page: bool = False) -> str:
     """How much of a saved food was eaten, in the serving's own words (decision 14). Only "1 <word>" and
     "1 <size> <word>" are put in the plural, and only where a plain -s is right: 2 of "1 roti" is
@@ -3544,7 +3528,7 @@ def serving_text(servings, label, page: bool = False) -> str:
     if float(servings) == 1:  # one serving is the label itself, whatever its shape
         return text
     found = re.fullmatch(r"1 (?:(small|medium|large) )?([^\s]+)", text, re.I)
-    plural = _plural(found.group(2)) if found else None
+    plural = formatting.plural(found.group(2)) if found else None
     if plural is None:
         return f"{amount} × {text}"
     size = f"{found.group(1)} " if found.group(1) else ""
@@ -4971,7 +4955,7 @@ async def progress_page(request: Request) -> Response:
                 time_frame=span, framed=framed,
                 weight_frames=frame_links("/progress", "weight", "body-weight", span, WEIGHT_FRAME),
                 today=today, trends=None if failed(trends) else trends, activities=activities,
-                training_weeks=await _db(trend_rules.training_weeks, user.id, today),
+                training_weeks=await _db(trend_rules.training_weeks, user.id, today), tracks=await _db(tracked_count, user.id),
                 fastest=fastest_in_miles(activities, units))
 
 

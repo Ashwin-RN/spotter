@@ -166,7 +166,7 @@ def test_every_page_of_a_lb_and_mi_account_says_lb_and_mi_and_never_kg_or_km(lb_
     cardio_panel = panel(pages["progress"], "Cardio in 28 days")
     assert facts(row(cardio_panel, "Outdoor Run"))["Fastest pace ever"] == "9:30 per mi"
     assert signed_in.rows(cardio_panel)["Outdoor Run"] == "121 min"
-    assert f"lb, estimated max now" in visible(pages["squat"])
+    assert signed_in.lift(pages["squat"])["figure"].endswith(" lb")
     held = panel(pages["goals"], "Your goals")
     assert list(signed_in.rows(held)) == [
         f"{goal} by {day}" for goal, day in (("Body weight 169.75 lb", "5 Jan"), ("Back Squat 264.55 lb", "2 Feb"), ("Outdoor Run 3.11 mi in 27:00", "5 Jan"))]
@@ -745,8 +745,8 @@ def test_every_body_weight_figure_on_today_and_progress_is_the_trends_summarys(p
 @pytest.mark.parametrize("weight, distance", [("lb", "mi"), ("lb", "km"), ("kg", "mi")])
 def test_every_lift_figure_on_progress_and_a_lifts_page_is_the_progress_summarys(pinned, weight, distance):
     """The four weeks' lifts, whose estimated maxes read 174.5, 321.5 and 135 lb in the summary: Progress' row of each says the
-    lift's estimated max and trend as get_progress' summaries say them; and the Back Squat page's tile, chart card
-    and chart desc say its estimated max now."""
+    lift's estimated max and trend as get_progress' summaries say them; and the Back Squat page's figure, its
+    line's last day and its description say its estimated max now."""
     uid = only_user().id
     stock(uid)
     set_units(uid, weight, distance)
@@ -758,16 +758,15 @@ def test_every_lift_figure_on_progress_and_a_lifts_page_is_the_progress_summarys
     for name, (most, trend) in said.items():
         assert signed_in.rows(held)[name] == f"{most} {w}", name
         assert facts(row(held, name))["Trend"] == moving(trend, w), name
-    squat = _plain(pinned.get("/progress/back-squat").text)
+    squat = signed_in.lift(pinned.get("/progress/back-squat").text)
     most = said["Back Squat"][0]
-    for words in [f"Estimated max now: {most} {w}, estimated max now",
-                  f"Worked out from your sets, not a tested max\n{most} {w}\n", f"Latest {most} {w} on Fri 6 Nov."]:
-        assert words in squat, words
+    assert (squat["name"], squat["figure"], squat["reads"][-1]) == ("Estimated max", f"{most} {w}", ("6 Nov", f"{most} {w}"))
+    assert f" to {most} {w} on 6 Nov." in squat["says"]
 
 
 def test_bench_225_lb_for_5_reads_262_5_lb_on_its_page_as_in_every_summary(pinned):
     """225 lb is kept as 102.06 kg; its estimated max, 119.07 kg, is 262.5 lb, and 262.6 lb only from the result's
-    119.1 kg. The lift page's tile, chart card, chart desc, its Sessions and Bests cards and Progress' Lifts table
+    119.1 kg. The lift page's figure, line, description, sessions and new bests and Progress' Lifts table
     say what get_progress' summaries and the bests' own words (log_lifts' new_bests) say."""
     uid = only_user().id
     set_units(uid, "lb", "mi")
@@ -784,14 +783,13 @@ def test_bench_225_lb_for_5_reads_262_5_lb_on_its_page_as_in_every_summary(pinne
         history = lifts.history(s, uid, date.fromisoformat(DAY))
     words = [lifts.best_text({**p, "exercise": "Bench Press"}, LB_MI) for p in history["bests"]["Bench Press"]]
     assert sorted(b["text"] for b in second["new_bests"]) == sorted(words)
-    page = _plain(pinned.get("/progress/bench-press").text)
-    for text in [f"Estimated max now: {most} lb, estimated max now",
-                 f"Worked out from your sets, not a tested max\n{most} lb\n", f"Latest {most} lb on Mon 9 Nov."]:
-        assert text in page, text
-    lines = page.splitlines()  # the Sessions card and the Bests card, one line an entry
-    assert f"Mon 9 Nov: estimated max {most} lb" in lines and "Mon 2 Nov: estimated max 262.5 lb" in lines
-    for text in words:
-        assert text.replace("Bench Press ", "Mon 9 Nov: ", 1) in lines, text
+    page = signed_in.lift(pinned.get("/progress/bench-press").text)
+    assert page["figure"] == f"{most} lb" and page["reads"] == [("2 Nov", "262.5 lb"), ("9 Nov", f"{most} lb")]
+    assert f" to {most} lb on 9 Nov." in page["says"]
+    assert [s[:2] for s in page["sessions"]] == [("Mon 9 Nov", f"{most} lb"), ("Mon 2 Nov", "262.5 lb")]
+    [(on, figure, rest, _)] = page["bests"][1]
+    beaten = {re.fullmatch(r"Bench Press (.+), up from .+", said).group(1) for said in words}
+    assert on == "Mon 9 Nov" and {f"estimated max {figure}", rest[0].lower() + rest[1:]} == beaten
     assert signed_in.rows(panel(pinned.get("/progress").text, "Lifts")) == {"Bench Press": f"{most} lb"}
 
 

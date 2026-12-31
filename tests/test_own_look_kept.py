@@ -11,7 +11,7 @@ from sqlalchemy import select, update
 
 from app import db, own_look, own_look_card, services, web
 from app.look_store import PersonLook
-from app.services import account, cards, export, looks, plan_cards
+from app.services import account, cards, export, looks, plan_cards, question_card
 from tests.test_cards import call, chat, food  # noqa: F401 - chat is a fixture
 from tests.test_rebirth_memory import site, switched  # noqa: F401 - fixtures
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
@@ -365,6 +365,16 @@ def test_a_plans_card_wears_it_too(chat):  # noqa: F811
     began = db.utcnow()
     goal = call(chat.client, chat.token, "set_goal", kind="bodyweight", target_value=75, weight_unit="kg")
     assert plan_cards.of(chat.uid, "set_goal", goal, began)["card"]["look"] == on_card(GAME)
+
+
+def test_the_card_of_an_answer_wears_it_too(chat):  # noqa: F811
+    chat.send(**chat.lifts("Bench Press", 80, n=3))
+    chat.send(**chat.lifts("Bench Press", 82, n=1))
+    drawn = lambda: question_card.of(chat.uid, call(chat.client, chat.token, "get_figures", show=["bench press"], over="12w"))["card"]  # noqa: E731
+    ok(chat.uid, own=GAME)
+    assert "look" not in drawn()  # an example is not worn
+    ok(chat.uid, keep=True)
+    assert drawn()["look"] == on_card(GAME)
 
 
 def test_a_look_of_their_own_wins_over_the_quick_colour_chart_and_size_and_the_rest_holds(chat):  # noqa: F811

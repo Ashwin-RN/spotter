@@ -293,7 +293,7 @@ def test_the_climbing_page_shows_a_climbs_note_and_the_add_form_takes_none(site)
     ok(edit(uid, "climb", first, notes=NOTE))
     dom = parse(page_of(client, CLIMBING))
     assert [raw(p).strip() for p in dom.find_all("p", "entry-note")] == [NOTE]
-    [add] = [f for f in dom.find_all("form", "card") if f.attrs.get("action") == CLIMBING]
+    [add] = [f for f in dom.find_all("form") if f.attrs.get("action") == CLIMBING and "id" not in as_sent(f)]
     assert note_boxes(add) == [] and LABEL not in add.text()
     r = post(client, CLIMBING, date=TODAY, scale="V", grade="V6", attempts="1", confirmed="yes", notes=OTHER,
              key="climb-key-three")
@@ -337,7 +337,7 @@ def test_the_rule_its_line_and_the_word_on_entry_notes_show_whatever_is_chosen(s
     choose(uid, keep, share)
     page = page_of(client, PRIVATE)
     dom = parse(page)
-    [block] = dom.find_all("code", "link-box")
+    [block] = [n for n in dom.find_all("code") if n.attrs.get("id") == "paste-rule"]
     assert raw(block) == agent_text.PASTE_RULE  # word for word, nothing added inside what a click selects
     assert not [n for n in block.ancestors() if n.tag == "form"]
     assert WHERE in dom.text()

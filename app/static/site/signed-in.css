@@ -237,6 +237,7 @@ ol.mark-says { padding-left: 1.4em; } .mark-says li { padding: 2px 0; } ol.mark-
 
 /* What you track (templates/tracked.html): a row a thing, and its last 7 days small, the last one today. A shape tells each sign:
    a torn end, stripes, an outline, a flat line. */
+.list.to-tracked { margin: 0 var(--side); padding: 0; } .board + .to-tracked { margin-top: 12px; }  /* its row on Progress: a line under the board */
 .tracked ul { list-style: none; } .tracked ul > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(122px, auto); gap: 8px 12px; padding: 14px 0 12px; } .tracked li + li { border-top: 1px solid var(--rule); } .tracked li h2 { font-size: 1.25rem; line-height: 1.2; overflow-wrap: anywhere; }
 .tracked .now { text-align: right; font-size: 1rem; line-height: 1.2; color: var(--ink-2); } .tracked .now b { font-size: 1.5rem; color: var(--ink); } .tracked li .note { grid-area: 2 / 1; align-self: end; } .tracked li .note span { display: block; }
 .seven { grid-area: 2 / 2; justify-self: end; align-self: end; display: grid; justify-items: end; font-size: 1rem; line-height: 1.2; color: var(--ink-2); } .strip { display: block; overflow: visible; } .strip .full { fill: var(--mine); }

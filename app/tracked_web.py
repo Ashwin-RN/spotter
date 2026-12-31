@@ -55,6 +55,13 @@ def line(row: tracking.Row, today) -> dict:
                                  week=None if row.week is None else (row.week.value or 0, row.aim, bool(row.week.without)))}
 
 
+def count(user_id: int) -> int:
+    """How many rows the page has, for the row on Progress."""
+    with db.new_session() as s:
+        user = s.get(User, user_id)
+        return len(tracking.shown(s, user, users.today_for(user)).shown)
+
+
 def read(user_id: int) -> dict:
     """{rows, kept, today}: what tracked.html prints."""
     with db.new_session() as s:

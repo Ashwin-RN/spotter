@@ -322,7 +322,7 @@ def test_the_page_says_each_kind_in_one_line(client):
                                  ("food_entry", dal, f"Dal, 180 kcal, lunch, on {day}."),
                                  ("saved_food", roti, "Roti, 1 roti: 120 kcal.")):
         page = client.get(f"/entries/{kind}/{entry_id}/delete").text
-        assert f"<p><strong>{line}</strong></p>" in page, (kind, page.split("<main")[1][:600])
+        assert f'<h2 id="line-title">{line}</h2>' in page, (kind, page.split("<main")[1][:600])
 
 
 def test_a_session_and_a_cardio_entry_list_their_parts_and_no_sentence_runs_past_25_words(client):
@@ -348,7 +348,7 @@ def test_a_session_and_a_cardio_entry_list_their_parts_and_no_sentence_runs_past
              ["Back Squat 3 × 5 at 80 kg", "Bench Press 3 × 5 at 60 kg", "Barbell Row 3 × 8 at 50 kg"]),
             ("cardio_entry", run["id"], f"Outdoor Run on {before} for 1:30:00.", None)):
         main = client.get(f"/entries/{kind}/{entry_id}/delete").text.split("<main")[1].split("</main>")[0]
-        assert f"<p><strong>{head}</strong></p>" in main, main[:800]
+        assert f'<h2 id="line-title">{head}</h2>' in main, main[:800]
         listed = re.findall(r"<li>([^<]*)</li>", main)
         summary = services.delete_entry(uid, kind, entry_id, "claude", may_delete=lambda can: None)["summary"]
         if items is not None:

@@ -411,11 +411,11 @@ def test_the_pages_say_that_today_is_left_out(site):
     keeps = signed_in.facts(signed_in.row(food, "Calories to keep your weight"))
     assert [keeps[term] for term in ("Days counted", "Days with food", "Left out", "Eaten a day")] == [
         "27 Nov to 17 Dec", "20", "today, which is not over yet", "2,000 kcal"]
-    lift = words(client.get("/progress/bench-press"))
-    assert "Eaten: 2,000 kcal a day on 83 days logged, without today, which is not over yet" in lift
+    lift = signed_in.row(signed_in.main(client.get("/progress/bench-press").text), "Eaten a day, 12 weeks")
+    assert "2,000 kcal" in signed_in.text(lift) and signed_in.facts(lift) == {"Days logged": "83", "Left out": "today, which is not over yet"}
     say(uid, "all")
     for path, held in ((f"/day/{DAY}", "Eaten today 400 kcal"), ("/progress", "4-week average"),
-                       ("/progress/bench-press", "84 days logged")):
+                       ("/progress/bench-press", "Days logged 84")):
         page = words(client.get(path))
         assert "without today" not in page and "Left out" not in page and "so far" not in page and "not over yet" not in page and held in page
 

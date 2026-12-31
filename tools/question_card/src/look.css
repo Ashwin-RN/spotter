@@ -26,6 +26,10 @@ body { margin: 0; background: transparent; -webkit-text-size-adjust: 100%; -webk
 .pick { display: flex; align-items: center; margin: 0 -12px; }
 .pick > p { flex: 1; text-align: center; color: var(--ink); }
 
+/* things on their way to another place are measured where they are going to stand, and what is waited for as it is without waiting */
+.is-measured div { transform: none !important; }
+.is-measured [data-busy] { animation: none; }
+
 [data-busy] { animation: busy .7s infinite alternate; }
 @keyframes busy { to { opacity: .4; } }
 @media (hover: hover) { .body [data-m]:hover { stroke: var(--ink); } }
