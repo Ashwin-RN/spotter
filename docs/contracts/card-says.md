@@ -159,3 +159,5 @@ A figure never gives way. The line for who hears a card (`text`) has no most.
 - **`goal.name`:** what stands before the goal's words, "Target" for a number to hold each day. With none, it is "Goal".
 - **A line of `get_figures` that adds up by the day has the same signs,** for anything with a target for the day: `targets`, `torn`, `going`, and `names` for up to 7 marks. A mark of a week or a month has none of them.
 - **How much to eat:** The card shows "How much to eat" only when show names it or the person asks "How much to eat" in those exact words. For other food questions, the card shows what show names.
+- **On how many days the target was met** is said from 2 logged days on, with too few full days for an average too. A card of `get_figures` says it as well, under the figure.
+- **2 to 4 logged days of what adds up over a day have the same part by `read_log` and by `get_figures`:** that of several days, above. `get_figures` with no time asked for begins with the first logged day. 1 day alone, a lift and body weight are as they were.

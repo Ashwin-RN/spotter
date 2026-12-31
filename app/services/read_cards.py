@@ -3,16 +3,18 @@
 of(user_id, function, out, started_at, card=True) -> as cards.of has it
     out: the finished answer of get_log. started_at: when the read began, whose day is today for all of the card: midnight can fall
     before it is drawn. card: false where the assistant said that nothing is to be drawn. It never raises.
+by_days(user_id, names, first, last, today, timed) -> the same days, for the card of get_figures (question_card.py)
 
 A read of days draws what it has a figure for. 1 day is drawn by its things, and several by their days. What is on neither is a line each,
 said as the card after a log says it (cards._Card). With nothing to draw, nothing is drawn.
 
-1 set of figures by day feeds the average, the count, the marks and the rows (_Thing). Which days count is days', each day's target
-targets', what a person follows and where it stands places', and whether a miss is told review's. No thing is named here: whatever adds
+1 set of figures by day feeds the average, the count, the marks and the rows (_Thing), and 1 reader of the days feeds both cards (_Days).
+Which days count is days', each day's target targets', what a person follows and where it stands places', and whether a miss is told review's. No thing is named here: whatever adds
 up over a day, or has a target for one, is a _Thing, and any other entry goes by what pieces.PIECES says of its kind (_OVER) or by its own
 line."""
+import copy
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import NamedTuple
@@ -52,6 +54,17 @@ def of(user_id: int, function: str, out: dict, started_at: datetime | None, card
         return None
 
 
+def by_days(user_id: int, names: Iterable[str], first: date, last: date, today: date, timed: bool) -> dict[str, tuple[dict, str]]:
+    """{a thing's name: (its part by its days, on how many of them its target was met)}, all of 1 reading of the days. In it is each of the
+    names that adds up over a day or can have a target for one, and has 2 days logged or more: 1 day is said by its own figure. timed:
+    whether a time was asked for. With none, the days of a thing begin with the first that is logged."""
+    with db.new_session() as s:
+        held = _Days(s, s.get(User, user_id), looks.of(s, user_id), first, last, today)
+        things = {thing.aim: thing for thing in held._things().values() if thing.several}
+        return {name: ((held if timed else held.since(thing.known[0]))._lead(thing), held._met(thing)[1])
+                for name in names if (thing := things.get(figure_of(name)))}
+
+
 class _Thing(NamedTuple):
     """One thing over the days that were read. sums: {day: what its entries come to}, of the days that have any, and 0 of a day of nothing
     eaten. left: {day: why} of the days whose sum is not all of it. whole: {day: its figure} of the others. part: the days a person said to
@@ -76,6 +89,10 @@ class _Thing(NamedTuple):
     @property
     def known(self) -> list[date]:
         return [day for day, held in self.sums.items() if held.value is not None]
+
+    @property
+    def several(self) -> bool:
+        return len(self.known) > 1
 
     def say(self, value: float, average: bool = False) -> str:
         return formatting.show(value, compare.quantity(self.aim, average))
@@ -109,61 +126,49 @@ class _Thing(NamedTuple):
         return {**figure, **kept, "words": f"{figure['words']} a day"}
 
 
-class _Read:
-    def __init__(self, s, user, look, out: dict, today: date):
-        self.s, self.user, self.look = s, user, look
-        # All that a read holds is what its card is about, so all of it is new to the log's card, which says each entry.
-        self.log = cards._Card(s, user, "log", {"results": []}, datetime.min.replace(tzinfo=UTC), look, today)
-        self.today, self.undrawn = self.log.today, self.log.undrawn
-        self.first, self.last = (min(date.fromisoformat(out[end]), self.today) for end in ("from", "to"))
-        self.days = [self.first + timedelta(days=n) for n in range((self.last - self.first).days + 1)]
-        self.wants, self.targets = wants.of(s, user.id), targets.held(s, user, self.today)
-        self.quiet = False  # whether anything was left out
+class _Days:
+    """What adds up over a day, or can have a target for one, over some days, and the part of a card that is 1 such thing by its days."""
+
+    def __init__(self, s, user, look, first: date, last: date, today: date):
+        self.s, self.user, self.look, self.first, self.last, self.today = s, user, look, first, last, today
+        self.wants, self.targets = wants.of(s, user.id), targets.held(s, user, today)
         self.entries = self._entries()
 
+    @property
+    def days(self) -> list[date]:
+        return [self.first + timedelta(days=n) for n in range((self.last - self.first).days + 1)]
+
+    def since(self, day: date) -> "_Days":
+        """The same from a later day on, before which it has nothing that is asked of it."""
+        out = copy.copy(self)
+        out.first = day
+        return out
+
+    def _kinds_read(self) -> Iterable[str]:
+        return food.KIND, measure.KIND
+
+    def _rows(self, kind: str) -> list[tuple[date, object]]:
+        """(the day it counts on, an entry) of a kind."""
+        model, last = cards.kinds()[kind], None if self.last == self.today else self.last  # what is dated after today is today's (metrics.on_or_before)
+        return [(metrics.on_or_before(row.date, self.today), row) for row in self.s.scalars(select(model).where(
+            model.user_id == self.user.id, model.deleted_at.is_(None), model.date >= self.first, *([model.date <= last] if last else [])))]
+
+    def _draws(self, kind: str, row) -> bool:  # noqa: ARG002
+        """Whether an entry is on the card: all that was asked for by name is."""
+        return True
+
     def _entries(self) -> dict[str, dict[date, list]]:
-        """{kind: {day: its entries}} of the days, by the day each counts on, less what the person never wants brought up and what their look
-        leaves out."""
+        """{kind: {day: its entries}} of the days, by the day each counts on."""
         out: dict[str, dict[date, list]] = {}
-        last = None if self.last == self.today else self.last  # what is dated after today is today's (metrics.on_or_before)
-        for kind, model in cards.kinds().items():
-            if kind == day_facts.KIND:
-                rows = [(metrics.on_or_before(row.date, self.today), row) for row, _ in day_facts.of_days(self.s, self.user.id, self.first, self.last, self.today)]
-            elif kind in happened.MODELS:
-                by_day = happened.on_days(self.s, self.user.id, self.first, self.last, self.today, one_today=True)[kind]
-                rows = list({row.id: (day, row) for day in sorted(by_day, reverse=True) for row in by_day[day]}.values())  # once, on its first day here
-            else:
-                rows = [(metrics.on_or_before(row.date, self.today), row) for row in self.s.scalars(select(model).where(
-                    model.user_id == self.user.id, model.deleted_at.is_(None), model.date >= self.first, *([model.date <= last] if last else [])))]
+        for kind in self._kinds_read():
             order = measure_store.order if kind in READINGS else lambda row: row.id
-            for day, row in sorted(rows, key=lambda one: (one[0], order(one[1]))):
-                if self.log._thing_of(kind, [row]) in self.undrawn:
-                    self.quiet = True
-                else:
+            for day, row in sorted(self._rows(kind), key=lambda one: (one[0], order(one[1]))):
+                if self._draws(kind, row):
                     out.setdefault(kind, {}).setdefault(day, []).append(row)
         return out
 
-    def drawn(self) -> dict | None:
-        part, lines = self._day(self.days[0]) if len(self.days) == 1 else self._days()
-        if part is None and len(lines) > 1 and len(self.days) > 1:  # with nothing to draw by its days, the first other thing is the card
-            first, *lines = lines
-            part = self._alone(first)
-        lines = self.log._few(lines, cards.BESIDE if part else cards.ALONE)
-        if part is None and len(lines) == 1:
-            part, lines = self._alone(lines[0]), []
-        return {"parts": [part] if part else [], "lines": [self.log._beside(line) for line in lines], **self.log._looks()} if part or lines else None
-
-    def _alone(self, line: dict) -> dict:
-        part = self.log._alone(line)
-        return part if len(self.days) == 1 else {**part, "name": self._over_the_days(part["name"])}
-
     def _over_the_days(self, name: str) -> str:
         return f"{name}, {formatting.days(self.first, self.last, self.today)}"
-
-    def _line(self, id_: str, name: str, figure: dict | None = None, words: str = "", was: dict | None = None) -> dict:
-        """A line of what several entries come to."""
-        self.log.told.append({key: value for key, value in {"id": id_, "figure": figure, "was": was}.items() if value})
-        return {"mark": cards.SAME, "name": name, "words": words, "figure": "", "of": len(self.log.told) - 1}
 
     def _of(self, kind: str, day: date | None = None) -> list:
         """The entries of a kind, of all the days or of one."""
@@ -195,13 +200,104 @@ class _Read:
                             part if counted is eaten else frozenset(), self.today if figure_of(id_) in open_ else None)
             for id_, name, unit, sums, counted in out if sums}
 
+    def _tells(self, missed: bool) -> bool:
+        return review.tells(self.wants, missed)
+
+    def _met(self, thing: _Thing) -> tuple[int, str]:
+        """(on how many of its whole days it had a target, on how many it was met in words, "" where that is not told)."""
+        if thing.aim not in targets.OF or targets.OF[thing.aim].days != 1:
+            return 0, ""
+        met, judged, _ = self.targets.met(thing.aim, thing.whole, compare.as_seen(thing.aim, users.units_for(self.user)))
+        told = judged and self._tells(met < judged)
+        return judged, f"{targets.WORD.capitalize()} met on {met} of {judged} {'day' if judged == 1 else 'days'}" if told else ""
+
+    def _lead(self, thing: _Thing) -> dict:
+        """The part of the days: the thing by its days."""
+        full, average, name = thing.whole, thing.average(), self._over_the_days(thing.name)
+        met = [{"kind": "target", "words": words}] if thing.several and (words := self._met(thing)[1]) else []  # 1 day alone is its own row
+        drawn = len(thing.known) >= places.POINTS
+        picture = self._graph(thing) if drawn and self.look.size == STANDARD.size else None
+        compared = [] if drawn else [self._row(thing, day) for day in thing.known]
+        if average is None:
+            return places.part(thing.id, name, {"words": self._logged(thing)}, [*met, *compared],
+                               [{"kind": "log", "words": f"An average needs {LEAST} full days, {len(full)} so far"}], picture)
+        return places.part(thing.id, name, average, [{"kind": "now", "words": f"Average of {len(full)} full days"}, *met, *compared], (), picture)
+
+    def _logged(self, thing: _Thing) -> str:
+        return f"{len(thing.known)} {'' if len(thing.known) == len(self.days) else f'of {len(self.days)} '}days logged"
+
+    def _row(self, thing: _Thing, day: date) -> dict:
+        """One day of a thing where there are too few for a picture. Only a day that is whole stands against its target."""
+        row, now, aim = {"id": day.isoformat(), "name": formatting.days(day, day, self.today)}, thing.figure(day), None
+        if day not in thing.left:
+            aim = self.targets.aim(thing.aim, day) if thing.aim in targets.OF else None
+        elif why := thing.why(day):
+            now["note"] = cards._capital(", ".join(filter(None, (now.get("note"), why))))
+        if aim is None:
+            return row | {"now": now}
+        stood = places._row(thing.id, thing.name, thing.unit, thing.say, whole.Sum(), thing.sums[day], aim, not self.targets.least(thing.aim, day), places.THAT_DAY)
+        return row | {"now": now, **{key: stood.row[key] for key in ("target", "side", "stands")}}
+
+    def _graph(self, thing: _Thing) -> dict | None:
+        """A mark a day. A week keeps its places, by their names. In a longer line an empty mark at an end would say nothing."""
+        week = len(self.days) <= places.NAMED
+        first, last = (self.first, self.last) if week else (thing.known[0], thing.known[-1])
+        held = {day: (day, thing.sums[day].value, thing.figure(day)["words"]) for day in thing.known}
+        marks = places.every_day(held, first, last)
+        torn = [n for n, (day, number, _) in enumerate(marks) if number is not None and thing.torn(day)]
+        gaps = places.empty({day: day in thing.sums for n, (day, number, _) in enumerate(marks) if number is None or n in torn}, "day",
+                            self.today if thing.going(self.today) else None)
+        line = places.line([[day.isoformat(), number, words, formatting.days(day, day, self.today)] for day, number, words in marks], None, adds=True, gaps=gaps)
+        return line and {"kind": "line", "lines": [places.signs(line, self.targets, thing.aim, torn, thing.going(last))]}
+
+class _Read(_Days):
+    """All of the days that were read, each thing and each other entry of them."""
+
+    def __init__(self, s, user, look, out: dict, today: date):
+        # All that a read holds is what its card is about, so all of it is new to the log's card, which says each entry.
+        self.log = cards._Card(s, user, "log", {"results": []}, datetime.min.replace(tzinfo=UTC), look, today)
+        self.undrawn, self.quiet = self.log.undrawn, False  # quiet: whether anything was left out
+        super().__init__(s, user, look, *(min(date.fromisoformat(out[end]), self.log.today) for end in ("from", "to")), self.log.today)
+
+    def _kinds_read(self) -> Iterable[str]:
+        return cards.kinds()
+
+    def _rows(self, kind: str) -> list[tuple[date, object]]:
+        if kind == day_facts.KIND:
+            return [(metrics.on_or_before(row.date, self.today), row) for row, _ in day_facts.of_days(self.s, self.user.id, self.first, self.last, self.today)]
+        if kind in happened.MODELS:
+            by_day = happened.on_days(self.s, self.user.id, self.first, self.last, self.today, one_today=True)[kind]
+            return list({row.id: (day, row) for day in sorted(by_day, reverse=True) for row in by_day[day]}.values())  # once, on its first day here
+        return super()._rows(kind)
+
+    def _draws(self, kind: str, row) -> bool:
+        """Not what the person never wants brought up, nor what their look leaves out."""
+        self.quiet |= (out := self.log._thing_of(kind, [row]) in self.undrawn)
+        return not out
+
+    def drawn(self) -> dict | None:
+        part, lines = self._day(self.days[0]) if len(self.days) == 1 else self._days()
+        if part is None and len(lines) > 1 and len(self.days) > 1:  # with nothing to draw by its days, the first other thing is the card
+            first, *lines = lines
+            part = self._alone(first)
+        lines = self.log._few(lines, cards.BESIDE if part else cards.ALONE)
+        if part is None and len(lines) == 1:
+            part, lines = self._alone(lines[0]), []
+        return {"parts": [part] if part else [], "lines": [self.log._beside(line) for line in lines], **self.log._looks()} if part or lines else None
+
+    def _alone(self, line: dict) -> dict:
+        part = self.log._alone(line)
+        return part if len(self.days) == 1 else {**part, "name": self._over_the_days(part["name"])}
+
+    def _line(self, id_: str, name: str, figure: dict | None = None, words: str = "", was: dict | None = None) -> dict:
+        """A line of what several entries come to."""
+        self.log.told.append({key: value for key, value in {"id": id_, "figure": figure, "was": was}.items() if value})
+        return {"mark": cards.SAME, "name": name, "words": words, "figure": "", "of": len(self.log.told) - 1}
+
     def _followed(self, day: date) -> list[dict]:
         """The rows of what the person follows, of 1 day, each with whether its day is whole."""
         new = [*self._of(food.KIND, day), *self._of(measure.KIND, day)]
         return places.followed(self.s, self.user, day, new, self.look, self.undrawn, read=True, today=self.today)
-
-    def _tells(self, missed: bool) -> bool:
-        return review.tells(self.wants, missed)
 
     # ------------------------------------------------ 1 day
 
@@ -275,54 +371,6 @@ class _Read:
         lines = [line for thing in others if (line := self._thing_line(thing, lead))]
         said = {self.log.told[line["of"]]["id"] for line in lines} | ({lead.id} if lead else set())
         return lead and self._lead(lead), lines + self._kinds(said)
-
-    def _met(self, thing: _Thing) -> tuple[int, str]:
-        """(on how many of its whole days it had a target, on how many it was met in words, "" where that is not told)."""
-        if thing.aim not in targets.OF or targets.OF[thing.aim].days != 1:
-            return 0, ""
-        met, judged, _ = self.targets.met(thing.aim, thing.whole, compare.as_seen(thing.aim, self.log.units))
-        told = judged and self._tells(met < judged)
-        return judged, f"{targets.WORD.capitalize()} met on {met} of {judged} {'day' if judged == 1 else 'days'}" if told else ""
-
-    def _lead(self, thing: _Thing) -> dict:
-        """The part of the days: the thing by its days."""
-        full, average, name = thing.whole, thing.average(), self._over_the_days(thing.name)
-        drawn = len(thing.known) >= places.POINTS
-        picture = self._graph(thing) if drawn and self.look.size == STANDARD.size else None
-        compared = [] if drawn else [self._row(thing, day) for day in thing.known]
-        if average is None:
-            return places.part(thing.id, name, {"words": self._logged(thing)}, compared,
-                               [{"kind": "log", "words": f"An average needs {LEAST} full days, {len(full)} so far"}], picture)
-        _, met = self._met(thing)
-        return places.part(thing.id, name, average, [{"kind": "now", "words": f"Average of {len(full)} full days"},
-                                                    *([{"kind": "target", "words": met}] if met else []), *compared], (), picture)
-
-    def _logged(self, thing: _Thing) -> str:
-        return f"{len(thing.known)} {'' if len(thing.known) == len(self.days) else f'of {len(self.days)} '}days logged"
-
-    def _row(self, thing: _Thing, day: date) -> dict:
-        """One day of a thing where there are too few for a picture. Only a day that is whole stands against its target."""
-        row, now, aim = {"id": day.isoformat(), "name": self.log._day(day)}, thing.figure(day), None
-        if day not in thing.left:
-            aim = self.targets.aim(thing.aim, day) if thing.aim in targets.OF else None
-        elif why := thing.why(day):
-            now["note"] = cards._capital(", ".join(filter(None, (now.get("note"), why))))
-        if aim is None:
-            return row | {"now": now}
-        stood = places._row(thing.id, thing.name, thing.unit, thing.say, whole.Sum(), thing.sums[day], aim, not self.targets.least(thing.aim, day), places.THAT_DAY)
-        return row | {"now": now, **{key: stood.row[key] for key in ("target", "side", "stands")}}
-
-    def _graph(self, thing: _Thing) -> dict | None:
-        """A mark a day. A week keeps its places, by their names. In a longer line an empty mark at an end would say nothing."""
-        week = len(self.days) <= places.NAMED
-        first, last = (self.first, self.last) if week else (thing.known[0], thing.known[-1])
-        held = {day: (day, thing.sums[day].value, thing.figure(day)["words"]) for day in thing.known}
-        marks = places.every_day(held, first, last)
-        torn = [n for n, (day, number, _) in enumerate(marks) if number is not None and thing.torn(day)]
-        gaps = places.empty({day: day in thing.sums for n, (day, number, _) in enumerate(marks) if number is None or n in torn}, "day",
-                            self.today if thing.going(self.today) else None)
-        line = places.line([[day.isoformat(), number, words, self.log._day(day)] for day, number, words in marks], None, adds=True, gaps=gaps)
-        return line and {"kind": "line", "lines": [places.signs(line, self.targets, thing.aim, torn, thing.going(last))]}
 
     def _thing_line(self, thing: _Thing, lead: _Thing | None) -> dict | None:
         """The line of another thing: its average, or on how many days it was logged where the card does not say that already."""

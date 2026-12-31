@@ -10,11 +10,12 @@ import pytest
 from app import cards as page
 from app import config, formatting
 from app.cards import KEY
-from app.services import by_name, cards, question_card, subjects
+from app.services import by_name, cards, question_card, read_cards, subjects
 from tests.card_shape import faults
 from tests.conftest import rpc
 from tests.test_by_name import OF, ask, changed, goal, held, never, notes_of, passes, site, told  # noqa: F401 - fixtures
-from tests.test_cards import ago, call, chat, food, run, texts, weigh  # noqa: F401 - fixtures
+from tests.test_cards import ago, call, chat, food, run, tape, texts, weigh  # noqa: F401 - fixtures
+from tests.test_read_cards import before, eat, part as read_part
 from tests.test_rebirth_memory import switched  # noqa: F401 - fixture
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
@@ -594,3 +595,67 @@ def test_how_much_to_eat_says_nothing_of_a_record_that_a_limit_holds_back(held):
     never(held, "weight")
     out, card = asked(held, "how much to eat", question="What should I eat?")
     assert card.get("nothing") and out["results"] == []
+
+
+# ================================================================ a few days, which lead the card, and how often the target was met
+
+def days_of(chat, over, **read):  # noqa: F811
+    """(the part of an answer about food, the part of the same days read off the log)."""
+    [asked_for] = asked(chat, "food", over=over)[1]["parts"]
+    return asked_for, read_part(chat, **read)
+
+
+@pytest.mark.parametrize("eaten", [{1: 2657, 0: 1200}, {3: 2131, 2: 2244, 1: 2657, 0: 1200}, {4: 2131, 3: 2244, 2: 2657, 1: 1950}, {6: 2131, 3: 2657}],
+                         ids=["2 days", "3 full days and today", "4 full days", "2 days apart"])
+def test_too_few_days_for_a_line_are_the_same_card_by_either_function(chat, eaten):  # noqa: F811
+    before(chat, calorie_target_kcal=2200)
+    for n, kcal in eaten.items():
+        eat(chat, n, kcal)
+    asked_for, read_off = days_of(chat, "1w", days=7)
+    assert asked_for == read_off and "picture" not in asked_for
+
+
+def test_with_a_line_the_latest_day_leads_and_1_line_says_how_often_the_target_was_met(chat):  # noqa: F811
+    before(chat, calorie_target_kcal=2200)
+    for n, kcal in ((5, 2131), (4, 2244), (3, 2657), (2, 2300), (1, 2250), (0, 1200)):
+        eat(chat, n, kcal)
+    asked_for, read_off = days_of(chat, "1w", days=7)
+    assert (asked_for["answer"]["words"], asked_for["note"]) == ("1,200 kcal", "Today so far")
+    said = {"kind": "target", "words": "Target met on 1 of 5 days"}
+    assert asked_for["compared"] == [{"kind": "before", "words": "2,316 kcal a day on average, the 5 logged days before"}, said] and said in read_off["compared"]
+
+
+def test_with_no_time_named_the_days_are_those_from_the_first_that_is_logged(chat):  # noqa: F811
+    eat(chat, 1, 1850)
+    eat(chat, 0, 700)
+    [one] = asked(chat, "food", over=None)[1]["parts"]
+    assert (one["name"], one["answer"]["words"], texts(one["next"])[1:]) == ("Calories, 16 to 17 Dec", "2 days logged", ["An average needs 4 full days, 1 so far"])
+
+
+def test_1_day_a_lift_and_body_weight_are_as_they_were(chat):  # noqa: F811
+    before(chat, calorie_target_kcal=2200)
+    eat(chat, 1, 2000)
+    for n in (5, 3):
+        chat.send(**chat.lifts(BENCH, 80, n=n))
+        chat.send(**weigh(74.2, n))
+    assert asked(chat, "food", over="1w")[1] == cards.NOTHING  # 1 sentence is the whole answer, and the chat has said it
+    bench, weight = (asked(chat, name, over="1w")[1]["parts"][0] for name in ("bench press", "weight"))
+    assert "logged" not in f"{bench['answer']['words']} {weight['answer']['words']}" and weight["answer"]["words"] == "74.2 kg"
+
+
+def test_the_days_are_worked_out_once_for_all_the_things_of_a_card(chat, monkeypatch):  # noqa: F811
+    for n in (2, 1):
+        eat(chat, n, 2000, 100)
+        chat.send(**tape("steps", 9000), date=ago(n))
+    worked_out, whole_ = [], read_cards._Days._things
+    monkeypatch.setattr(read_cards._Days, "_things", lambda self: worked_out.append(1) or whole_(self))
+    parts = asked(chat, "food", "protein", "steps", over="1w")[1]["parts"]
+    assert [part["answer"]["words"] for part in parts] == ["2 of 7 days logged"] * 3 and worked_out == [1]
+
+
+def test_a_thing_asked_for_by_name_keeps_its_days_though_it_is_never_brought_up(chat):  # noqa: F811
+    for n in (2, 1):
+        eat(chat, n, 2000, 100)
+    never(chat, "calories")
+    [one] = asked(chat, "food", question="How are my calories?", over="1w")[1]["parts"]
+    assert one["answer"]["words"] == "2 of 7 days logged"
