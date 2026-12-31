@@ -63,3 +63,22 @@ def test_every_class_the_suspended_page_says_has_a_rule():
     text = (Path(web.HERE) / "templates" / "suspended.html").read_text(encoding="utf-8")
     said = {c for value in re.findall(r'class="([^"]*)"', text) for c in value.split()}
     assert said <= set(re.findall(r"\.([a-zA-Z][\w-]*)", " ".join(r.selector for r in CSS.rules))) | HOOKS
+
+
+def named_by_their_heads(main) -> bool:
+    """Every panel is called by its own h2, which is how a screen reader says which one a person is in."""
+    panels = main.find_all("section", "panel")
+    return bool(panels) and all(panel.attrs.get("aria-labelledby") in {h.attrs.get("id", "") for h in panel.find_all("h2")} for panel in panels)
+
+
+@pytest.mark.parametrize("path", ["/settings/context", "/settings/exercises", "/settings/climbing", "/progress/back-squat", "delete"])
+def test_every_panel_is_called_by_its_own_head(client, path):
+    sign_in(client)
+    path = f"/entries/lift_session/{made_on_web('lift_session')}/delete" if path == "delete" else path
+    page = client.get(path)
+    assert page.status_code == 200 and named_by_their_heads(main_of(page.text))
+
+
+def test_the_suspended_panel_is_called_by_its_own_head(suspended_web):
+    client, *_ = suspended_web
+    assert named_by_their_heads(main_of(client.get("/today").text))

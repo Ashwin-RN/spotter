@@ -9,7 +9,7 @@
 {% block main %}
 {{ rows.title("Delete this" ~ ("" if kind_name.startswith("something") else " " ~ kind_name) ~ "?") }}
 <div class="board one">
-<section class="panel"><h2>{{ line }}</h2>
+<section class="panel" aria-labelledby="line-title"><h2 id="line-title">{{ line }}</h2>
   {% if items %}
   <ul class="parts">
     {% for item in items %}<li>{{ item }}</li>{% endfor %}
