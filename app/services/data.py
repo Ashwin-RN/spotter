@@ -64,6 +64,7 @@ from app.services import days as day_records
 from app.services import goals as goal_reads
 from app.services import lifts, log
 from app.services import targets as targets_held
+from app.services.amounts import NOT_ALL_KNOWN
 from app.services.common import no_account, own
 from app.services.days import Counted
 from app.services.fields import (
@@ -731,12 +732,18 @@ def _cell(f: Field, value, row: dict, units):
     return number(f, value, quantity, units)
 
 
+def _grows(f: Field, r: dict, counts: Counted) -> bool:
+    """Whether what a row says of a field is left out of what goes by whole days with a day that is."""
+    return f.grows(r) if counts.of is None else counts.of(r)
+
+
 def _raw(area: Area, f: Field, total: str, members: list, days: set[date], weighted: bool, today: date, counts: Counted):
     """A total of these (row, weight) members, exact, before units and rounding. days: those per_day divides by, a day of
     nothing eaten among them. counts: Area.counts, whose days left out are in no total that goes by whole days
     (Field.by_day). With no value, a total is null, but over days of nothing eaten alone, where it is 0."""
     if total in f.by_day:
-        members = [(r, w) for r, w in members if not (counts_on(r, today) in counts.left and f.grows(r))]
+        members = [(r, w) for r, w in members if (counts.of is None or counts.of(r)) and not (
+            counts_on(r, today) in counts.left and _grows(f, r, counts))]
         days = days - counts.left.keys()
     held = [(f.value(r), w, r) for r, w in members]
     held = [(v, w, r) for v, w, r in held if v is not None]
@@ -857,7 +864,7 @@ def _grouped(area: Area, plan: Plan, kept: list, logged: set[date], counted: set
     fanned = any(level.field is not None and level.field.fan is not None for level in levels)
     timed = next((level for level in levels if level.time), None)
     first = plan.totals[0]
-    counts = Counted(counts.nothing) if timed is not None and timed.name == DAY else counts
+    counts = dataclasses.replace(counts, left={}) if timed is not None and timed.name == DAY else counts
 
     def divisor(prefix: tuple) -> set[date]:
         if timed is None:
@@ -992,7 +999,7 @@ def _range_totals(area: Area, plan: Plan, kept: list, logged: set[date], units, 
 
 def _left_out(area: Area, plan: Plan, kept: list, logged: set[date], counts: Counted, units) -> tuple[str | None, set[date]]:
     """(what an answer says of the days its totals leave out: of today while it is not over, and that a figure of today alone
-    is so far, then of those whose food may not be whole, by their dates, since a day's own row still has its sum; None when
+    is so far, then of those whose food may not be whole or that have an amount nobody knows, by their dates, since a day's own row still has its sum; None when
     no figure here goes by whole days of what adds up through one. The days that days_logged counts, which are those its
     totals rest on, each of nothing eaten among them)."""
     if not kept:
@@ -1001,7 +1008,7 @@ def _left_out(area: Area, plan: Plan, kept: list, logged: set[date], counts: Cou
 
     def of(f: Field, days: Callable[[date], bool]) -> set[date]:
         """Those of these days that this field has a figure of."""
-        return {on for r in kept if days(on := counts_on(r, plan.query.today)) and f.grows(r) and f.value(r) is not None}
+        return {on for r in kept if days(on := counts_on(r, plan.query.today)) and _grows(f, r, counts) and f.value(r) is not None}
 
     def leaves(days: set[date]) -> dict[str, Field]:
         """The totals that leave out one of these days, by their columns."""
@@ -1017,11 +1024,14 @@ def _left_out(area: Area, plan: Plan, kept: list, logged: set[date], counts: Cou
         notes.append(f"Today is not over yet: {', and '.join(says)}.")
     if left and not counts.nothing and not any(of(f, lambda on: on not in counts.left) for f in left.values()):
         notes.append("There is no other day to average: ask for sum to have today so far.")
-    if more := leaves(others):
-        notes.append(f"{', '.join(more)}{' in totals' if DAY in plan.groups else ''} and days_logged leave out "
-                     f"{_plural(len(others), DAY, PERIOD_DAYS)} of food that may not be whole. {'It is' if len(others) == 1 else 'They are'} "
-                     f"{_named_days(others, plan.query.today)}.")
-    if left or more:
+    unknown = {day for day in others if counts.left[day] == NOT_ALL_KNOWN}
+    for some, why in ((others - unknown, "of food that may not be whole"), (unknown, "with an amount that is not known")):
+        if more := leaves(some):
+            left |= more
+            notes.append(f"{', '.join(more)}{' in totals' if DAY in plan.groups else ''} and days_logged leave out "
+                         f"{_plural(len(some), DAY, PERIOD_DAYS)} {why}. {'It is' if len(some) == 1 else 'They are'} "
+                         f"{_named_days(some, plan.query.today)}.")
+    if left:
         logged = logged - counts.left.keys()
     return " ".join(notes) or None, logged | counts.nothing
 
@@ -1035,18 +1045,20 @@ def _not_known(s, user: User, plan: Plan, kept: list, table: list, counts: Count
     if area.entries_are_days and not plan.groups:
         page = [row["row"] for row in table[plan.offset:plan.offset + plan.limit]]
         figures += [(page, f, None) for f in plan.shown]
-    food: dict[str, set[date]] = {}
+    known_in_part: dict[str, set[date]] = {}
     for rows, f, total in figures:
         for r in rows if f.by_day and total not in f.by_day else ():
             why = counts.left.get(on := counts_on(r, query.today), day_rules.NOT_OVER)
-            if why != day_rules.NOT_OVER and f.grows(r) and f.value(r) is not None:
-                food.setdefault(why, set()).add(on)
+            if why != day_rules.NOT_OVER and _grows(f, r, counts) and f.value(r) is not None:
+                known_in_part.setdefault(why, set()).add(on)
+    unknown = known_in_part.pop(NOT_ALL_KNOWN, None)
     training = day_records.unsure(day_records.trained(s, user.id, query.start, query.end, query.today)) if (
         area.of_training or any(f.of_training for _, f, _ in figures)) else set()
     if not area.of_training:  # a row is a day: those that a filter leaves out are in no figure
         training &= {r[DATE] for rows, f, _ in figures if f.of_training for r in rows}
-    named = [f"{_named_days(some, query.today)} ({why})" for why, some in food.items()]
+    named = [f"{_named_days(some, query.today)} ({why})" for why, some in known_in_part.items()]
     says = [f"Food may not be whole, so its figure is only what was logged: {', '.join(named)}."] if named else []
+    says += [f"Not every amount is known, so the figure is only of those that are: {_named_days(unknown, query.today)}."] if unknown else []
     if training:
         was, held = ("was", "it") if len(training) == 1 else ("were", "they")
         says.append(f"{_plural(len(training), DAY, PERIOD_DAYS)} of training {was} said with no details, so what {held} held is in "
@@ -1223,6 +1235,9 @@ def _answer(s, user: User, plan: Plan, units) -> dict:
     used = [*(field_named(area, name) for name in query.filters), *(f for f, _ in plan.totals),
             *(filter(None, (field_named(area, name) for name in plan.groups)) if plan.groups else plan.shown)]
     counts = area.counts(s, user.id, query.start, query.end, query.today)
+    if (its := area.of_one(s, user, query)) is not None:  # its days are those of a total only where one goes by them
+        logged, counts = its if any(total in f.by_day for f, total in plan.totals) else (
+            logged, dataclasses.replace(its[1], nothing=frozenset()))
     plan.of_today, counted = _left_out(area, plan, kept, logged, counts, units)
     logged = logged | counts.nothing
     table = [] if not kept and not counts.nothing else (

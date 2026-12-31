@@ -25,7 +25,7 @@ without(left) -> str
     What a figure leaves out, after its "without": '1 day that may not be whole and today, which is not over yet'.
 only(left) -> str
     Why there is no average, where those left out are all the days with food there are."""
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
@@ -65,6 +65,9 @@ class Counted:
     """nothing: the days of nothing eaten. left: {day: why} of those in no average (day_rules.left_out)."""
     nothing: frozenset[date] = frozenset()
     left: Mapping[date, str] = field(default_factory=dict)
+    # Whether a row is of the one thing these days are asked of, all of which goes with a day left out. None: they are asked of all that
+    # is eaten, and only what grows with a day goes with it (fields.Field.grows).
+    of: Callable[[Mapping], bool] | None = None
 
     def split(self, by_day: Mapping[date, object]) -> tuple[dict, dict]:
         """A figure by day, as the days that count, 0 where nothing was eaten, and those left out that have one."""

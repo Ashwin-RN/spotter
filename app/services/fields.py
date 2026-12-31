@@ -35,6 +35,7 @@ INTERNAL_COLUMNS names each area table's columns no field reads, and OTHER_TABLE
 why: a test holds the two and the fields' columns to app/models.py.
 """
 
+import dataclasses
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -167,6 +168,8 @@ class Area:
     entries_are_days: bool = False     # what_is_logged counts its days with any entry as its entries
     # The days out of the totals that go by whole days (Field.by_day), and those of nothing eaten: days.food's answer.
     counts: Callable[[Session, int, date, date, date], days.Counted] = lambda *_: days.Counted()
+    # (the days logged, counts) of the one thing a query is of, where each thing here has days of its own. None: it is of several.
+    of_one: Callable[[Session, User, Query], tuple[set[date], days.Counted] | None] = lambda *_: None
     shape: str | None = None   # the shape (shapes.py) its rows are of, where its table keeps several
     of_training: bool = False  # its entries are done in workouts: a day of training said with no details may have held one
     to_come: bool = False      # an entry dated after today is one to come, and is not today's
@@ -1755,12 +1758,26 @@ def thing_days(s: Session, user: User, start, end) -> set[date]:
     return {metrics.on_or_before(on, today) for on in s.scalars(select(_uses(user, start, end, today).on).distinct())}
 
 
-def _one_thing(name: str, why: str, total: str, query: Query) -> dict | None:
-    """A field's guard: its totals need one thing, or a row for each. A share across things is a part of nothing."""
-    if total == "count" or len(query.filters.get("name", ())) == 1 or "name" in query.groups and total != "share":
+def _one_thing(name: str, why: str, total: str, query: Query, alone: tuple[str, ...] = ("share",)) -> dict | None:
+    """A field's guard: its totals need one thing, or a row for each. alone: those that a row for each does not mend, as a share across
+    things is a part of nothing, and days_logged speaks for one."""
+    if total == "count" or len(query.filters.get("name", ())) == 1 or "name" in query.groups and total not in alone:
         return None
-    return rules.error("invalid_field", f"{name} is of more than one thing, so its {'share needs one of them' if total == 'share' else why}.",
-                       "Filter on one name, as area things has it" + ("." if total == "share" else ", or send group_by name."))
+    return rules.error("invalid_field", f"{name} is of more than one thing, so its {f'{total} needs one of them' if total in alone else why}.",
+                       "Filter on one name, as area things has it" + ("." if total in alone else ", or send group_by name."))
+
+
+def days_of_one(s: Session, user: User, query: Query) -> tuple[set[date], days.Counted] | None:
+    """Area.of_one of what is held: amounts.by_day says which days count. From food too, where the person tracks it there or the query
+    asks for food by its kind."""
+    of = {held["thing"]: (at, held) for at, held in _by_names(s, user, things.SUBSTANCE).items() if held["live"]}
+    asked = [of[name] for name in query.filters.get("name", ()) if name in of]
+    if len(asked) != 1:
+        return None
+    [(at, held)], food = asked, FoodEntry.public_kind
+    from_food = food in query.filters["kind"] if "kind" in query.filters else held["in_food"]
+    out = amounts.by_day(s, user, s.get(Thing, at), query.start, query.end, query.today, food=from_food)
+    return set(out.sums), dataclasses.replace(out.counted, of=lambda row: from_food or row["kind"] != food)
 
 
 def no_line(s: Session, user: User, query: Query, rows: Sequence[Row]) -> str | None:
@@ -1798,9 +1815,9 @@ def _things() -> tuple[Area, Area, Area]:
             text("name", "What it is an amount of. A filter takes any name the person has for it.", "thing.name", "thing_name.name",
                  key="thing", **_THING_NAMED),
             Field("value", "How much of it the whole entry holds, in unit, or null: not known, never 0. Its totals need one name, or "
-                           "group_by name. avg is an entry's, not a day's: for a day's, send group_by day.", "amount", None, True,
-                  ("sum", "avg", "max", "min", "share"), False, False, ("amount.value",), _at("value"),
-                  guard=partial(_one_thing, "value", "totals mix units"), by_day=("per_day",),
+                           "group_by name. avg is an entry's. per_day is a day's, of one name, over the days where every amount "
+                           "is known.", "amount", None, True, T, False, False, ("amount.value",), _at("value"),
+                  guard=partial(_one_thing, "value", "totals mix units", alone=("share", "per_day")), by_day=("per_day",),
                   grows=lambda row: row["kind"] == FoodEntry.public_kind, owed=True,
                   guessed=lambda row: row["value"] if row["source"] in amounts.ESTIMATED else 0),
             text("unit", "The unit of value.", "thing.unit"),
@@ -1812,7 +1829,7 @@ def _things() -> tuple[Area, Area, Area]:
             text("as_said", "The figure as it was sent, and how many it was for.", "amount.said_value", "amount.said_unit",
                  "amount.said_per"),
             Field("amounts", "One for each: count it.", "count", None, False, (), False, False, (), _one)),
-        order=("-date", "kind", "-id"), alike=alike_amounts, unsaid=no_line,
+        order=("-date", "kind", "-id"), alike=alike_amounts, unsaid=no_line, of_one=days_of_one,
         counts=lambda *asked: days.Counted(left=food_days(*asked).left)), Area(
         "taken", "One time the person took or did something, such as a pill or a sauna. What it holds is in amounts.",
         ("time taken", "times taken"), "times", ("day_fact",), load_taken, (
