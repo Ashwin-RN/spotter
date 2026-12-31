@@ -6437,13 +6437,13 @@ def test_each_link_to_a_part_of_a_page_finds_it(progress_fixed, client):
 
 
 def test_progress_leads_to_itself_only_by_its_time_frames(progress_fixed):
-    """Everything Progress says is on the page: a link in it goes to a day, to a lift's own page, or to another time frame."""
+    """Everything Progress says is on the page: a link in it goes to a day, to a lift's own page, to another time frame, or to what they track."""
     s = reader()
     led = [a.attrs["href"] for a in s.main(progress_fixed).find_all("a")]
     rest = [href for href in led if not re.fullmatch(r"/day/2026-1[01]-\d\d|/progress/[a-z-]+", href)]
     # The script shows Open the day beside a day picked along the bars; with no script it is hidden.
     assert rest == ["/progress?weight=1w#body-weight", "/progress#body-weight", "/progress?weight=3m#body-weight",
-                    "/progress?weight=1y#body-weight", "/progress?weight=all#body-weight", "/today"]
+                    "/progress?weight=1y#body-weight", "/progress?weight=all#body-weight", "/today", "/tracked"]
     [open_day] = [a for a in s.main(progress_fixed).find_all("a") if a.attrs["href"] == "/today"]
     assert s.text(open_day) == "Open the day" and "hidden" in open_day.attrs
     assert len(led) > 40 and "Open Progress" not in progress_fixed
