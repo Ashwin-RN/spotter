@@ -5,9 +5,10 @@
    at most 480 px wide and centred on a laptop (main.notice-page), as Delete my account. The entry in one line
    (web.delete_line), a session's lifts or a cardio entry's parts listed under it, what Delete does, then Delete and Keep it. Delete posts to the kind's own delete, the one the day
    page, Foods and Routines draw, so the page after it says what was deleted and offers Undo. Keep it goes back to the
-   entry's day, Foods or Routines, or to the page the person came from (back, web.Exits). This page only reads. #}
+   entry's day, Foods or Routines, or to the page the person came from (back, web.Exits). This page only reads.
+   A kind named "something ..." is left out of the question: the line under it says what it is. #}
 <div class="page-head">
-  <h1>Delete this {{ kind_name }}?</h1>
+  <h1>Delete this{% if not kind_name.startswith("something") %} {{ kind_name }}{% endif %}?</h1>
 </div>
 <div class="card">
   <p><strong>{{ line }}</strong></p>
