@@ -138,6 +138,8 @@ class Field:
     named: Callable[[Session, User], list[tuple[Row, int]]] | None = None
     missing: str = ""         # of what a person may leave unsaid (shapes.DETAILS, a climb's tries): how it is said that nobody gave it
     miles: tuple[str, float] | None = None   # for who reads miles: the unit's word, and how many of unit it holds
+    owed: bool = False        # every row has one to give: a row with none is one nobody knows, and a total says how many
+    guessed: Callable[[Row], float] | None = None   # how much of a row's value is an estimate, of a field that can hold one
     warm_ups: Callable[[Row], int] | None = None   # how many warm-ups of a row are not in the value
 
     def __post_init__(self):
@@ -668,7 +670,7 @@ def _days(s: Session, user: User, start, end) -> list[Row]:
         return []
     out = {first + timedelta(days=n): {"date": first + timedelta(days=n), "id": None, "lift_sessions": 0,
                                        "lift_sets": 0, "volume_kg": 0, "cardio_entries": 0, "cardio_minutes": 0,
-                                       "food_entries": 0, "kcal": None, "weigh_in": None, "measurements": 0,
+                                       "food_entries": 0, "kcal": None, "kcal_guessed": 0, "weigh_in": None, "measurements": 0,
                                        "warm_ups": 0}
            for n in range((last - first).days + 1)}
     for nothing in food_days(s, user.id, first, last, today).nothing:
@@ -687,10 +689,12 @@ def _days(s: Session, user: User, start, end) -> list[Row]:
         if (d := day(row)) is not None:
             d["cardio_entries"] += 1
             d["cardio_minutes"] += row["minutes"]
-    for on, kcal in s.execute(select(FoodEntry.date, FoodEntry.kcal).where(*_live(FoodEntry, user, start, end, today))):
+    for on, kcal, guessed in s.execute(select(FoodEntry.date, FoodEntry.kcal, FoodEntry.estimated).where(
+            *_live(FoodEntry, user, start, end, today))):
         if (d := day({"date": on})) is not None:
             d["food_entries"] += 1
             d["kcal"] = (d["kcal"] or 0) + int(kcal)
+            d["kcal_guessed"] += int(kcal) if guessed else 0
     for on, kg in body.by_day([(row["date"], row["kg"]) for row in load_weigh_ins(s, user, start, end)], today):
         if (d := day({"date": on})) is not None:
             d["weigh_in"] = kg
@@ -989,6 +993,11 @@ def value_guard(total: str, query: Query) -> dict | None:
 
 def _at(key: str) -> Callable[[Row], object]:
     return lambda row: row.get(key)
+
+
+def _guessed(field_name: str, mark: str) -> Callable[[Row], float]:
+    """Field.guessed of a figure whose row says in one place whether it is an estimate."""
+    return lambda row: row[field_name] if row[mark] else 0
 
 
 def _one(row: Row) -> int:
@@ -1354,7 +1363,7 @@ CARDIO = Area(
         Field("machine_kcal", "The machine's or watch's calories, when given.", "kcal", "kcal", True, T, False, False,
               ("activity_cardio.machine_kcal",), _at("machine_kcal")),
         Field("estimated_kcal", "Spotter's estimate: MET x 3.5 x body weight / 200 x minutes.", "kcal", "kcal", True, T,
-              False, False, ("activity_cardio.estimated_kcal",), _at("estimated_kcal")),
+              False, False, ("activity_cardio.estimated_kcal",), _at("estimated_kcal"), owed=True),
         Field("estimate_weight_kg", "The body weight the estimate used.", "bodyweight_derived", "weight", True, (),
               False, False,
               ("activity_cardio.estimate_weight_kg",), _at("estimate_weight_kg")),
@@ -1450,7 +1459,7 @@ FOOD = Area(
               ("food_saved.name", "usda_food.description"), _food_name, key=_food_key,
               shown=_food_shown),
         Field("kcal", "Calories, whole.", "kcal", "kcal", True, T, False, False, ("food_log.kcal",),
-              lambda row: int(row["kcal"]), by_day=("per_day",)),
+              lambda row: int(row["kcal"]), by_day=("per_day",), owed=True, guessed=_guessed("kcal", "estimated")),
         Field("source", "Who gave the number: you_said, saved_food, usda or claude_estimate.", None, None, True, (),
               True, False,
               ("food_log.source",), _at("source"), match=one_of("source", "source", FOOD_SOURCES)),
@@ -1466,11 +1475,14 @@ FOOD = Area(
               ("food_log.usda_fdc_id",), _at("usda_fdc_id")),
         # macros-and-asking.md decision 17: a macro's totals are Spotter's sums over the entries that hold it.
         Field("protein_g", "Protein in grams, or null: not logged, never 0 g. Its totals skip the nulls.", "grams", "g",
-              True, T, False, False, ("food_log.protein_g",), _at("protein_g"), by_day=("per_day",), total_quantity=GRAMS_AVG),
+              True, T, False, False, ("food_log.protein_g",), _at("protein_g"), by_day=("per_day",), total_quantity=GRAMS_AVG,
+              owed=True, guessed=_guessed("protein_g", "macros_estimated")),
         Field("carbs_g", "Carbs in grams, or null: not logged, never 0 g. Its totals skip the nulls.", "grams", "g",
-              True, T, False, False, ("food_log.carbs_g",), _at("carbs_g"), by_day=("per_day",), total_quantity=GRAMS_AVG),
+              True, T, False, False, ("food_log.carbs_g",), _at("carbs_g"), by_day=("per_day",), total_quantity=GRAMS_AVG,
+              owed=True, guessed=_guessed("carbs_g", "macros_estimated")),
         Field("fat_g", "Fat in grams, or null: not logged, never 0 g. Its totals skip the nulls.", "grams", "g", True,
-              T, False, False, ("food_log.fat_g",), _at("fat_g"), by_day=("per_day",), total_quantity=GRAMS_AVG),
+              T, False, False, ("food_log.fat_g",), _at("fat_g"), by_day=("per_day",), total_quantity=GRAMS_AVG,
+              owed=True, guessed=_guessed("fat_g", "macros_estimated")),
         Field("macros_estimated", "true when the grams are an estimate, null with none.", None, None, True, (), True,
               False, ("food_log.macros_estimated",), _at("macros_estimated"),
               match=true_or_false("macros_estimated")),
@@ -1499,12 +1511,12 @@ SAVED_FOODS = Area(
               ("food_saved.grams_per_serving",), _at("grams_per_serving")),
         Field("protein_g_per_serving", "Protein in grams in one serving, or null.", "grams", "g", True,
               ("avg", "max", "min"), False, False,
-              ("food_saved.protein_g_per_serving",), _at("protein_g_per_serving"), total_quantity=GRAMS_AVG),
+              ("food_saved.protein_g_per_serving",), _at("protein_g_per_serving"), total_quantity=GRAMS_AVG, owed=True),
         Field("carbs_g_per_serving", "Carbs in grams in one serving, or null.", "grams", "g", True,
               ("avg", "max", "min"), False, False,
-              ("food_saved.carbs_g_per_serving",), _at("carbs_g_per_serving"), total_quantity=GRAMS_AVG),
+              ("food_saved.carbs_g_per_serving",), _at("carbs_g_per_serving"), total_quantity=GRAMS_AVG, owed=True),
         Field("fat_g_per_serving", "Fat in grams in one serving, or null.", "grams", "g", True, ("avg", "max", "min"),
-              False, False, ("food_saved.fat_g_per_serving",), _at("fat_g_per_serving"), total_quantity=GRAMS_AVG),
+              False, False, ("food_saved.fat_g_per_serving",), _at("fat_g_per_serving"), total_quantity=GRAMS_AVG, owed=True),
         Field("macros_estimated", "true when the grams of protein, carbs and fat are an estimate.", None, None, True, (),
               True, False, ("food_saved.macros_estimated",), _at("macros_estimated"),
               match=true_or_false("macros_estimated")),
@@ -1533,7 +1545,8 @@ DAYS = Area(
         Field("food_entries", "Food entries that day.", "count", None, False, ("sum", "avg", "max"), False, False, (),
               _at("food_entries"), total_quantity=AVG, by_day=("avg",)),
         Field("kcal", "Calories that day, 0 when nothing was eaten, or null with no food.", "kcal", "kcal", False,
-              ("sum", "avg", "max", "min"), False, False, (), _at("kcal"), by_day=("avg", "min")),
+              ("sum", "avg", "max", "min"), False, False, (), _at("kcal"), by_day=("avg", "min"), owed=True,
+              guessed=_at("kcal_guessed")),
         Field("weight_kg", "The day's weigh-in, the later of two, or null.", "weigh_in", "weight", False, ("avg", "max", "min"), False,
               False, (), _at("weigh_in")),
         Field("measurements", "Measurements that day.", "count", None, False, ("sum",), False, False, (),
@@ -1788,7 +1801,8 @@ def _things() -> tuple[Area, Area, Area]:
                            "group_by name. avg is an entry's, not a day's: for a day's, send group_by day.", "amount", None, True,
                   ("sum", "avg", "max", "min", "share"), False, False, ("amount.value",), _at("value"),
                   guard=partial(_one_thing, "value", "totals mix units"), by_day=("per_day",),
-                  grows=lambda row: row["kind"] == FoodEntry.public_kind),
+                  grows=lambda row: row["kind"] == FoodEntry.public_kind, owed=True,
+                  guessed=lambda row: row["value"] if row["source"] in amounts.ESTIMATED else 0),
             text("unit", "The unit of value.", "thing.unit"),
             text("source", "Where the figure is from: said, label, web or estimate. none: not known.", "amount.source",
                  match=one_of("source", "source", SOURCES)),

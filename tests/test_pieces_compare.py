@@ -199,7 +199,7 @@ def test_a_group_is_what_get_data_says_of_it(diary, measure, by, asked):
     out = sides(diary.uid, measure, by)["groups"]
     quantity = compare.quantity(measure, True)
     assert {(g["key"], formatting.shown_number(float(g["total"]), quantity), g["share"]) for g in out} == {
-        tuple(row) for row in said["rows"] if row[1] is not None}
+        tuple(row[:3]) for row in said["rows"] if row[1] is not None}
     assert sum(g["share"] for g in out) == 100
 
 

@@ -446,7 +446,7 @@ def test_each_area_s_rows_carry_their_stored_and_derived_cells(person):
     assert food[ids["plain_again"]]["estimated"] is True
     by_food = table(data(person, area="food", group_by=["food"], totals={"kcal": ["sum"]}))
     # The two spellings are one group, shown in the latest entry's words.
-    assert by_food[0] == {"food": "chicken biryani", "kcal_sum": 1240}
+    assert by_food[0] == {"food": "chicken biryani", "kcal_sum": 1240, "kcal_sum_estimated": 600}
     assert [r["food"] for r in by_food] == ["chicken biryani", "Roti", "Rice, white, cooked"]
     assert table(data(person, area="saved_foods")) == [{"id": ids["roti"], "name": "Roti", "serving_label": "1 roti",
                                                         "kcal_per_serving": 120, "grams_per_serving": None,

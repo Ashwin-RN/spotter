@@ -98,7 +98,9 @@ HOW = (
     "share, and count counts the sets that work it, so the groups add up to more than the range totals, which count "
     "each set once. A pace's avg is total minutes over total distance. Weeks run Monday to Sunday and months are "
     "calendar months: a week or month group gives its days in range and its days logged. Totals are worked out from "
-    "the stored numbers, then shown in the person's units. Deleted entries are never counted. with_time_of_day is how many of "
+    "the stored numbers, then shown in the person's units. After the totals, a column that ends in _estimated is how much of a "
+    "sum or an average is an estimate, one in _without how many rows have no figure for it, which is not 0, and one in _of how "
+    "many rows there are. Deleted entries are never counted. with_time_of_day is how many of "
     "an area's entries have the time they were at: read_log gives it with the entry, and get_figures splits workouts by it: "
     "send workouts by start."
 )
@@ -901,7 +903,9 @@ def _grouped(area: Area, plan: Plan, kept: list, logged: set[date], counted: set
         raws = [_raw(area, f, total, members, days, fanned, query.today, counts) for f, total in plan.totals]
         weights = [_raw(area, f, SUM, members, days, fanned, query.today, counts) if total == SHARE else None
                    for f, total in plan.totals]
-        out.append({"cells": cells, "sorts": sorts, "raws": raws, "weights": weights, "rows": rows})
+        rests = plan.rests.cells(lambda f, total: _total_cell(f, total, _raw(
+            area, f, total, members, days, fanned, query.today, counts), rows, units), rows)
+        out.append({"cells": cells, "sorts": sorts, "raws": raws, "weights": weights, "rows": rows, "rests": rests})
     for i, (f, total) in enumerate(plan.totals):
         if total == SHARE:
             for row, share in zip(out, _shares([row["weights"][i] for row in out])):
@@ -909,7 +913,7 @@ def _grouped(area: Area, plan: Plan, kept: list, logged: set[date], counted: set
     for row in out:
         totals = [_total_cell(f, total, raw, row["rows"], units) for (f, total), raw in zip(plan.totals, row["raws"])]
         row["sorts"] += [None if raw is None else float(raw) for raw in row["raws"]]
-        row["cells"] = row["cells"] + totals
+        row["cells"] = row["cells"] + totals + row["rests"]
     return out
 
 
@@ -942,6 +946,32 @@ def _plain(area: Area, plan: Plan, kept: list) -> list[dict]:
     return out
 
 
+ADDED = (SUM, AVG, PER_DAY)  # the totals that every row's figure is a part of, so that a part of them can be an estimate
+
+
+class _Rests:
+    """What the totals of an answer rest on, in columns after them: how much of a sum or an average is an estimate, and how many
+    rows have no figure, of how many. A column is there for each row of an answer or for none: where nothing is an estimate and
+    each row has a figure, there is none."""
+
+    def __init__(self, plan: Plan, kept: list):
+        self.guesses = [(f, total) for f, total in plan.totals if total in ADDED and f.guessed and any(
+            f.value(r) is not None and f.guessed(r) for r in kept)]
+        self.owed = list({f.name: f for f, total in plan.totals if total != COUNT and f.owed and any(
+            f.value(r) is None for r in kept)}.values())
+        self.columns = [*(f"{column(f, plan.query.units)}_{total}_estimated" for f, total in self.guesses),
+                        *(f"{column(f, plan.query.units)}_{end}" for f in self.owed for end in ("without", "of"))]
+
+    def cells(self, total_of: Callable[[Field, str], object], rows: list) -> list:
+        """total_of: the cell of a field's total over these rows."""
+        return [*(total_of(self._guess(f), total) for f, total in self.guesses),
+                *(n for f in self.owed for n in (sum(f.value(r) is None for r in rows), len(rows)))]
+
+    @staticmethod
+    def _guess(f: Field) -> Field:
+        return dataclasses.replace(f, value=lambda r: None if f.value(r) is None else f.guessed(r))
+
+
 def _range_totals(area: Area, plan: Plan, kept: list, logged: set[date], units, counts: Counted) -> dict | None:
     """The totals over the whole range, each row once, every total but share (R12: none asked, none given)."""
     asked = [(f, total) for f, total in plan.totals if total != SHARE]
@@ -951,10 +981,13 @@ def _range_totals(area: Area, plan: Plan, kept: list, logged: set[date], units, 
     # A range total is one figure over every row: a field's guard is asked of the query with no groups, and where it
     # refuses (value over several kinds, say), the cell is null rather than a figure that mixes units.
     whole = dataclasses.replace(plan.query, groups=())
-    raws = [None if f.guard is not None and f.guard(total, whole) is not None
-            else _raw(area, f, total, members, logged, False, plan.query.today, counts) for f, total in asked]
-    return {"columns": [f"{column(f, plan.query.units)}_{total}" for f, total in asked],
-            "values": [_total_cell(f, total, raw, kept, units) for (f, total), raw in zip(asked, raws)]}
+
+    def cell(f: Field, total: str):
+        refused = f.guard is not None and f.guard(total, whole) is not None
+        return None if refused else _total_cell(
+            f, total, _raw(area, f, total, members, logged, False, plan.query.today, counts), kept, units)
+    return {"columns": [*(f"{column(f, plan.query.units)}_{total}" for f, total in asked), *plan.rests.columns],
+            "values": [*(cell(f, total) for f, total in asked), *plan.rests.cells(cell, kept)]}
 
 
 def _left_out(area: Area, plan: Plan, kept: list, logged: set[date], counts: Counted, units) -> tuple[str | None, set[date]]:
@@ -1184,6 +1217,9 @@ def _answer(s, user: User, plan: Plan, units) -> dict:
         plan.order = plan.order and (plan.shown.index(by), plan.order[1])
     worked = {f.name: _once_a_row(f) for f, _ in plan.totals}
     plan.totals = [(worked[f.name], total) for f, total in plan.totals]
+    plan.rests = _Rests(plan, kept)
+    if plan.groups:
+        plan.columns = [*plan.columns, *plan.rests.columns]
     used = [*(field_named(area, name) for name in query.filters), *(f for f, _ in plan.totals),
             *(filter(None, (field_named(area, name) for name in plan.groups)) if plan.groups else plan.shown)]
     counts = area.counts(s, user.id, query.start, query.end, query.today)

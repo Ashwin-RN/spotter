@@ -155,11 +155,11 @@ def test_every_figure_the_cases_look_for_holds(make_user, clock, today):
     # over 27 days is 1,902; dinner 22,330 - 820 over 27 is 797; the snack 4,410 - 210 over 27 is 156.
     by_meal = get(user_id, area="food", group_by=["meal"], totals={"kcal": ["sum", "per_day", "share"]})
     assert (by_meal["from"], by_meal["days_in_range"], by_meal["days_logged"]) == (ago(27), 28, 27)
-    assert by_meal["rows"] == [["dinner", 22330, 797, 42], ["lunch", 15960, 570, 30], ["breakfast", 10640, 380, 20],
-                               ["snack", 4410, 156, 8]]
-    assert totals(by_meal) == {"kcal_sum": 53340, "kcal_per_day": 1902}
+    assert by_meal["rows"] == [["dinner", 22330, 797, 42, 2450, 91], ["lunch", 15960, 570, 30, 4200, 150],
+                               ["breakfast", 10640, 380, 20, 0, 0], ["snack", 4410, 156, 8, 0, 0]]
+    assert totals(by_meal) == {"kcal_sum": 53340, "kcal_per_day": 1902, "kcal_sum_estimated": 6650, "kcal_per_day_estimated": 241}
     by_food = table(get(user_id, area="food", group_by=["food"], totals={"kcal": ["sum", "max", "count"]}))
-    assert by_food[0] == {"food": "Chicken biryani", "kcal_sum": 13440, "kcal_max": 640, "kcal_count": 21}
+    assert by_food[0] == {"food": "Chicken biryani", "kcal_sum": 13440, "kcal_max": 640, "kcal_count": 21, "kcal_sum_estimated": 0}
     named = {r["food"]: r for r in by_food}
     assert named["Dal bowl"]["kcal_count"] == 56
     assert (named["Coke 500 ml"]["kcal_count"], named["Coke 500 ml"]["kcal_max"]) == (21, 210)
@@ -624,7 +624,7 @@ def test_every_figure_the_golden_cases_look_for_holds(make_user, clock, today):
     assert [r["weight_kg"] for r in weighed] == [81.1]
     # gold_kcal_yesterday: 1,980 kcal, the recent menu's day.
     assert totals(get(user_id, area="food", from_date=ago(1), to_date=ago(1), totals={"kcal": ["sum"]})) == {
-        "kcal_sum": 1980}
+        "kcal_sum": 1980, "kcal_sum_estimated": 150}
     # gold_squat_month: the last 28 or 31 days hold only 100 kg x 5, an estimated max of 116.7 kg.
     for start in (ago(27), ago(30)):
         answer = get(user_id, area="lift_sets", filters={"exercise": "Back Squat"}, from_date=start,
