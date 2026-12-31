@@ -1334,6 +1334,8 @@ class Wrapper:
         if not self.cards or function not in CARDS or account_id is None:
             return None
         drawn = await anyio.to_thread.run_sync(CARDS[function][0], account_id, function, result, started_at)
+        if drawn:
+            await anyio.to_thread.run_sync(looks.card_said, account_id, drawn)
         return drawn and {card_page.KEY: drawn}
 
     async def _undrawn(self, function: str, account_id: int, answer: CallToolResult) -> CallToolResult:

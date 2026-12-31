@@ -132,9 +132,9 @@
 {# A look in the person's own words is written by their AI. Its row is there whether it can be drawn or not, and a row it wins over says so. #}
 {% macro won(field) %}{% if field in won_over %}<p class="note">Your own look decides this. What you pick here shows once that look is off.</p>{% endif %}{% endmacro %}
 <div class="list in-columns" id="{{ cards.look }}">
-  {% if own_fits is not none %}
-  {% call rows.row("Your own look", words="On" if own_fits else "Cannot be drawn") %}
-    <p class="note">{% if own_fits %}Your AI made it with you. This page never wears it, so you can always read it. To change it, tell your AI.{% else %}You see Spotter's own look for now. Ask your AI to mend yours, or take it off.{% endif %}</p>
+  {% if own_is %}
+  {% call rows.row("Your own look", words={"on": "On", "lost": "Cannot be drawn", "off": "Off for now"}[own_is]) %}
+    <p class="note">{% if own_is == "on" %}Your AI made it with you. This page never wears it, so you can always read it. To change it, tell your AI.{% elif own_is == "lost" %}You see Spotter's own look for now. Ask your AI to mend yours, or take it off.{% else %}Spotter has switched off every look that an AI made, for now. Yours is kept.{% endif %}</p>
     {% call look_form(look_off) %}<div class="form-actions"><button class="primary">Take it off</button></div>{% endcall %}
   {% endcall %}
   {% endif %}
@@ -178,7 +178,7 @@
   {% endcall %}
   {% endfor %}
 </div>
-{% if not look.standard or own_fits is not none %}{% call look_form(look_back) %}<div class="form-actions"><button class="primary">Back to the standard look</button></div>{% endcall %}{% endif %}
+{% if not look.standard or own_is %}{% call look_form(look_back) %}<div class="form-actions"><button class="primary">Back to the standard look</button></div>{% endcall %}{% endif %}
 </section>
 {% endif %}
 
