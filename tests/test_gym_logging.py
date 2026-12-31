@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy import event, func, select, update
 
 from app import db, formatting, services, users
-from app.mcp_schemas import LOG_ARGUMENTS, LOG_LIFTS_DESCRIPTION, LogLiftsResult
+from app.mcp_schemas import LOG_ARGUMENTS, LOG_LIFTS_DESCRIPTION, NOT_KNOWN, LogLiftsResult
 from tests.live import EntryVersion, LiftSession, LiftSet, brought_in, revision_of
 from app.services import lifts
 
@@ -672,8 +672,8 @@ def test_the_description_arguments_and_result_fields_are_the_contract_s_words():
     for name in ("allow_repeat", "new_session"):
         assert (schema["properties"][name]["type"], schema["properties"][name]["default"]) == ("boolean", False)
     out = LogLiftsResult.model_json_schema()["properties"]
-    assert {name: out[name]["description"] for name in RESULT} == RESULT and "note" not in out
-    assert "note" not in LogLiftsResult.model_fields
+    assert {name: out[name]["description"] for name in RESULT} == RESULT
+    assert out["note"]["description"] == NOT_KNOWN and LogLiftsResult.model_fields["note"].default is None
 
 
 def test_an_add_s_answer_passes_its_model_carries_no_note_and_its_row_reads_written_naming_new_session(writer):
