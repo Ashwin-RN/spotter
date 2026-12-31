@@ -6,14 +6,17 @@ start     a thing by its name, followed or not. It only adds: one that is there 
 edit      another name, the thing it is read as, whether it is followed, the word for one, and what 1 of it holds. All of it or none.
 undo      the last change, as things.undo gives it.
 
+with_figures  a name get_figures could not read that is of a tracked thing says where its figures are.
+
 entries.py hands a kind of its OWN_WAY here, as a thing is no entry of a day: view, sentence, misread, edit, undo, kept_from (why it
 cannot be deleted), delete, and what is said once it is gone and once it is back."""
+from sqlalchemy import select
 from sqlalchemy.orm import object_session
 
-from app import links, rules, users
+from app import db, links, rules, users
 from app.models import User
 from app.services import amounts, common, holding, things
-from app.thing_store import Thing
+from app.thing_store import Thing, ThingName
 
 KIND = Thing.public_kind
 CAN_CHANGE = ("name", "same_as", "follow", "form", "holds")
@@ -78,6 +81,33 @@ def gone(thing: Thing) -> str:
 
 def back(thing: Thing) -> str:
     return holding.is_back(object_session(thing), thing)
+
+
+AREA = {things.SUBSTANCE: "amounts", things.OWN: "taken"}  # get_data's area that has the figures of a thing (fields.py)
+
+
+def _held_in(s, user_id: int, text: str) -> Thing | None:
+    """The tracked thing with the longest name that a text holds, as the one it is read as."""
+    words = rules.quote(text).split()
+    keys = {rules.words_key(" ".join(words[at:to])): to - at for at in range(len(words)) for to in range(at + 1, len(words) + 1)}
+    found = [(keys[key], sort == things.SUBSTANCE, thing_id) for key, sort, thing_id in s.execute(
+        select(ThingName.name_key, ThingName.sort, ThingName.thing_id).where(
+            ThingName.user_id == user_id, ThingName.name_key.in_(keys)))]
+    into = things.roots(s, user_id)
+    held = (s.get(Thing, into[thing_id]) for *_, thing_id in sorted(found, reverse=True))
+    return next((thing for thing in held if thing.deleted_at is None and thing.followed != things.NOT_FOLLOWED), None)
+
+
+def with_figures(user_id: int, missed: list[dict]) -> list[dict]:
+    """The names get_figures could not read (pieces.named), each that is of a tracked thing with where its figures are."""
+    def why(s, miss: dict) -> dict:
+        thing = None if miss["field"] != "show" or miss.get("why") or miss.get("failed") else _held_in(s, user_id, miss["name"])
+        return miss if thing is None else {**miss, "why": (
+            f"{holding.start(thing.name)} is something the person tracks: its figures come from get_data, area {AREA[thing.sort]}.")}
+    if not missed:
+        return missed
+    with db.new_session() as s:
+        return [why(s, miss) for miss in missed]
 
 
 def _links(user: User) -> dict:

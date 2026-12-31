@@ -2235,7 +2235,7 @@ def figures_work(show, over, account: int, from_date=None, to_date=None, context
     asked = page_reads.asked(account, show, over, on)
     if isinstance(asked, dict):
         return asked
-    ask, missed = asked
+    ask, missed = asked[0], tracked.with_figures(account, asked[1])
     if not (ask.wants or ask.questions or ask.less):
         of_show = [miss for miss in missed if miss["field"] != "over"]
         near = list(dict.fromkeys(name for miss in of_show if not miss.get("why") for name in miss["nearest"]))
