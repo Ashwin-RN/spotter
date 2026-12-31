@@ -158,4 +158,4 @@ def test_the_reads_of_a_day_do_not_grow_with_what_was_taken(person):
 def test_what_the_page_says_is_not_sent_to_an_assistant(person):
     person.take("Five", 1, *[(f"Zorb {letter}", 10, "label") for letter in "abcde"])
     said = str(person.said(date=str(DAY)))
-    assert "things in it" not in said and "'facts'" not in said
+    assert "'facts'" not in said

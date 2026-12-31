@@ -255,7 +255,7 @@ def test_a_card_takes_no_pill_for_a_food(site, take, send):  # noqa: F811
         since = s.get(Tally, out["id"]).created_at
         assert s.get(User, uid) is not None
     drawn = cards.of(uid, "log", out, since)
-    assert drawn is None or not drawn.get("card"), drawn
+    assert [part["id"].split(":")[0] for part in drawn["card"]["parts"]] == ["thing"], drawn
     assert entries.get_entry(uid, "taken", out["id"])["entry"]["name"] == "Zorb"
 
 
