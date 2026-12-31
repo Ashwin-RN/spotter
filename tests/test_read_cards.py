@@ -859,3 +859,21 @@ def test_days_with_no_target_and_a_miss_that_is_not_to_be_told_have_no_count(cha
     before(chat, calorie_target_kcal=2200)
     not_told(chat)
     assert "target" not in [row.get("kind") for row in part(chat, days=7)["compared"]]
+
+
+# ================================================================ a day that lands on its target
+
+@pytest.mark.parametrize("thing, side, value, eaten, off, says", [
+    ("calories", "or less", 2300, (2300, 41), 1, "On the target that day"), ("fat", "or less", 70, (900, 41), 1, "Fat on the target that day"),
+    ("calories", "or less", 2300, (2300, 41), 0, "On the target"), ("protein", "or more", 130, (900, 130), 1, "Protein target reached")],
+    ids=["a past day", "a thing its unit does not name", "today", "a target to reach"])
+def test_a_day_on_its_target_is_said_to_be_on_it_and_never_as_0(chat, thing, side, value, eaten, off, says):
+    ok(looks.set_look(chat.uid, {"keep": True, "lead": thing}, "claude"))
+    chat.clock[0] -= timedelta(days=30)
+    with db.session_scope() as s:
+        targets.put(s, s.get(User, chat.uid), look.figure_of(thing), value, "web", side)
+    chat.clock[0] += timedelta(days=30)
+    eat(chat, off, *eaten, fat_g=70)
+    card = read(chat, date=ago(off))
+    assert says in texts(card["parts"][0])
+    assert not [said for said in texts(card) if said.startswith("0 ") and {"left", "under", "over"} & {*said.split()}]

@@ -161,3 +161,4 @@ A figure never gives way. The line for who hears a card (`text`) has no most.
 - **How much to eat:** The card shows "How much to eat" only when show names it or the person asks "How much to eat" in those exact words. For other food questions, the card shows what show names.
 - **On how many days the target was met** is said from 2 logged days on, with too few full days for an average too. A card of `get_figures` says it as well, under the figure.
 - **2 to 4 logged days of what adds up over a day have the same part by `read_log` and by `get_figures`:** that of several days, above. `get_figures` with no time asked for begins with the first logged day. 1 day alone, a lift and body weight are as they were.
+- **A day that lands on its target has no 0 in it:** "On the target that day", "Fat on the target that day", and "On the target today" where nothing is left of today, "On the target" on a card headed Today. A target to reach is "Protein target reached", as before.
