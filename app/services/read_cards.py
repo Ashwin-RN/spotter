@@ -372,7 +372,7 @@ class _Read(_Days):
         by: dict = {}
         for e in some:
             one = (e.meal if kind == food.KIND else e.kind if kind == measure.KIND and e.kind in measure.ADDING else
-                   (taken.called(self.s, e).id, e.word) if kind == taken.KIND else e.id)
+                   taken.counted_in(self.s, e) if kind == taken.KIND else e.id)
             by.setdefault(one, []).append(e)
         return [by[meal] for meal in rules.MEALS if meal in by] if kind == food.KIND else [*by.values()]
 

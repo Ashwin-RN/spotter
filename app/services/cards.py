@@ -1010,8 +1010,7 @@ class _Card:
 
     def _taken_part(self, first, new: list) -> tuple[dict | None, list]:
         """All of 1 thing that the message says they took, by the word they have for 1 of it."""
-        is_of = lambda e: (taken.called(self.s, e).id, e.word)  # noqa: E731
-        mine = [e for e in _of_kind(taken.KIND, new) if is_of(e) == is_of(first)]
+        mine = [e for e in _of_kind(taken.KIND, new) if taken.counted_in(self.s, e) == taken.counted_in(self.s, first)]
         name, figure, says, next_ = self._took(mine)
         leads, rows = self._leads(mine), self._comes_of(mine)
         before = next((row["before"] for row in rows if row["id"] == leads and "before" in row), None)

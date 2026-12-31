@@ -38,6 +38,12 @@ def called(s, row) -> Thing:
     return holding.read_as(s, s.get(Thing, row.thing_id))
 
 
+def counted_in(s, row) -> tuple[Thing, str]:
+    """(what was taken, the word for 1 of it). A time said with no word has the one that the thing has now, as log gives it."""
+    thing = called(s, row)
+    return thing, row.word or thing.unit or thing.name
+
+
 class ComesTo(NamedTuple):
     """thing: what was taken, as it is read now. one: the word for 1 of it. count: how many. of: what they hold that stands for them, the only
     thing 1 of them holds or the only one it is named for, else None. held: how much of that."""
@@ -55,12 +61,12 @@ class ComesTo(NamedTuple):
 
 
 def come_to(s, rows: list[Tally]) -> ComesTo:
-    """rows: of one thing and one word for 1 of it."""
-    thing, each = called(s, rows[0]), [pair for row in rows for pair in holding.held(s, row)]
+    """rows: of one thing and one word for 1 of it (counted_in)."""
+    (thing, one_), each = counted_in(s, rows[0]), [pair for row in rows for pair in holding.held(s, row)]
     of = list({one.id: one for _, one in each}.values())
     of = of if len(of) == 1 else things.named_for(s, thing, of)
     leads = of[0] if len(of) == 1 else None
-    return ComesTo(thing, rows[0].word or thing.name, whole.added((row.value, False) for row in rows).value, leads, whole.added(
+    return ComesTo(thing, one_, whole.added((row.value, False) for row in rows).value, leads, whole.added(
         (one.value, one.source in amounts.ESTIMATED) for one, of_ in each if of_ is leads))
 
 

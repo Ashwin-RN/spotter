@@ -167,6 +167,15 @@ def test_a_line_says_what_an_amount_is_of_only_where_its_name_does_not(chat):
     assert lines(read(chat, date=ago(1))) == [("same", "Red one", "200 mg zorbium", None, "2 × tablet"), ("same", "Zorbium gummy", "50 mg", None, "1 × gummy")]
 
 
+def test_a_time_said_with_no_word_counts_with_those_of_the_word_that_came_later(chat):
+    eat(chat, 1, 500)
+    take(chat, "Red one", 1, None, n=3)
+    take(chat, "Red one", 1, "scoop", n=2)
+    take(chat, "Red one", 2, "tablet", n=1)
+    assert [each for each in lines(read(chat, days=7)) if each[1] == "Red one"] == [
+        ("same", "Red one", "3 × tablet", None, "14 and 16 Dec"), ("same", "Red one", "1 × scoop", None, "15 Dec")]
+
+
 def test_today_is_so_far(chat):
     take(chat, holds=[one("Zorbium", 100)])
     assert "Tracked so far: Zorbium 100 mg." in day(chat, 0)["summary"]

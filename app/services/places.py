@@ -355,7 +355,8 @@ def _row(id_: str, name: str, unit: str, say: Callable[[float], str], was: whole
 
 
 def with_name(words: str, name: str, unit: str) -> str:
-    return words if unit == "kcal" else f"{words} {name.lower()}"
+    """A figure with what it is of. The first letter goes down, but in a word that has a capital or a number of its own: B12."""
+    return words if unit == "kcal" else f"{words} {name[:1].lower() + name[1:] if name.split(' ')[0][1:].islower() else name}"
 
 
 def _capital(text: str) -> str:

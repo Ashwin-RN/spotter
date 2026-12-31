@@ -81,6 +81,11 @@ def test_a_word_for_one_is_said_once_and_is_the_name_where_there_is_none(chat):
     assert part(chat, **taken("Quell drink", 2, form=None, holds=unknown))["answer"]["words"] == "2 × Quell drink"
 
 
+@pytest.mark.parametrize("name, said", [("Zorbium", "zorbium"), ("vitamin Q3", "vitamin Q3"), ("Q12", "Q12"), ("Quell-3", "quell-3")])
+def test_a_name_after_a_number_keeps_the_letters_that_are_its_own(chat, name, said):
+    assert part(chat, **taken("Red", holds=[one(name, 64)]))["answer"]["words"] == f"64 mg {said}"
+
+
 def test_something_done_that_holds_nothing_is_how_many(chat):
     assert places_of(part(chat, **taken("Sauna", 1.5, form="session"))) == ("Sauna", "1.5 × session", None, None, [], [])
 
