@@ -182,3 +182,15 @@ def test_an_estimate_added_as_asked_leaves_a_food_just_logged_to_be_taken_back_a
     other = ok(eat(kcal=300))["ids"][0]
     ok(add(send, other, holds=holds(4, source="said")))  # the person's own word is a change of theirs
     assert send("delete_entry", kind="food", entry_id=other, revision=2)["deleted"] is False and food_of(send, other).deleted_at is None
+
+
+@pytest.mark.parametrize("kind", ["food", "food_entry"])
+def test_an_edit_takes_what_a_food_holds_by_either_word_for_a_food(send, eat, track, kind):
+    """food_entry is the word of Spotter's own answers, so an edit by it takes what one by food takes, alone and in items."""
+    track()
+    at = ok(eat(estimated=True, holds=holds(4, source="estimate")))["ids"][0]
+    half = {"portion": "half a bowl", "kcal": 120, "estimated": True, "holds": holds(2, source="estimate")}
+    out = ok(send("edit_entry", kind=kind, entry_id=at, revision=1, details=half))
+    assert sorted(out["changed"]) == ["holds", "kcal", "portion"] and [x[0] for x in held(send, at)] == [2]
+    ok(send("edit_entry", items=[{"kind": kind, "entry_id": at, "revision": 2, "details": {"holds": holds(3, source="said")}}]))
+    assert [x[0] for x in held(send, at)] == [3]

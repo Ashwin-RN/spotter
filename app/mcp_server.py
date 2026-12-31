@@ -1997,7 +1997,7 @@ def edit_said(changes: dict, kind) -> tuple[dict, dict | None]:
     the one name details, null in it for one that is cleared. None of it there, the changes are as they were. A kind whose
     own fields go in details has them beside the others: its service says which it takes."""
     out, problems = dict(changes), []
-    if (own := reading.EDIT.get(kind)) and own.details and isinstance(out.get("details"), dict):
+    if (own := reading.edited(kind)) and own.details and isinstance(out.get("details"), dict):
         out |= out.pop("details")
 
     def checked(level, said, where, entry=None):

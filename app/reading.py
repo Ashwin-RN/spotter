@@ -899,6 +899,11 @@ def of_its_item(problem: dict) -> dict:
             "field": problem["field"].removeprefix(f"{place}.")}
 
 
+def edited(kind) -> Shape | None:
+    """What an edit of a kind takes, by log's word for it or by the one of its entries. None: no kind of an edit."""
+    return EDIT.get(_EDITED.get(kind))
+
+
 def details_of(kind) -> tuple | None:
     """The fields of details that log takes for a kind as sent, or None when it names none."""
     found = _kind_of("log", kind)[1]
