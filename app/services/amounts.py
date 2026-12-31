@@ -46,9 +46,10 @@ ENTRIES = {FoodLog: FoodLog.description, Tally: Tally.thing_id}
 AMOUNTS_MOST = 150  # on one entry or thing
 ROWS_AT_ONCE = 1_000  # entries that one statement reads or fills
 # What a food keeps in columns of its own, by the words people use and by those of a label: energy, and the total of each. Here and
-# not in pieces, where energy may be how somebody feels.
-KEPT = frozenset(rules.words_key(said) for word in ("energy", *pieces.SIDES["calories"], *rules.MACROS, *(
-    word for name in pieces.SEVERAL["macros"] for word in (name, *pieces.ALSO.get(name, ())))) for said in (word, f"total {word}"))
+# not in pieces, where energy may be how somebody feels. {what it is called: its column}.
+_COLUMNS = {"kcal": ("energy", *pieces.SIDES["calories"]),
+            **{f"{name}_g": (f"{name}_g", name, *pieces.ALSO.get(name, ())) for name in pieces.SEVERAL["macros"]}}
+KEPT = {rules.words_key(said): column for column, words in _COLUMNS.items() for word in words for said in (word, f"total {word}")}
 
 
 class Told(NamedTuple):
@@ -162,19 +163,26 @@ def _known(told: Told, unit: str, row, count: float) -> tuple[dict | None, dict 
     return (None, err) if err else (dict(value=value, said_value=figure, said_unit=words, said_per=told.per), None)
 
 
-def beside(s, row, told: Iterable[Told]) -> tuple[bool, list[str]]:
-    """(whether a figure sent is another than the one the row holds, the names of those it holds no figure for)."""
+class Beside(NamedTuple):
+    """The names of the figures sent beside a row: others than the one it holds, and those it holds none for."""
+    others: list[str]
+    lacks: list[str]
+
+
+def beside(s, row, told: Iterable[Told]) -> Beside:
+    """What a repeat brings that the row does not hold."""
     roots = things.roots(s, row.user_id)
     held = {roots[one.thing_id]: one.value for one in amounts_of(s, [row])[row.id] if one.value is not None}
-    another, lacks = False, []
+    others, lacks = [], []
     for one in (one for one in told if one.value is not None and not of_a_food(one.name)):
         thing = things.named(s, row.user_id, one.name, things.SUBSTANCE)
         if thing is None or roots[thing.id] not in held:
             lacks.append(one.name)
             continue
         figure, err = _known(one, thing.unit, row, 1)
-        another = another or err is not None or not isclose(figure["value"], held[roots[thing.id]])
-    return another, lacks
+        if err is not None or not isclose(figure["value"], held[roots[thing.id]]):
+            others.append(one.name)
+    return Beside(others, lacks)
 
 
 def _worked_out(s, row, told: Told, count: float) -> tuple[tuple[Thing, dict] | None, dict | None]:

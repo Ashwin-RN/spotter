@@ -199,7 +199,7 @@ def _edit(s, user: User, thing: Thing, changes: dict, by: str) -> tuple[dict | N
                        f"{label}: nothing changed. Every value given is already stored.",
             "links": _links(user), **holding.said(
                 *([holding.stays(s, wrote.kept), holding.earlier(s, thing, figures), holding.filled(filled),
-                   holding.left_out(told, wrote.elsewhere)] if wrote else []), news)}, None
+                   holding.left_out(thing, told, wrote.elsewhere)] if wrote else []), news)}, None
 
 
 def undo(s, thing: Thing, by: str) -> dict:

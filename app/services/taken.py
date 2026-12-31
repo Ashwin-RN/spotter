@@ -90,13 +90,13 @@ def _log(s, user: User, data: dict, by: str) -> tuple[dict | None, dict | None]:
     out = {"kind": KIND, "links": {"day": links.page("day", date=on)}}
     if thing is not None and not common.truthy(data.get("allow_repeat")):
         again = key(on, things.named(s, user.id, name, things.OWN).id, count, things.one_unit(form) if form else thing.unit)
-        was = next((one for one in common.logged_under(s, Tally, user.id, on, again) if key_of(one) == again and not amounts.beside(s, one, told)[0]), None)
+        was = next((one for one in common.logged_under(s, Tally, user.id, on, again) if key_of(one) == again and not amounts.beside(s, one, told).others), None)
         if was is not None:
             left_out = common.note_left_out([(again, notes)], [(again, was.notes)])
             return {**out, "id": was.id, "duplicate": True, "entry": view(was, holds=False),
                     "summary": f"Already logged: {sentence(was, today)}{left_out}",
                     **holding.said(common.duplicate_note("entry"),
-                                   holding.unsaved(amounts.beside(s, was, told)[1]) or holding.asks(s, was, thing, False))}, None
+                                   holding.unsaved(amounts.beside(s, was, told).lacks) or holding.asks(s, was, thing, False))}, None
     thing, err = (thing, None) if thing is not None else things.make(s, user.id, name, things.OWN, form)
     if not err and form:
         thing, err = things.word_for_one(s, thing, form, by)
@@ -118,7 +118,7 @@ def _log(s, user: User, data: dict, by: str) -> tuple[dict | None, dict | None]:
     news, made = holding.news(s, user.id, before)
     return {**out, "id": row.id, "duplicate": False, "entry": view(row, holds=False), "summary": f"Logged {sentence(row, today)}",
             **holding.said(holding.asks(s, row, thing, new), "" if new else holding.filled(learned[1]),
-                           holding.left_out(told, wrote.elsewhere), news), **({"new": made} if made else {})}, None
+                           holding.left_out(row, told, wrote.elsewhere), news), **({"new": made} if made else {})}, None
 
 
 def _kept(s, thing: Thing, told: list[Told], before: dict[int, bool], by: str, today: date) -> tuple[dict | None, dict | None]:
@@ -137,5 +137,5 @@ def _kept(s, thing: Thing, told: list[Told], before: dict[int, bool], by: str, t
             "summary": " ".join(filter(None, (f"Nothing more was logged. Kept: what {of} holds.", holding.filled(filled),
                                               f"It holds {holding.in_words(s, thing)}."))),
             "links": {"day": links.page("day", date=today)},
-            **holding.said(holding.asks(s, thing, thing, False), holding.left_out(told, wrote.elsewhere), news),
+            **holding.said(holding.asks(s, thing, thing, False), holding.left_out(thing, told, wrote.elsewhere), news),
             **({"new": made} if made else {})}, None

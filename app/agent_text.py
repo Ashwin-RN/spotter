@@ -703,7 +703,8 @@ EDIT_WEIGHT_WORDS = ("A weigh-in's new weight with no unit, in the person's own 
 WHICH_SET = "This set's number in the last answer."
 SET_DETAILS_WORDS = "What was said of sets, by exercise, set_number and guide's names. null clears one."
 EDIT_DETAILS_WORDS = ("What was said of all of it, by guide's names. null clears one. To change one word of a label in every "
-                      'entry, send kind label and this alone: {"label": "gear", "from": "Pegasus", "to": "blue Pegasus"}.')
+                      'entry, send kind label and this alone: {"label": "gear", "from": "Pegasus", "to": "blue Pegasus"}. '
+                      "Or food, with details {holds}: what it holds, such as iron.")
 EDIT_DISTANCE_WORDS = "A cardio entry's distance with no unit, in the person's own unit. null clears it."
 RESTORE_ITEMS_WORDS = (
     "Several in one call, 1 to 20, in place of the other fields: undo as edit_entry gave it, or each with its kind, "
@@ -754,6 +755,9 @@ FOOD_WORDS = {
     "usda_fdc_id": "A USDA food's id from find_food, with grams.",
     "grams": "Grams of the USDA food, 1 to 5,000.",
     "notes": "What the person says about this food.",
+    "holds": "What else it holds, such as iron, for the whole portion: name, amount, unit and from.",
+    "per": "How many servings or grams the amounts are for. Leave out for the whole portion.",
+    "id": "Of a food logged before, with holds alone: they are added to it, and nothing is logged again.",
 }
 
 
@@ -762,11 +766,17 @@ COMMANDS = {"lifts": LiftsAnswered, "cardio": CardioCommand, "bodyweight": Weigh
             "food": with_entry_notes(LogFoodIn), **STEP_ARGUMENTS}
 
 
+# The fields whose rows a model leaves to the service, so their types stand here.
+ROW_TYPES = {"own": OWN_TYPES, "holds": [{"type": "array", "items": {"type": "object", "properties": {
+    "name": {"type": "string"}, "amount": {"type": "number"}, "unit": {"type": "string"},
+    "from": {"type": "string", "enum": list(SOURCES)}}}}]}
+
+
 def _types(model, field: str) -> list[dict]:
     """The types a field's model takes, as a schema writes each, but null, which says nothing; and text for a number the
-    reader also takes with its unit. A bare weight has its kg's type, and own is no model's. A field with no type raises."""
-    if field == "own":
-        return OWN_TYPES
+    reader also takes with its unit. A bare weight has its kg's type. A field with no type raises."""
+    if field in ROW_TYPES:
+        return ROW_TYPES[field]
     shown = model.model_json_schema()["properties"]["kg" if field == "weight" else field]
     types = [{"type": option["type"]} for option in shown.get("anyOf", [shown]) if option["type"] != "null"]
     text = {"type": "string"}

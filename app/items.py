@@ -38,11 +38,12 @@ import re
 from typing import Callable
 
 from sqlalchemy import func, select
+from sqlalchemy.orm import object_session
 
 from app import db, details, fitness_store, formatting, lifting, log_shape, reading, rules, shapes, users
 from app.fitness_store import ActivitySet as Set
 from app.models import User
-from app.services import body, cardio, common, context_activity, day_facts, entries, food, happened, lifts, measure, measurements, memory, slips, taken, targets, things
+from app.services import body, cardio, common, context_activity, day_facts, entries, food, happened, holding, lifts, measure, measurements, memory, slips, taken, targets, things
 from app.services import trends
 from app.services import usda, weight
 from app.thing_store import Tally, Thing
@@ -582,6 +583,8 @@ def _row(d: Done, held: list, today, units) -> dict:
                           "edit_entry.", NOTE_BYTES)
     if d.kind == food.KIND and d.wrote and "day" in d.out and (asked := food.asked(held, d.out["day"])):
         row["note"] = _or(asked, "", NOTE_BYTES)
+    if "held_note" in d.out:  # whole, as taken's
+        row["note"] = " ".join(filter(None, (row.get("note"), d.out["held_note"])))
     if d.kind in (taken.KIND, Thing.public_kind) and "note" in d.out:  # whole, as what to do about a new name is its end
         row["note"] = d.out["note"]
     if "new" in d.out:
@@ -601,7 +604,8 @@ def _said(d: Done, held: list, today, units) -> str:
         if d.again:
             return d.out["summary"]
         return _workout(d.sets, held[0], today, units)
-    text = _foods(held, today) if d.kind == food.KIND else _entry(held[0], today, units)
+    text = " ".join(filter(None, (_foods(held, today), holding.of_foods(object_session(held[0]), held)))) if d.kind == food.KIND else _entry(
+        held[0], today, units)
     replaced = d.out.get("replaced")
     if replaced and d.kind == day_facts.KIND:
         text += f" It was {replaced['shown']} before, id {replaced['id']}."

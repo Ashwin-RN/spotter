@@ -158,7 +158,7 @@ from app.services.common import (
 )
 from app.services.goals import goal_dict
 from app.services.lifts import session_dict
-from app.thing_store import Tally, Thing, replace as replace_amounts
+from app.thing_store import Tally, Thing, amounts_of, replace as replace_amounts, said as amount_said
 from app.weight_store import Weight
 
 # What an edit may change, per kind. Every other field is refused.
@@ -166,7 +166,7 @@ EDITABLE = {
     "lift_session": ("date", "notes", "sets", "set_details", "details"),
     "bodyweight": ("date", "kg"),
     "measurement": ("date", "value"),
-    "food_entry": ("date", "meal", "description", "kcal", "protein_g", "carbs_g", "fat_g", "portion", "servings", "grams"),
+    "food_entry": ("date", "meal", "description", "kcal", "protein_g", "carbs_g", "fat_g", "portion", "servings", "grams", "holds"),
     "cardio_entry": ("date", "exercise", "minutes", "distance_km", "incline_pct", "speed_kmh", "avg_hr",
                      "machine_kcal", "notes", "details"),
 }
@@ -279,7 +279,8 @@ def entry_dict(row) -> dict:
     if isinstance(row, Goal):
         return goal_dict(row)
     if isinstance(row, FoodEntry):
-        return {**food.entry_dict(row), "deleted_at": row.deleted_at.isoformat() if row.deleted_at else None}
+        holds = holding.of(object_session(row), row)
+        return {**food.entry_dict(row), **({"holds": holds} if holds else {}), "deleted_at": row.deleted_at.isoformat() if row.deleted_at else None}
     if isinstance(row, CardioEntry):
         return cardio.cardio_dict(row)
     if isinstance(row, SavedFood):
@@ -425,14 +426,20 @@ def _just_logged(row) -> bool:
 
 
 def _only_estimated_since(s, row) -> bool:
-    """Whether all that an assistant changed since a food was logged is its own estimate of a macro nobody gave (food.py's note
-    asks for it): what the person said stands as it was, so the food is still "that". A figure that was there and moved, a
-    note, a portion or another day is a change."""
-    if not isinstance(row, FoodEntry) or not row.macros_estimated:
+    """Whether all that an assistant changed since a food was logged is its own estimate of a macro nobody gave, or of something else
+    it holds (food.py's note asks for both): what the person said stands as it was, so the food is still "that". A figure that was
+    there and moved, a note, a portion or another day is a change."""
+    if not isinstance(row, FoodEntry):
         return False
     was, now = first_version(s, row), version_of(row)
     moved = {name for name in now if name not in ("revision", "updated_at", "dedupe_key") and now[name] != was.get(name)}
-    return moved <= {*rules.MACROS, "macros_estimated"} and all(was.get(name) is None for name in moved)
+    if moved and not row.macros_estimated:
+        return False
+    held = [amount_said(one) for one in amounts_of(s, [row])[row.id]]
+    known = [one for one in was.get("amounts", []) if one["value"] is not None]
+    return (moved <= {*rules.MACROS, "macros_estimated"} and all(was.get(name) is None for name in moved)
+            and all(one in held for one in known)
+            and all(one in known or one["value"] is None or one["source"] in amounts.ESTIMATED for one in held))
 
 
 def _stands_again(s, row, by) -> bool:
@@ -813,6 +820,7 @@ class Edit:
     note: str | None = None
     ends: str | None = None  # a sentence after the summary
     plan: amounts.Plan | None = None  # what is written of the amounts it holds
+    held_note: str | None = None  # what the note says of the amounts, for an answer of several
     brought: list = made(default_factory=list)  # the things nobody had before it (holding.news)
 
     def miles(self) -> bool:
@@ -1056,18 +1064,24 @@ def _day_said(e: Edit) -> None:
 
 
 def _planned(e: Edit) -> dict | None:
-    """What was sent of the amounts, as the entry will hold them. No check of something taken comes after it, as the things it names
-    are made here."""
+    """What was sent of the amounts, as the entry will hold them. No check that refuses comes after it but a day's, and that is
+    before anything is set: the things it names are made here."""
     if "holds" not in e.new:
         return None
     told, had = e.new["holds"], holding.before(e.s, e.user.id)
-    e.plan, err = amounts.planned(e.s, e.row, told)
+    count, err = food.measured(e.row, told, e.new) if isinstance(e.row, FoodEntry) else (1, None)
+    e.plan, err = (None, err) if err else amounts.planned(e.s, e.row, told, count=count)
     if err:
         return err
     e.new["holds"] = holding.after(e.s, e.row, e.plan) if e.plan.new else e.old["holds"]
     news, e.brought = holding.news(e.s, e.user.id, had)
-    e.note = holding.said(holding.stays(e.s, e.plan.wrote.kept), holding.left_out(told, e.plan.wrote.elsewhere), news).get("note")
+    e.held_note = holding.said(holding.stays(e.s, e.plan.wrote.kept), holding.left_out(e.row, told, e.plan.wrote.elsewhere), news).get("note")
+    e.note = holding.said(e.note, e.held_note).get("note")
     return None
+
+
+def _of_food(e: Edit) -> dict | None:
+    return _amount(e) or _planned(e)
 
 
 # Every table an entry is edited in. The key a food is logged under is its whole set's (of_set): an edit that leaves what
@@ -1075,8 +1089,8 @@ def _planned(e: Edit) -> dict | None:
 EDITS = {
     LiftSession: Own("sessions", _session_key, check=_sets_wait, settle=_went, note=SESSION_NOTE),
     CardioEntry: Own("cardio sessions", _cardio_key, check=_speed, settle=_estimated),
-    FoodEntry: Own("meals", _food_key, of_set=_food_key, beside=(("estimated", ("kcal", *rules.MACROS)),),
-                   works=_amount, confirms=_confirmed, says=_food_said, settle=_marks),
+    FoodEntry: Own("meals", _food_key, of_set=_food_key, beside=(("estimated", ("kcal", *rules.MACROS)), ("per", "holds")),
+                   works=_of_food, confirms=_confirmed, says=_food_said, settle=_marks),
     Weight: Own("weigh-ins", lambda row: body.weigh_in_key(row.date, row.kg), check=weight.waits, settle=weight.note_sent),
     Event: Own("measurements", lambda row: measure.key(row.date, row.kind, row.value, row.mode, row.occurred_at),
                beside=(("unit", "value"),), once=measure.once, fits=measure.fits, settle=measure.note_sent, tells=measure.told),
@@ -1494,6 +1508,8 @@ def _edit(s, user: User, kind: str, row, changes: dict, by: str, approved=False)
     out |= {"summary": summary, "links": {"day": links.page("day", date=row.date)}, **own.tells(s, row)}
     if note := e.note or own.note:
         out["note"] = note
+    if e.held_note:
+        out["held_note"] = e.held_note
     return with_units_note(out, user, e.pounds(), e.miles())
 
 

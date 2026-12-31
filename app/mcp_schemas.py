@@ -238,6 +238,16 @@ ROUTINE_LIFTS = ("Each item, in the order done: lifts, holds, carries and cardio
                  "in all.")
 
 
+class HeldIn(BaseModel):
+    """How much of one thing a food or something taken holds. The service checks each value and says what is wrong with it."""
+    model_config = INPUT
+
+    name: Any = Field(default=None, description="What it holds, such as a vitamin or a mineral.")
+    amount: Any = Field(default=None, description="The figure alone, as the person or the label gives it. null: not known.")
+    unit: Any = Field(default=None, description="The figure's unit, as it is written.")
+    from_: Any = Field(default=None, alias="from", description="said, label, web, estimate or none.")
+
+
 class FoodEntryIn(BaseModel):
     """One food entry. There is no tag field: Spotter works out who supplied the number."""
 
@@ -287,6 +297,13 @@ class FoodEntryIn(BaseModel):
     usda_fdc_id: Whole | None = Field(
         default=None, description="A USDA food's fdc_id from find_food. Send grams with it, and no kcal.")
     grams: Number | None = Field(default=None, description="How many grams of the USDA food, 1 to 5,000.")
+    holds: list[HeldIn] | None = Field(
+        default=None, description="What else it holds, such as iron, for the whole portion. Not its calories, protein, carbs or fat.")
+    per: Number | None = Field(
+        default=None, description="How many servings or grams of a saved or USDA food the amounts of holds are for. Leave out for the "
+                                  "whole portion.")
+    id: Whole | None = Field(
+        default=None, description="Of a food logged before, with holds alone: they are added to it, and nothing is logged again.")
 
 
 # save_food's items: a saved meal's foods (contract macros-and-asking.md, decision 8). Each is a saved food, a USDA
@@ -1295,6 +1312,20 @@ class FoodLinks(BaseModel):
     foods: str = Field(description="The saved foods page.")
 
 
+class NewThing(BaseModel):
+    """A name the person had not used."""
+    model_config = TOP
+
+    id: int = Field(description="Its id, for edit_entry with kind thing.")
+    revision: int = Field(description="Its revision.")
+    name: str = Field(description="Its name.")
+    sort: str = Field(description="own: what is taken or done. substance: what a food or a pill holds.")
+    unit: str | None = Field(description="The unit its amounts are kept in, or the person's word for one.")
+
+
+NEW_THINGS = "Each name the person had not used before this call."
+
+
 class LogFoodResult(BaseModel):
     model_config = TOP
 
@@ -1309,6 +1340,9 @@ class LogFoodResult(BaseModel):
     links: FoodLinks = Field(description="Pages to offer the person. Put links last in a reply.")
     note: str | None = Field(
         default=None, description="Present when an entry is your estimate, or on a duplicate: what to tell the person.")
+    changed: list[str] | None = Field(
+        default=None, description="Present when a food that was there was sent by its id: what was added to it. None was logged.")
+    new: list[NewThing] | None = Field(default=None, description=NEW_THINGS)
 
 
 class MealItemOut(BaseModel):
@@ -2847,16 +2881,6 @@ class ClimbCommand(BaseModel):
     key: Key = None
 
 
-class HeldIn(BaseModel):
-    """How much of one thing a food or something taken holds. The service checks each value and says what is wrong with it."""
-    model_config = INPUT
-
-    name: Any = Field(default=None, description="What it holds, such as a vitamin or a mineral.")
-    amount: Any = Field(default=None, description="The figure alone, as the person or the label gives it. null: not known.")
-    unit: Any = Field(default=None, description="The figure's unit, as it is written.")
-    from_: Any = Field(default=None, alias="from", description="said, label, web, estimate or none.")
-
-
 class TakenCommand(BaseModel):
     """log's arguments for kind taken."""
     model_config = _arguments_of("log")
@@ -2993,20 +3017,6 @@ class LogClimbResult(LogEventResult):
     kind: str = Field(description="What was logged: climb.")
     entry: ClimbLogged = Field(description="The entry as saved.")
     new_words: str | None = Field(default=None, description="Present when it has a name or a style new to the record.")
-
-
-class NewThing(BaseModel):
-    """A name the person had not used."""
-    model_config = TOP
-
-    id: int = Field(description="Its id, for edit_entry with kind thing.")
-    revision: int = Field(description="Its revision.")
-    name: str = Field(description="Its name.")
-    sort: str = Field(description="own: what is taken or done. substance: what a food or a pill holds.")
-    unit: str | None = Field(description="The unit its amounts are kept in, or the person's word for one.")
-
-
-NEW_THINGS = "Each name the person had not used before this call."
 
 
 class TakenLogged(BaseModel):

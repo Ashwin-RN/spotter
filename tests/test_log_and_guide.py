@@ -291,7 +291,7 @@ MISFIT_REFUSALS = [
     [  # 24: log_food
         ('invalid_field', "Entry 1: 'calories' is not a field of a food entry.",
          'Use: description, meal, kcal, estimated, portion, protein_g, carbs_g, fat_g, macros_estimated, '
-         'saved_food_id, servings, usda_fdc_id, grams, notes. source is decided by the server. For the calories, '
+         'saved_food_id, servings, usda_fdc_id, grams, holds, per, notes. source is decided by the server. For the calories, '
          'send kcal.'),  # notes: a food keeps its own (docs/rebirth.md, Stage 10, notes)
     ],
     [  # 25: log_food
@@ -1240,7 +1240,7 @@ SCHEMA_REFUSALS = [
     ({"kind": "food", "details": {"entries": [{"description": "Dal", "calories": 180}]}},
      "details.entries[0]: 'calories' is not a field of a food entry.",
      "Use: description, meal, kcal, estimated, portion, protein_g, carbs_g, fat_g, macros_estimated, saved_food_id, "
-     "servings, usda_fdc_id, grams, notes. source is decided by the server. " + mcp_schemas.NEAR_MISSES["entry"]["calories"]),
+     "servings, usda_fdc_id, grams, holds, per, notes. source is decided by the server. " + mcp_schemas.NEAR_MISSES["entry"]["calories"]),
     ({"kind": "lifts", "parts": [{**SET, "weight_kg": True}]}, "parts[0]: weight_kg must be a number, not true.",
      "Give weight_kg on parts[0] as a number."),
 ]

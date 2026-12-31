@@ -1612,7 +1612,7 @@ def log_measurement_step(account: int, *, kind: str, value: float, date: str | N
 def log_food_step(account: int, *, entries: list[FoodEntryIn], date: str | None = None, allow_repeat: bool = False,
                   key: str | None = None, notes=None, foods: dict | None = None) -> dict:
     """foods: the USDA foods looked up before the account's lock (items.write)."""
-    data = _sent(entries=[x.model_dump(exclude_none=True) for x in entries], date=date,
+    data = _sent(entries=[x.model_dump(exclude_none=True, by_alias=True) for x in entries], date=date,
                  allow_repeat=allow_repeat or None, notes=notes)
     return services.log_food(account, data, "claude", **({} if foods is None else {"foods": foods}))
 
@@ -1727,8 +1727,8 @@ def own_words(account: int, words: list[dict]) -> dict:
 
 def alone(out: dict) -> dict:
     """An answer of one entry's own, without what the service gives an answer of several beside the summary that holds it
-    (labels.told)."""
-    return {name: value for name, value in out.items() if name != "new_words"}
+    (labels.told), or of what a food holds beside its note (food.log_food)."""
+    return {name: value for name, value in out.items() if name not in ("new_words", "held_note")}
 
 
 def log_work(routed: log_shape.Routed, account: int, foods: dict | None = None) -> dict:
@@ -1845,7 +1845,7 @@ def _log_step(routed: log_shape.Routed, account: int, foods: dict | None = None)
 
 def with_clash(out: dict, account: int, kind: str, on) -> dict:
     """What was logged of a day, with what the person said of that day when the two disagree."""
-    against = "" if out.get("duplicate") else day_facts.against(account, kind, on)
+    against = "" if out.get("duplicate") or "changed" in out else day_facts.against(account, kind, on)
     return {**out, "summary": f"{out['summary']} {against}"} if against and isinstance(out.get("summary"), str) else out
 
 

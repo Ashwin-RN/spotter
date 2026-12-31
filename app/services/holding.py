@@ -9,6 +9,7 @@ whole_write the one opening of a log of a kind of its own: the lock, the write l
 from sqlalchemy import select
 
 from app import db, formatting, rules
+from app.fitness_store import FoodLog
 from app.services import amounts, common, things, weight
 from app.services.amounts import Told
 from app.services.lifts import _joined
@@ -112,8 +113,20 @@ def stays(s, kept: list[Amount]) -> str:
     return f"{said}, since no amount came. If it is not known any more, send from: {amounts.NONE}."
 
 
-def left_out(told: list[Told], names: list[str]) -> str:
-    """The amounts that are a food's own numbers, each as it was sent, or ''."""
+def _of_itself(row: FoodLog, told: list[Told], names: list[str]) -> str:
+    """The same of a food, whose own numbers have fields of their own. One the food has already as it was sent needs no word."""
+    fields = {one.name: amounts.KEPT[rules.words_key(one.name)] for one in told if one.name in names}
+    asked = {one.name: fields[one.name] for one in told if one.name in fields and (
+        one.value is None or rules.to_float(one.value) != getattr(row, fields[one.name]))}
+    each = _joined([rules.quote(name) for name in asked])
+    are = "is a number" if len(asked) == 1 else "are numbers"
+    return f"{start(each)} {are} of the food itself: send {_joined(list(dict.fromkeys(asked.values())))}." if asked else ""
+
+
+def left_out(row, told: list[Told], names: list[str]) -> str:
+    """The amounts that are a food's own numbers, each as it was sent, or ''. row: what they were sent for."""
+    if isinstance(row, FoodLog):
+        return _of_itself(row, told, names)
     figures = []
     for one in (one for one in told if one.name in names):
         figure = "" if one.value is None else formatting.amount(one.value, one.unit or None)
@@ -135,6 +148,45 @@ def asks(s, row, thing: Thing, new: bool) -> str:
     return (f"{what} not known. Ask once for the product or its label. If they cannot say, do not leave it: send your estimate of a usual "
             f"one, {send}, so that nothing is logged twice. {say}" if new else
             f"{what} still not known, and they were asked before. Send your estimate of a usual one now: {send}. {say}")
+
+
+def _food(row: FoodLog) -> str:
+    return f"{rules.quote(row.description)} (id {row.id})"
+
+
+def not_known(s, foods: list[FoodLog]) -> str:
+    """What to do about what the person tracks in their food where these foods have no figure for it, or ''. Spotter makes none up."""
+    roots = things.roots(s, foods[0].user_id)
+    tracked = [thing for thing in _live(s, foods[0].user_id)
+               if thing.followed == things.IN_FOOD_TOO and thing.sort == things.SUBSTANCE and roots[thing.id] == thing.id]
+    lacks: dict[tuple, list[str]] = {}
+    for row in foods if tracked else ():
+        known = figures(s, row)
+        if missing := tuple(rules.quote(thing.name) for thing in tracked if thing.id not in known):
+            lacks.setdefault(missing, []).append(_food(row))
+    if not lacks:
+        return ""
+    said = " ".join(f"{start(_joined([*names]))} {'is' if len(names) == 1 else 'are'} not known for {_joined(of)}." for names, of in lacks.items())
+    each, one = "it" if {len(names) for names in lacks} == {1} else "each", sum(map(len, lacks.values())) == 1
+    added = "It is added to that food" if each == "it" else "They are added to that food"
+    return (f"{said} Send your estimate of {each} now: kind food, details {{id, holds: [{{name, amount, unit, from: estimate}}]}}"
+            f"{'' if one else ', an item for each food'}. {added}, logged once.")
+
+
+def of_foods(s, foods: list[FoodLog]) -> str:
+    """What these foods hold beside their own numbers, where there is a figure, in words, or ''."""
+    each = [(row, held) for row in foods if (held := in_words(s, row))]
+    if len(foods) == 1:
+        return "".join(f"It holds {held}." for _, held in each)
+    if len(each) > SAID_EACH:
+        return f"What {formatting.show(len(each), 'count')} of them hold is kept too."
+    return " ".join(f"{start(row.description)} holds {held}." for row, held in each)
+
+
+def unsaved_of(s, pairs: list[tuple[FoodLog, list[Told]]]) -> str:
+    """What a repeat of foods brought that they do not have, or ''. pairs: each food and what came with it."""
+    says = [f"{rules.quote(name)} for {_food(row)}" for row, told in pairs for names in [amounts.beside(s, row, told)] for name in (*names.others, *names.lacks)]
+    return (f"This was not saved: {_joined(says)}. To add it to a food that is there: kind food, details {{id, holds}}." if says else "")
 
 
 def unsaved(names: list[str]) -> str:
