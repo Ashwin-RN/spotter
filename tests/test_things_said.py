@@ -220,7 +220,7 @@ def test_an_account_that_confirms_on_a_page_deletes_it_there(client):  # noqa: F
     uid = only_user().id
     kept = tracked.start(uid, {"name": "Zorbium", "unit": "mg"}, "web")
     page = client.get(f"/entries/thing/{kept['id']}/delete").text
-    assert "Delete this something you track?" in page and "Zorbium: kept in mg, tracked in food and in what they take." in page
+    assert "Delete this?" in page and "Zorbium: kept in mg, tracked in food and in what they take." in page
     revision = re.search(r'name="revision" value="(\d+)"', page).group(1)
     done = post(client, f"/entries/thing/{kept['id']}/delete", revision=revision)
     assert done.status_code == 303

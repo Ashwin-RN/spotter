@@ -196,7 +196,7 @@ from app import (
 from app.services import weight as weight_service
 from app.config import LOCAL_HOSTS, ROOT, Settings, get_settings
 from app.models import CLAUDE_CAN, MEASUREMENT_KINDS, User
-from app.services import account as account_checks, asks, body, common, consent, context_activity, lifts, measurements, slips
+from app.services import account as account_checks, asks, body, common, consent, context_activity, lifts, measurements, on_the_day, slips
 from app.services import days as days_, glance as page_glance
 from app.services import progress as progress_data
 from app.services import export as export_service
@@ -3396,6 +3396,7 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
     glance = await glance_of(user.id, users.units_for(user)) if on == today else None
     weighed = await _db(_trend, user.id, today) if glance else {"bodyweight": None}  # as Progress reads it, without its goal
     return page(request, "day.html", status_code=status_code, look=held, day=day, on=on, today=today, import_note=import_note,
+                on_it=await _db(on_the_day.of, user.id, on),  # what was taken or done, and what the foods hold
                 said_label=lambda about: getattr(shapes.named(about), "label", about),  # what was said of the day
                 glance=glance, eaten=signed_in_web.eaten(food, held),
                 latest_weight=signed_in_web.latest_weight((glance or {}).get("trends"), weighed["bodyweight"], (glance or {}).get("days"),

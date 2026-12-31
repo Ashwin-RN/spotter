@@ -1622,10 +1622,11 @@ table.map-stack tr[hidden] { display: none; } /* a wide file's columns left out,
   .map-pairs th { padding-top: 0; }
 }
 
-/* Your exercises (Stage 9): each change a small form of its own, a rule between them; a name's own words under it. */
+/* Your exercises (Stage 9): each change a small form of its own, a rule between them. A small line under a
+   lift's name is a row of its own, and wraps before it widens its column. */
 .own-form { display: grid; gap: 12px; }
 .own-form + .own-form { padding-top: 16px; border-top: 1px solid var(--line); }
-.own-aliases { display: block; margin-top: 2px; color: var(--text-2); font-weight: 400; }
+.own-aliases { display: block; flex-basis: 100%; max-width: 34em; margin-top: 2px; color: var(--text-2); font-weight: 400; }
 ul.import-own { display: grid; gap: 4px; }
 .map-names .own-controls { display: grid; gap: 6px; margin-top: 6px; }
 @media (max-width: 719.98px) {

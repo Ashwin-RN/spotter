@@ -66,7 +66,7 @@
     {% for f in meal.entries %}
     {% set served, note, macros, source = serving_words(f), food_note(f), macro_line(f, day_holds_macros), source_line(f) %}
     <li><span class="entry-name">{{ food_name(f) }}</span> <span>{{ f.kcal|show("kcal") }}</span>
-      <small>{% if served or f.portion %}{{ [served, f.portion]|select|join(", ") }}. {% endif %}{% if macros %}{{ macros }}. {% endif %}{{ source }}{% if note %} {{ note }}{% endif %}</small>
+      <small>{% if served or f.portion %}{{ [served, f.portion]|select|join(", ") }}. {% endif %}{% if macros %}{{ macros }}. {% endif %}{{ source }}{% if note %} {{ note }}{% endif %}{% if on_it.in_foods[f.id] %} {{ on_it.in_foods[f.id]|together }}.{% endif %}</small>
       {{ parts.entry_note(f.notes) }}{{ acts("food_entry", f, confirmable(f)) }}</li>
     {% endfor %}
   </ul></details>
@@ -76,6 +76,17 @@
 </div>
 {% endif %}
 </section>
+{% endif %}
+
+{% if on_it.taken %}
+<section class="panel" aria-labelledby="taken-title">{{ rows.head("Taken or done", id="taken-title") }}
+<div class="list took">
+  {% for t in on_it.taken %}
+  <details><summary><b>{{ t.much|together }}</b> <span>{{ t.name }}{% if t.line %} <small>{{ t.line|together }}</small>{% endif %}</span></summary><div class="inside">
+    {% if t.facts %}<dl class="facts">{% for f in t.facts %}{{ rows.fact(f.name, f.says|together, "Estimated" if f.estimated else "") }}{% endfor %}</dl>{% endif %}
+    {{ parts.entry_note(t.notes) }}{{ way_out("taken", t.id) }}</div></details>
+  {% endfor %}
+</div></section>
 {% endif %}
 
 {% if day.sessions or no_details %}

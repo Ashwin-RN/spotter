@@ -656,7 +656,7 @@ def _since(m, want: Want, done: list[tuple[date, str]], noun: str) -> list[Read]
 
 def worked(lifted: Iterable[tuple[date, str]]) -> list[tuple[date, str]]:
     """Each day a muscle was worked, once for each lift that works it. lifted: _lifted's."""
-    return [(day, muscle) for day, lift in lifted for muscle in exercises.MUSCLES.get(rules.linked_lift(lift), ())]
+    return [(day, muscle) for day, lift in lifted for muscle in rules.works(lift).muscles]
 
 
 def since(m, want: Want) -> list[Read]:

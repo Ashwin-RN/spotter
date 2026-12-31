@@ -76,6 +76,7 @@ import re
 import unicodedata
 from datetime import date, datetime, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal, localcontext
+from typing import NamedTuple
 
 from app import exercises, formatting
 
@@ -559,13 +560,16 @@ def _places(text: str) -> list[str]:
 class OwnExercise:
     """One of a person's own exercises, as the matcher and the facts read it. records: what a set of an own lift
     records (exercise_v2.RECORDS), None for cardio. linked: the shared exercise's name it is a kind of, or None.
-    hidden: retired by its person, never matched, still read."""
+    hidden: retired by its person, never matched, still read. muscles: what was given of what it works, as Works holds it.
+    given: who gave them, SAID or ESTIMATE, None when nobody did."""
     id: int
     name: str
     kind: str
     records: str | None
     linked: str | None
     hidden: bool
+    muscles: dict[str, float] = field(default_factory=dict)
+    given: str | None = None
 
 
 @dataclass(frozen=True)
@@ -618,6 +622,39 @@ def linked_lift(name) -> str | None:
         return None
     row = own_row(name)
     return row.linked if row is not None else name
+
+
+SAID, ESTIMATE = "said", "estimate"  # who gave the muscles of an own lift: its person, or their assistant, which worked them out
+
+
+class Works(NamedTuple):
+    """What a lift works. muscles: {a muscle: what a set counts for it}, the main ones first. estimated: an assistant worked them
+    out. of: the listed lift they come from, for one of the person's own."""
+    muscles: dict[str, float]
+    estimated: bool = False
+    of: str | None = None
+
+
+def works(name) -> Works:
+    """The one rule of what a lift works: what the person said of their own, else what the listed lift it is a kind of works, else
+    what their assistant estimated, else nothing is known. Read when it is asked, and kept on no set, so a correction puts every
+    past set right."""
+    row, listed = own_row(name), linked_lift(name)
+    if row is not None and row.given == SAID:
+        return Works(row.muscles)
+    if listed in exercises.MUSCLES:
+        return Works(exercises.MUSCLES[listed], of=listed if row is not None else None)
+    if row is not None and row.given == ESTIMATE:
+        return Works(row.muscles, estimated=True)
+    return Works({})
+
+
+def region(name) -> str | None:
+    """The part of the body a lift trains: its first main muscle's, but the whole body for a carry or a kind of one."""
+    whole = "full_body"
+    if exercises.REGIONS.get(linked_lift(name)) == whole:
+        return whole
+    return next((exercises.REGION_OF[muscle] for muscle in works(name).muscles), None)
 
 
 def _own_hit(text, names) -> str | None:

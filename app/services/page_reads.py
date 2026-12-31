@@ -1453,7 +1453,7 @@ def _lift(m: _Moment, name: str) -> Read:
 
 
 def _muscle_weights(exercise: str) -> list[tuple[str, float]]:
-    return list(exercises.MUSCLES.get(rules.linked_lift(exercise), {}).items())
+    return list(rules.works(exercise).muscles.items())
 
 
 # ------------------------------------------------ a goal
@@ -1610,8 +1610,17 @@ def _in_none(m: _Moment, text: str, one: bool, lift: str) -> str:
     return f"{text} of {m.called(lift)}, {whose}, {'has no muscle listed, so it is' if one else 'have no muscle listed, so they are'} in none."
 
 
-def _sets_in_none(m: _Moment) -> tuple[str, ...]:
-    return tuple(_in_none(m, _sets_text(m, x["sets"]), x["sets"] == 1, x["name"]) for x in m.areas()["no_muscle"])
+def _by_a_guess(m: _Moment, lifts: Iterable[str]) -> tuple[str, ...]:
+    """Of the lifts in a sum by muscle, those that stand there by an estimate, in 1 sentence: their sets are what the person did."""
+    names = [m.called(x) for x in dict.fromkeys(lifts) if rules.works(x).estimated]
+    return (f"Which muscles {_list(names)} {'works' if len(names) == 1 else 'work'} is estimated by your AI.",) if names else ()
+
+
+def _beside_muscles(m: _Moment) -> tuple[str, ...]:
+    """What the sets by muscle of the period do not say of themselves: those in none, and which stand there by an estimate."""
+    held = m.areas()
+    return (*(_in_none(m, _sets_text(m, x["sets"]), x["sets"] == 1, x["name"]) for x in held["no_muscle"]),
+            *_by_a_guess(m, held["done"]))
 
 
 def _figure(m: _Moment, muscles: dict, name: str = "muscles", of: str | None = None, more: tuple[str, ...] = ()) -> Read:
@@ -1632,7 +1641,7 @@ def _muscles(m: _Moment, *, alone: bool) -> Read:
     muscles = m.areas()["muscles"]
     if not m.whole_history["sessions"]:
         return _empty(m, "muscles")
-    return _figure(m, muscles, more=_sets_in_none(m) if alone else ())
+    return _figure(m, muscles, more=_beside_muscles(m) if alone else ())
 
 
 def _sets_text(m: _Moment, n) -> str:
@@ -1704,7 +1713,7 @@ def _set_notes(m: _Moment, *, body_page: bool) -> tuple[str, ...]:
     if body_page and done:
         none = [a["area"] for a in held["areas"] if not a["sets"] and a["area"] != "neck"]
         says.append((f"No sets logged for {_list(none)}. " if none else "") + "One set can count for more than one of these.")
-    says += [*_sets_in_none(m), *filter(None, [_no_warm_ups(held["warm_ups"]).strip()])]
+    says += [*_beside_muscles(m), *filter(None, [_no_warm_ups(held["warm_ups"]).strip()])]
     if any(x["moved"]["now"] and x["moved"]["then"] for a in done for x in a["lifts"]):
         says.append(_windows_words(m))
     return tuple(says)
@@ -1720,7 +1729,7 @@ def _area(m: _Moment, name: str) -> list[Read]:
         return [_empty(m, name)]
     out = [_read(m, name, (_area_words(m, row, whole=True),))]
     if every:
-        out.append(_figure(m, m.areas()["muscles"], f"muscles:{name}", of=name, more=_sets_in_none(m)))
+        out.append(_figure(m, m.areas()["muscles"], f"muscles:{name}", of=name, more=_beside_muscles(m)))
     for tape in tapes:
         word = rules.link_name(tape["kind"])
         out.append(_read(m, word, series=m.line(word), of=name))
@@ -2520,6 +2529,9 @@ def _one_way(m: _Moment, want: Want, told: str | None = None) -> Read:
                 m.s, m.user, measure, m.start, m.last, today=m.today)]
             none = next((g["share"] for g in held["groups"] if g["key"] is None), None)
             says += [f"That is {none}% of the {thing}."] if none else []
+            amount = compare._field(measure).value
+            says += _by_a_guess(m, (row["exercise"] for row in compare.rows(m.s, m.user, measure, m.start, m.last, today=m.today)
+                                    if amount(row)))
     elif how == "weekday":
         for g in held["groups"]:
             label = g["key"].capitalize()
@@ -2867,7 +2879,8 @@ def _review_reads(m: _Moment, names: list[str], led: bool, page: bool) -> list[R
             read = replace(read, series=None, groups=None)
         elif said and name == "weight":
             read = replace(read, series=m.weight_line())
-        out.append(replace(read, says=()) if said and (at < pieces.PICKED or not page) else read)
+        unsaid_there = _by_a_guess(m, m.areas()["done"]) if name == "muscles" else ()
+        out.append(replace(read, says=unsaid_there) if said and (at < pieces.PICKED or not page) else read)
     return out
 
 
