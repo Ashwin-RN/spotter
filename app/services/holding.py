@@ -75,7 +75,7 @@ def figures(s, row) -> dict[int, float]:
 
 def words_of(s, rows: list) -> dict[int, str]:
     """{the id of each row: in_words of it}, for rows of one person and table."""
-    return {at: _in_words(each) for at, each in _held(s, rows).items()}
+    return {at: _in_words(each) for at, each in of_rows(s, rows).items()}
 
 
 def in_words(s, row) -> str:
