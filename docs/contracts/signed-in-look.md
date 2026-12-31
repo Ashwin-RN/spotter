@@ -80,3 +80,5 @@ The other signed-in pages keep the look they had. No migration, no new package.
 **30 December 2026, a warm-up set** is filled as the others are, and still half as high. This replaces the outline of decision 21.
 
 **31 December 2026, a page more: "What you track", `/tracked`,** with Progress lit in the tabs. A row is a thing: its name, its figure with the day or the week it is of, and 7 places, the last one today. A block is a day's sum, a mark at a height a reading, a flat line a day with nothing logged, a torn end a day that is not all known. The dashed line is the target of a day, an outline what is left of today, stripes what is past a limit, and a bar over the blocks a target for a week. It has no form and no button. `drawn.strip` draws it.
+
+**31 December 2026, the way to it:** the last panel of Progress is 1 row, "What you track" with how many rows that page has. On an empty Progress it is a line and no panel, and with nothing tracked it says no 0. It points to the right, as it leads to a page, where a row that opens points down.

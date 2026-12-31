@@ -205,7 +205,7 @@ from app.services import goals as goal_rules, owner as owner_service, programs, 
 from app.services import import_parts, spells, targets as amounts_kept
 from app.services import looks, memory, own_looks, wants as kept_wants
 from app.services.routines import page_read as routine_page_read
-from app.tracked_web import tracked_page
+from app.tracked_web import count as tracked_count, tracked_page
 from app.wants import QUESTIONS, Question
 
 log = logging.getLogger("spotter")
@@ -4971,7 +4971,7 @@ async def progress_page(request: Request) -> Response:
                 time_frame=span, framed=framed,
                 weight_frames=frame_links("/progress", "weight", "body-weight", span, WEIGHT_FRAME),
                 today=today, trends=None if failed(trends) else trends, activities=activities,
-                training_weeks=await _db(trend_rules.training_weeks, user.id, today),
+                training_weeks=await _db(trend_rules.training_weeks, user.id, today), tracks=await _db(tracked_count, user.id),
                 fastest=fastest_in_miles(activities, units))
 
 

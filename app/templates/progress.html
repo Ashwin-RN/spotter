@@ -29,12 +29,15 @@
   {% call rows.row("Calories to keep your weight", words="Not known yet") %}<p class="note">{{ trends.maintenance_note or "Not enough logged yet for an estimate." }}</p>{% endcall %}
   {% endif %}
 {% endmacro %}
+{# The last row: it leads to every thing they track, where the others open. On a page with nothing on it, it is no panel and says no 0. #}
+{% set tracked = rows.go("What you track", "/tracked", tracks|show("count") if tracks else none) %}
 {% if not (bw or cal or lifts or activities or trained or only) %}
 {% if not unread %}
 {% call rows.hello("wave", "Your progress shows here", "Log your weight, lifts, food or cardio. Each gets its own graph.") %}
 <a class="first" href="/today">Go to Today</a>
 {% endcall %}
 {% endif %}
+<nav class="list to-tracked" aria-label="What you track">{{ tracked }}</nav>
 {% else %}
 <div class="board">
 {# Body weight over the time asked for (contract time-frames.md). The figure is the latest weigh-in. #}
@@ -141,6 +144,7 @@
 </div>
 </section>
 {% endif %}
+<section class="panel whole to-tracked" aria-labelledby="to-tracked-title"><h2 class="sr" id="to-tracked-title">What you track</h2><div class="list on">{{ tracked }}</div></section>
 </div>
 {% endif %}
 {% endblock %}
