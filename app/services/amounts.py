@@ -513,6 +513,16 @@ def _kept(s, user, today: date, key: tuple, read):
     return fields.kept(s, user, today, ("amounts", *key), read)
 
 
+def _roots(s, user, today: date) -> Mapping[int, int]:
+    """things.roots, read once for an answer, however many things it is about."""
+    return _kept(s, user, today, ("roots",), lambda: things.roots(s, user.id))
+
+
+def _same(s, user, thing: Thing, today: date) -> set[int]:
+    """Every thing that is read as this one, by their ids, itself too."""
+    return {each for each, root in _roots(s, user, today).items() if root == thing.id}
+
+
 def load(s, user, first_: date | None, last: date | None, today: date | None = None) -> Iterable[Mapping]:
     """fields.Area's loader: a row for each amount of a live entry, by day, then as they were written. Not of a deleted thing."""
     today = today or users.today_for(user)
@@ -593,7 +603,7 @@ class ByDay(NamedTuple):
 
 def _asked(s, user, thing: Thing, first_: date, last: date, today: date, food: bool) -> tuple[str, list[Mapping]]:
     """(the name a thing is read by, the rows of load that count for it). food: as by_day has it."""
-    name = s.get(Thing, things.roots(s, user.id)[thing.id]).name
+    name = s.get(Thing, _roots(s, user, today)[thing.id]).name
     return name, [row for row in load(s, user, first_, last, today)
                   if row["thing"] == name and (food or row["kind"] != fitness_store.kind_of(FoodLog))]
 
@@ -615,7 +625,7 @@ def _counted_from(s, user, thing: Thing, today: date) -> list[tuple[date, bool]]
             PlanGoal.user_id == PlanChange.user_id, PlanGoal.id == PlanChange.entry_id)).where(
             PlanChange.user_id == user.id, PlanChange.kind == PlanGoal.public_kind, PlanChange.field == things.COUNTS).order_by(PlanChange.id.desc())).all()
     changes = _kept(s, user, today, (things.COUNTS,), read)
-    mine = {*things.joined_to(s, thing)} if changes else ()
+    mine = _same(s, user, thing, today) if changes else ()
     food, latest, since = in_food(thing), date.max, {}
     for thing_id, day, was in changes:
         if thing_id in mine:
@@ -644,10 +654,13 @@ def of_days(s, user, thing: Thing, first_: date, last: date, today: date) -> ByD
 
 def count_by_day(s, user, thing: Thing, first_: date, last: date, today: date) -> ByDay:
     """How many of a thing were taken or done, by every name read as it."""
+    def read():
+        return s.execute(select(Tally.thing_id, Tally.date, Tally.value).where(*_between(Tally, user.id, first_, last, today)).order_by(Tally.id)).all()
     held: dict[date, list] = {}
-    for on, count in s.execute(select(Tally.date, Tally.value).where(
-            *_between(Tally, user.id, first_, last, today), Tally.thing_id.in_(things.joined_to(s, thing))).order_by(Tally.id)):
-        held.setdefault(metrics.on_or_before(on, today), []).append((count, False))
+    mine = _same(s, user, thing, today)
+    for thing_id, on, count in _kept(s, user, today, ("counts", first_, last), read):
+        if thing_id in mine:
+            held.setdefault(metrics.on_or_before(on, today), []).append((count, False))
     return ByDay({day: Total(whole.added(some), 0) for day, some in sorted(held.items())}, days.growing(s, user.id, first_, last, today))
 
 
@@ -665,6 +678,7 @@ def added(s, user, thing: Thing, on: date, new: list, today: date) -> tuple[whol
 def by_day(s, user, thing: Thing, first_: date, last: date, today: date | None = None, *, food: bool) -> ByDay:
     """food: whether it is added up from food too. A day counts when each entry the thing is asked of has a figure for it: of what was
     taken those that hold it, of food every one. With food asked, the day's food has to be whole as well."""
+    from app.services import fields  # here: its areas load what is read from modules such as this one
     today = today or users.today_for(user)
     name, asked = _asked(s, user, thing, first_, last, today, food)
     eaten = _foods_by_day(s, user, first_, last, today) if food else {}
@@ -672,7 +686,7 @@ def by_day(s, user, thing: Thing, first_: date, last: date, today: date | None =
     for row in asked:
         rows.setdefault(metrics.on_or_before(row["date"], today), []).append(row)
     sums = {day: totals(rows[day], eaten.get(day, 0)).get(name, Total(whole.Sum(), eaten.get(day, 0))) for day in sorted(rows)}
-    counted = days.food(s, user.id, first_, last, today) if food else days.growing(s, user.id, first_, last, today)
+    counted = fields.food_days(s, user.id, first_, last, today) if food else days.growing(s, user.id, first_, last, today)
     left = {day: NOT_ALL_KNOWN for day, total in sums.items() if total.held.without or total.unsaid}
     if food:
         left |= {day: day_rules.NOT_OVER if day == today else day_rules.NONE_LOGGED

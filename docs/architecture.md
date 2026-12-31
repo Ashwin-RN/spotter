@@ -110,7 +110,7 @@ A short page each: what is running, how it works step by step, why, and how to a
 ## What a person takes, and what holds it
 
 `write_log` takes it as kind `taken`, a time something was taken, and kind `thing`, something to track. `read_log` and its card give it by the day,
-and `get_data` in 3 areas: `taken`, `amounts` and `things`. The rules are in `app/services/`: `taken.py`, `tracked.py`, `things.py` and `amounts.py`.
+and `get_data` in 3 areas: `taken`, `amounts` and `things`. The rules are in `app/services/`: `taken.py`, `tracked.py`, `things.py` and `amounts.py`. `tracking.py` says what a person tracks, with the figures of the last 7 days.
 
 | Table | A row is |
 |---|---|

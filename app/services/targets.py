@@ -176,7 +176,8 @@ def _kept(s, rows: Iterable[PlanGoal]) -> _Kept:
     rows = sorted(rows, key=lambda row: (row.status == "open", row.id))
     own = [row for row in rows if row.thing_id is not None]
     roots = things.roots(s, own[0].user_id) if own else {}
-    known = {row.id: _of_thing(row, s.get(Thing, roots[row.thing_id])) for row in own}
+    named = {thing.id: thing for thing in s.scalars(select(Thing).where(Thing.id.in_({roots[row.thing_id] for row in own})))} if own else {}
+    known = {row.id: _of_thing(row, named[roots[row.thing_id]]) for row in own}
     named = {known[row.id].column if row.id in known else details.load(row.details)["of"]: row for row in rows}
     return _Kept(named, {**OF, **{name: known[row.id] for name, row in named.items() if row.id in known}} if known else OF)
 
