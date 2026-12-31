@@ -129,8 +129,17 @@
 <section class="panel whole" aria-labelledby="look-title"><h2 id="look-title">Your look</h2>
 <p class="note">For the cards in your chats and for these pages. Your AI can change it too: "make my card green".</p>
 {{ saved_at(cards.look) }}
+{# A look in the person's own words is written by their AI. Its row is there whether it can be drawn or not, and a row it wins over says so. #}
+{% macro won(field) %}{% if field in won_over %}<p class="note">Your own look decides this. What you pick here shows once that look is off.</p>{% endif %}{% endmacro %}
 <div class="list in-columns" id="{{ cards.look }}">
-  <details{% if look_refused == "colour" %} open{% endif %}><summary><span>Colour</span> <em>{{ "Your own" if look.colour else "Standard" }}<i class="swatch{% if not look.colour %} two{% endif %}"></i></em></summary><div class="inside">
+  {% if own_fits is not none %}
+  {% call rows.row("Your own look", words="On" if own_fits else "Cannot be drawn") %}
+    <p class="note">{% if own_fits %}Your AI made it with you. This page never wears it, so you can always read it. To change it, tell your AI.{% else %}You see Spotter's own look for now. Ask your AI to mend yours, or take it off.{% endif %}</p>
+    {% call look_form(look_off) %}<div class="form-actions"><button class="primary">Take it off</button></div>{% endcall %}
+  {% endcall %}
+  {% endif %}
+  <details{% if look_refused == "colour" %} open{% endif %}><summary><span>Colour</span> <em>{% if "colour" in won_over %}Your own look{% else %}{{ "Your own" if look.colour else "Standard" }}<i class="swatch{% if not look.colour %} two{% endif %}"></i>{% endif %}</em></summary><div class="inside">
+    {{ won("colour") }}
     {% call look_form("colour") %}
       <fieldset class="choices">
         <legend class="sr">Colour</legend>
@@ -155,7 +164,8 @@
     {% endcall %}
   {% endcall %}
   {% for row in look_rows %}
-  {% call rows.row(row.name, words=row.set_to, open=row.refused) %}
+  {% call rows.row(row.name, words="Your own look" if row.field in won_over else row.set_to, open=row.refused) %}
+    {{ won(row.field) }}
     {% call look_form(row.field) %}
       <fieldset class="choices">
         <legend class="sr">{{ row.name }}</legend>
@@ -168,7 +178,7 @@
   {% endcall %}
   {% endfor %}
 </div>
-{% if not look.standard %}{% call look_form(look_back) %}<div class="form-actions"><button class="primary">Back to the standard look</button></div>{% endcall %}{% endif %}
+{% if not look.standard or own_fits is not none %}{% call look_form(look_back) %}<div class="form-actions"><button class="primary">Back to the standard look</button></div>{% endcall %}{% endif %}
 </section>
 {% endif %}
 
