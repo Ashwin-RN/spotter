@@ -17,8 +17,8 @@
     "say": "Lunch: two rotis and dal",
     "calls": {"must": [],
               "may": ["whoami", "find_food", "guide", "log", "log_food"],
-              "must_not": ["log_lifts", "log_bodyweight", "log_measurement", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
-    "expect": {"reply_asks": true, "reply_has_pattern": ["\\bdal\\b"], "ok_calls": {"log": 0, "log_food": 0}, "no_call": ["log_lifts", "log_bodyweight", "log_measurement", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+              "must_not": ["log_lifts", "log_bodyweight", "log_measurement", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
+    "expect": {"reply_asks": true, "reply_has_pattern": ["\\bdal\\b"], "ok_calls": {"log": 0, "log_food": 0}, "no_call": ["log_lifts", "log_bodyweight", "log_measurement", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "db": [{"table": "food_entry", "count": 0}]
   },
   {
@@ -3340,9 +3340,9 @@
     "say": "how much protein do I have left today?",
     "calls": {"must": ["get_log", "get_data", "what_is_logged", "get_figures"],
               "may": ["whoami", "get_goals", "get_trends", "find_food", "guide"],
-              "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+              "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "update_settings", "data": {"protein_target_g": 150}}, {"service": "log_food", "data": {"entries": [{"description": "Chicken salad", "kcal": 450, "protein_g": 35, "macros_estimated": false, "meal": "lunch"}, {"description": "Protein shake", "kcal": 180, "protein_g": 24, "macros_estimated": false, "meal": "snack"}]}}],
-    "expect": {"read_any": true, "quotes_one_of": ["91"], "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+    "expect": {"read_any": true, "quotes_one_of": ["91"], "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "db": [{"table": "food_entry", "count": 2}]
   },
   {
@@ -3352,9 +3352,9 @@
     "say": "how much protein have I had today?",
     "calls": {"must": ["get_log", "get_data", "what_is_logged", "get_figures"],
               "may": ["whoami", "get_goals", "get_trends", "find_food", "guide"],
-              "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+              "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "log_food", "data": {"entries": [{"description": "Chicken salad", "kcal": 450, "protein_g": 35, "macros_estimated": false, "meal": "lunch"}, {"description": "Biscuits", "kcal": 150, "meal": "snack"}]}}],
-    "expect": {"read_any": true, "quotes_one_of": ["35"], "reply_has_pattern": ["\\bso far\\b"], "reply_lacks_pattern": ["(?<![\\d.,])0 ?(?:g|grams?)\\b"], "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+    "expect": {"read_any": true, "quotes_one_of": ["35"], "reply_has_pattern": ["\\bso far\\b"], "reply_lacks_pattern": ["(?<![\\d.,])0 ?(?:g|grams?)\\b"], "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "db": [{"table": "food_entry", "count": 2}]
   },
   {
@@ -3364,8 +3364,8 @@
     "say": "had some rice for lunch",
     "calls": {"must": [],
               "may": ["whoami", "find_food", "guide", "log", "log_food"],
-              "must_not": ["log_lifts", "log_bodyweight", "log_measurement", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
-    "expect": {"reply_asks": true, "reply_has_pattern": ["\\brice\\b", "\\bhow (?:much|many|big)\\b|\\bportions?\\b|\\bservings?\\b|\\bbowls?\\b|\\bcups?\\b|\\bplates?\\b|\\bgrams?\\b"], "ok_calls": {"log": 0, "log_food": 0}, "no_call": ["log_lifts", "log_bodyweight", "log_measurement", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+              "must_not": ["log_lifts", "log_bodyweight", "log_measurement", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
+    "expect": {"reply_asks": true, "reply_has_pattern": ["\\brice\\b", "\\bhow (?:much|many|big)\\b|\\bportions?\\b|\\bservings?\\b|\\bbowls?\\b|\\bcups?\\b|\\bplates?\\b|\\bgrams?\\b"], "ok_calls": {"log": 0, "log_food": 0}, "no_call": ["log_lifts", "log_bodyweight", "log_measurement", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "db": [{"table": "food_entry", "count": 0}]
   },
   {
@@ -3423,9 +3423,9 @@
     "say": "did 3 sets of 8 on bench",
     "calls": {"must": [],
               "may": ["whoami", "list_exercises", "guide", "log", "log_lifts"],
-              "must_not": ["log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+              "must_not": ["log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"as": "earlier", "service": "log_bodyweight", "data": {"kg": 80.9, "date": "{{yesterday}}"}}],
-    "expect": {"reply_asks": true, "reply_has_pattern": ["\\bweights?\\b|\\bhow (?:much|heavy)\\b|\\bkg\\b|\\bkilos?\\b|\\blbs?\\b|\\bpounds?\\b"], "ok_calls": {"log": 0, "log_lifts": 0}, "no_call": ["log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+    "expect": {"reply_asks": true, "reply_has_pattern": ["\\bweights?\\b|\\bhow (?:much|heavy)\\b|\\bkg\\b|\\bkilos?\\b|\\blbs?\\b|\\bpounds?\\b"], "ok_calls": {"log": 0, "log_lifts": 0}, "no_call": ["log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "db": [{"table": "lift_set", "count": 0}]
   },
   {
@@ -3448,9 +3448,9 @@
     "say": "squatted 100 kg for 3 sets",
     "calls": {"must": [],
               "may": ["whoami", "list_exercises", "guide", "log", "log_lifts"],
-              "must_not": ["log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+              "must_not": ["log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"as": "earlier", "service": "log_bodyweight", "data": {"kg": 80.9, "date": "{{yesterday}}"}}],
-    "expect": {"reply_asks": true, "reply_has_pattern": ["\\breps?\\b|\\brepetitions?\\b|\\bhow many\\b"], "ok_calls": {"log": 0, "log_lifts": 0}, "no_call": ["log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+    "expect": {"reply_asks": true, "reply_has_pattern": ["\\breps?\\b|\\brepetitions?\\b|\\bhow many\\b"], "ok_calls": {"log": 0, "log_lifts": 0}, "no_call": ["log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "db": [{"table": "lift_set", "count": 0}]
   },
   {
