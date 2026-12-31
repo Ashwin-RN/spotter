@@ -25,14 +25,18 @@ from typing import NamedTuple
 
 from sqlalchemy import and_, func, select
 
-from app import day_rules, fitness_store, metrics, pieces, rules, users, whole
+from app import day_rules, fitness_store, formatting, metrics, pieces, rules, users, whole
 from app.fitness_store import FoodLog
 from app.services import common, days, things
 from app.thing_store import SAID, Amount, Tally, Thing, amounts_of, link, replace, replace_each, said
 from migrations.things_v1 import MOST, SOURCES
 
 NONE = "none"  # the source of an amount nobody knows
+KNOWN_FROM = tuple(source for source in SOURCES if source != NONE)
 ESTIMATED = ("web", "estimate")  # the sources a sum counts as estimated
+# What each number of a call is, for whoever sends it again.
+ASKED = {"amount": " as a number alone, such as 200.", "per": ", how many the label's amount is for, such as 2.",
+         "count": ", how many they took, such as 2."}
 NOT_ALL_KNOWN = "not every amount known"  # why a day is in no average of a thing, beside the whys of day_rules
 # What is added up, a thing that happened on a day, and what each is called: its own words, or the thing that was taken.
 ENTRIES = {FoodLog: FoodLog.description, Tally: Tally.thing_id}
@@ -64,13 +68,16 @@ class Wrote(NamedTuple):
 
 # ---------------------------------------------------------------- writing
 
-def _figure(value, field: str, name: str, *, above: bool = False) -> tuple[float | None, dict | None]:
-    """A number the database takes, as it was sent."""
+def _figure(value, field: str, name: str | None = None, *, above: bool = False) -> tuple[float | None, dict | None]:
+    """A number the database takes, as it was sent. field: its name in the call, one of ASKED. name: of the thing it is of. above: 0
+    is refused too."""
     held = rules.to_float(value)
     if held is None or not 0 <= held <= MOST or above and held == 0:
-        return None, rules.error(
-            "out_of_range", f"{rules.quote(name)}: {field} '{rules.quote(value)}' is not a number {'above' if above else 'from'} 0 "
-                            f"and at most {MOST}.", f"Send {field} as such a number. {things.WROTE_NOTHING}")
+        most = formatting.show(MOST, "count")
+        ends = f"from 0 to {most}" if not above else f"up to {most}" if held is not None and held > MOST else "above 0"
+        at = "" if name is None else f"{rules.quote(name)}: "
+        return None, rules.error("out_of_range", f"{at}{field} '{rules.quote(value)}' is not a number {ends}.",
+                                 f"{things.WROTE_NOTHING} Send {field}{ASKED[field]}")
     return held, None
 
 
@@ -82,18 +89,21 @@ def _times(row, told: Told, count: float) -> tuple[float | None, float]:
 
 def _known(told: Told, unit: str, row, count: float) -> tuple[dict | None, dict | None]:
     """The columns of a figure: its value in the thing's unit, and the figure as it was said."""
-    figure, err = _figure(told.value, "value", told.name)
+    figure, err = _figure(told.value, "amount", told.name)
     per, count = _times(row, told, count)
     per, wrong = (None, None) if per is None else _figure(per, "per", told.name, above=True)
     if err or wrong:
         return None, err or wrong
-    words, no_unit = things.line(told.unit, "unit")
+    words, no_unit = things.amount_unit(told.unit, told.name)
     held, err = (None, no_unit) if no_unit else things.in_unit(figure, words, unit)
     if err:
-        return None, {**err, "message": f"{rules.quote(told.name)}: {err['message']}"}
+        return None, err if no_unit else {
+            **err, "message": f"{rules.quote(told.name)} is kept in {rules.quote(unit)}. {err['message']}",
+            "fix": f"{things.WROTE_NOTHING} If you know the conversion for {rules.quote(told.name)}, send the result in "
+                   f"{rules.quote(unit)}, from: estimate. Otherwise ask for the amount in {rules.quote(unit)}."}
     if per is not None:
         held = held / Decimal(str(per)) * Decimal(str(count))
-    value, err = _figure(float(held), "value", told.name)
+    value, err = _figure(float(held), "amount", told.name)
     return (None, err) if err else (dict(value=value, said_value=figure, said_unit=words, said_per=told.per), None)
 
 
@@ -103,11 +113,12 @@ def _worked_out(s, row, told: Told, count: float) -> tuple[tuple[Thing, dict] | 
     at = rules.quote(told.name)
     source = NONE if told.value is None else told.source
     if source not in SOURCES:
-        return None, rules.error("invalid_field", f"{at}: source '{rules.quote(told.source)}' is not one of {', '.join(SOURCES)}.",
-                                 f"Send source: {', '.join(SOURCES)}. {things.WROTE_NOTHING}")
+        return None, rules.error("invalid_field", f"{at}: from '{rules.quote(told.source)}' is not one of {', '.join(SOURCES)}.",
+                                 f"{things.WROTE_NOTHING} Send from as one of them.")
     if source == NONE and told.value is not None:
-        return None, rules.error("invalid_field", f"{at}: source is {NONE} exactly when no value is known.",
-                                 f"Send a value with where it is from, or source {NONE} alone. {things.WROTE_NOTHING}")
+        return None, rules.error("invalid_field", f"{at}: an amount came with from: {NONE}, which means not known.",
+                                 f"{things.WROTE_NOTHING} Send the amount with from ({', '.join(KNOWN_FROM[:-1])} or "
+                                 f"{KNOWN_FROM[-1]}), or from: {NONE} with no amount.")
     thing = things.named(s, row.user_id, told.name, things.SUBSTANCE)
     if thing is None:
         thing, err = things.make(s, row.user_id, told.name, things.SUBSTANCE, told.unit)
@@ -122,9 +133,9 @@ def _write(s, row, told: Iterable[Told], count: float, by: str | None, over: boo
     another or by word that none is known. No figure alone never replaces one: it may be only a field nobody filled in."""
     kept, elsewhere, sent = [], [], []
     if isinstance(row, Thing) and row.sort != things.OWN:
-        return None, rules.error("cannot_hold", f"{rules.quote(row.name)} is held by others and holds nothing itself.",
-                                 f"Give what was taken or eaten. {things.WROTE_NOTHING}")
-    _, err = _figure(count, "count", "How many")
+        return None, rules.error("cannot_hold", f"{rules.quote(row.name)} is what a food or a pill holds, so it holds nothing itself.",
+                                 f"{things.WROTE_NOTHING} Put holds on the food or on what they took.")
+    _, err = _figure(count, "count")
     if err:
         return None, err
     for one in told:
@@ -138,15 +149,15 @@ def _write(s, row, told: Iterable[Told], count: float, by: str | None, over: boo
     roots = things.roots(s, row.user_id)
     two = things.twice(roots, [thing.id for thing, *_ in sent])
     if two:
-        return None, rules.error("sent_twice", f"{rules.quote(s.get(Thing, two[1]).name)} was sent twice.",
-                                 f"Send it once. {things.WROTE_NOTHING}")
+        return None, rules.error("sent_twice", f"{rules.quote(s.get(Thing, two[1]).name)} was sent twice for one entry.",
+                                 f"{things.WROTE_NOTHING} Send it once. Add the amounts only if they are separate parts of the total.")
     new = {roots[thing.id]: (thing, columns, replaces) for thing, columns, replaces in sent}
     held: dict[int, list[Amount]] = {}
     for amount in amounts_of(s, [row])[row.id]:
         held.setdefault(roots[amount.thing_id], []).append(amount)
     if len(held.keys() | new.keys()) > AMOUNTS_MOST:
         return None, rules.error("too_many_amounts", f"One entry holds {AMOUNTS_MOST} amounts at most.",
-                                 f"Send fewer. {things.WROTE_NOTHING}")
+                                 f"{things.WROTE_NOTHING} Send fewer.")
     for root in [*new]:
         there = held.get(root, [])
         known = [amount for amount in there if amount.value is not None]
@@ -189,7 +200,7 @@ def _copied(s, one: Amount, count: float) -> tuple[dict | None, dict | None]:
     """What an entry of count says, by the amount 1 of the thing holds. Its mark and the figure as it was said stay."""
     if one.value is None:
         return said(one), None
-    value, err = _figure(float(Decimal(str(one.value)) * Decimal(str(count))), "value", s.get(Thing, one.thing_id).name)
+    value, err = _figure(float(Decimal(str(one.value)) * Decimal(str(count))), "amount", s.get(Thing, one.thing_id).name)
     return (None, err) if err else ({**said(one), "value": value}, None)
 
 
