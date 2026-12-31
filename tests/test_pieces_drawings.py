@@ -1,5 +1,5 @@
 """T13 (stage 10, the page): the three drawings, app/charts.py's strips_svg, bars_svg and body_figure through their
-partials _strips.html, _bars.html and _figure.html. Data in, markup out: nothing here opens a database or the network, and
+partials _says.html, _bars.html and _figure.html. Data in, markup out: nothing here opens a database or the network, and
 every date is written out."""
 
 import itertools
@@ -38,6 +38,9 @@ def draw():
     env.filters["together"] = charts.together
 
     def call(name, *args, **more):
+        if name == "strips":  # as view.html lays them: what the whole drawing says, then its strips
+            held, first, last = args
+            return parsed("".join(f"<p>{charts.together(said)}</p>" for said in held.says) + str(charts.strips_svg(held.data, first, last, **more)))
         partial = {"areas": "_figure.html"}.get(name, f"_{name}.html")
         return parsed(str(getattr(env.get_template(partial).module, name)(*args, **more)))
 

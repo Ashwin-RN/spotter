@@ -200,7 +200,7 @@ def test_each_way_of_asking_is_one_page_with_everything_on_it_once(site):
             assert next(main.all("h1")).text() == plain(title), show
             ids = {n.attrs["id"] for n in main.all() if "id" in n.attrs}
             assert {d.id for d in drawings} <= ids, (show, "a drawing is left out")
-            text = main.text()
+            text = main.text().replace("The rest of the answer ", "")  # the row that opens what follows its first sentences
             given = words_printed(drawings, lead)
             whole = [as_shown(s, (title, *names), text) for s, names in given]
             for said in whole:

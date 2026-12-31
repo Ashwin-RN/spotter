@@ -6,7 +6,7 @@
 {% import "_parts.html" as parts %}
 {% macro actions(change, csrf_token, back) %}{% if change.edit %}{{ parts.entry_actions(change.kind, change.id, csrf_token, revision=change.revision, back=back) }}{% else %}<span class="entry-actions"><a class="action" href="/entries/{{ change.kind }}/{{ change.id }}/delete?back={{ back|urlencode }}">Delete</a></span>{% endif %}{% endmacro %}
 
-{% macro entries(sections, csrf_token, back, level=2) %}{% for section in sections %}{% if section.heading %}<h{{ level }} class="entry-head">{% if section.href %}<a href="{{ section.href }}">{{ section.heading|together }}</a>{% else %}{{ section.heading|together }}{% endif %}</h{{ level }}>
+{% macro entries(sections, csrf_token, back, level=2) %}{% for section in sections %}{% if section.heading %}<h{{ level }}>{% if section.href %}<a href="{{ section.href }}">{{ section.heading|together }}</a>{% else %}{{ section.heading|together }}{% endif %}</h{{ level }}>
 {% endif %}<ul class="entry-rows">{% for line in section.lines %}
   <li{% if line.place %} id="{{ line.place }}"{% endif %}>{% if line.change %}<details><summary><span class="entry-text">{{ line.text|together }}</span> <span class="change">Change</span></summary>{{ actions(line.change, csrf_token, back) }}</details>{% else %}<p class="entry-text">{{ line.text|together }}</p>{% endif %}</li>{% endfor %}
 </ul>

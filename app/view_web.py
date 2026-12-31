@@ -304,7 +304,6 @@ class _Page:
                 drawing = replace(drawing, says=(*drawing.says, *noted))
             says = (*drawing.says, *(s for r in drawing.data for s in r.says))
             part = {"id": drawing.id, "state": drawing.state, "heading": name, "href": href, "drawing": drawing,
-                    "of_day": bool(name) and all(_day(r) for r in drawing.data),
                     "row": (drawing.id, name, href, says) if name and href and drawing.picture is None and not self.days
                     and not rests else None,
                     "rests": [(r.said if len(rests) > 1 else None, r.rest) for r in rests],

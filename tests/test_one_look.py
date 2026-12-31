@@ -16,10 +16,12 @@ from tests.test_web import client, seam, web_client  # noqa: F401 - fixtures
 TEMPLATES = Path(web.HERE) / "templates"
 STILL_OLD = {"athlete_climbing.html", "athlete_weight_confirm.html", "delete_entry.html", "edit.html", "food_edit.html", "foods.html",
              "import_cap.html", "import_file.html", "memory_notes.html", "own_exercises.html", "owner_accounts.html",
-             "owner_calls.html", "owner_feedback.html", "progress_lift.html", "routines.html", "suspended.html", "view.html"}
+             "owner_calls.html", "owner_feedback.html", "progress_lift.html", "routines.html", "suspended.html"}
 # The pages that are not behind a tab and stand on the new frame, each at an address that draws it.
 MOVED = {"erase_notes.html": "/settings/context?erase=1", "stop_health.html": "/settings/stop-health",
          "delete_account.html": "/settings/delete"}
+# The page a link opens is 1 answer in 1 flow on the page's black: his pick, so it has no panel to hold a heading in.
+FLOWS = {"view.html": "/view"}
 
 
 def standing_on(frame: str) -> set[str]:
@@ -32,11 +34,11 @@ def test_only_the_pages_not_moved_yet_stand_on_the_old_frame():
 
 
 def test_every_page_on_the_new_frame_is_held_here():
-    assert standing_on("signed_in.html") == {"day.html", "progress.html", "goals.html", "settings.html"} | set(MOVED)
+    assert standing_on("signed_in.html") == {"day.html", "progress.html", "goals.html", "settings.html"} | set(MOVED) | set(FLOWS)
 
 
 def test_a_page_on_the_new_frame_loads_its_own_sheet_once_and_never_the_old_one(full):
-    for path in [*pages(), *MOVED.values()]:
+    for path in [*pages(), *MOVED.values(), *FLOWS.values()]:
         r = full.get(path)
         assert r.status_code == 200, path
         assert re.findall(r'<link rel="stylesheet" href="([^"?]+)', r.text) == ["/static/site/signed-in.css"], path
@@ -49,6 +51,12 @@ def test_a_page_not_behind_a_tab_has_one_title_and_a_heading_in_each_panel(full,
     assert len(main.find_all("h1")) == 1
     held = main.find_all("section", "panel")
     assert held and all(panel.find_all("h2") for panel in held)
+
+
+@pytest.mark.parametrize("name", sorted(FLOWS))
+def test_a_page_of_one_flow_has_one_title_and_no_panel(full, name):
+    main = main_of(full.get(FLOWS[name]).text)
+    assert len(main.find_all("h1")) == 1 and main.find_all("section", "panel") == []
 
 
 # A question that takes things away: its address, what keeps them, what takes them.
