@@ -5,6 +5,7 @@ import time
 from dataclasses import replace
 from datetime import timedelta
 from html.parser import HTMLParser
+from pathlib import Path
 
 import pytest
 from sqlalchemy import select
@@ -12,6 +13,8 @@ from sqlalchemy import select
 from app import charts, db, exercises, links, pieces, rules, services, view_web, web, web_auth
 from app.models import Exercise, User
 from app.services import areas, page_reads, usda
+from tests import test_page_rules as page_rules
+from tests.test_css import Sheet
 from tests.test_notes_entries import eat, log_run, log_waist, log_weight
 from tests.test_pieces_areas import Diary, ago
 from tests.test_pieces_reads import ASKS, ask, full
@@ -658,6 +661,29 @@ def test_the_longest_of_everything_in_one_day(site):
     for at in range(3):  # each lift's 20 sets in one line, which says the unit once
         assert f"{40 + at} kg × 5, " + ", ".join(f"{40 + n} × 5" for n in range(at + 3, 60, 3)) in text
     assert len(main.having("class", "change")) == 31  # each food, and the workout once
+
+
+def test_a_name_of_1_long_word_breaks_on_a_phone(site):
+    """A person's own lift with no space in its name, on its day and by itself: every text too wide for the page
+    wraps in it. break-word is not enough: words that stand straight in a flex box keep their full width under it."""
+    client, _, uid, _ = site
+    diary, name = Diary(uid), "W" * 64
+    diary.mine(name)
+    diary.lift(DAY, (name, 140.5, 5), notes="W" * 300)
+    diary.eat(DAY, 100, "W" * 200, "lunch")
+    diary.save()
+    css = Sheet((Path(web.HERE) / "static" / "site" / "signed-in.css").read_text(encoding="utf-8"))
+    for path in (link(uid, "day"), link(uid, name)):
+        [scope] = page_rules.parse(opened(client, path)).find_all("main")
+        for width in page_rules.PHONE_WIDTHS:
+            phone, long = page_rules._at(css, width), 0
+            for node in scope.iter():
+                own = "".join(c for c in node.children if isinstance(c, str)).split()
+                if own and max(map(len, own)) * page_rules._font_px(css, node, phone, width) * page_rules.CHAR_EM > width - 40:
+                    long += 1
+                    assert any(page_rules._set_on(css, n, "overflow-wrap", "anywhere", phone) for n in (node, *node.ancestors())
+                               if n.tag), (width, path, node.tag, node.classes)
+            assert long, path  # the long name was met
 
 
 def test_the_longest_link_with_every_mark_on_it(site):
