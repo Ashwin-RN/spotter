@@ -772,7 +772,7 @@ def _log_food_locked(user_id: int, data: dict, by: str, resolved: dict, again: b
         news, made = holding.news(s, user.id, had)
         whose_figures = [f"{rules.quote(row.description)} has the figures of {formatting.day(e['like'][0].date, today)} (id {e['like'][0].id})."
                          for row, e in zip(rows, checked, strict=True) if "like" in e]
-        held_note = holding.said(*whose_figures, holding.not_known(s, rows), *elsewhere, news).get("note", "")
+        held_note = holding.said(*whose_figures, holding.not_known(s, rows, today), *elsewhere, news).get("note", "")
         out |= {"new": made} if made else {}
         if asking := asked(rows, day):
             out["note"] = asking
@@ -851,7 +851,7 @@ def _added(s, user: User, data: dict, by: str) -> tuple[dict | None, dict | None
     return {"kind": KIND, "ids": [row.id], "duplicate": False, "changed": ["holds"] if wrote.written else [], "entries": [entry_dict(row)],
             "day": day, "summary": f"Nothing more was logged. {holding.start(row.description)} (id {row.id}) holds {held or 'nothing with a figure'}.",
             "links": {"day": links.page("day", date=row.date), "foods": links.page("foods")},
-            **_notes({}, holding.said(holding.not_known(s, [row]), holding.left_out(row, told, wrote.elsewhere), news).get("note", "")),
+            **_notes({}, holding.said(holding.not_known(s, [row], today), holding.left_out(row, told, wrote.elsewhere), news).get("note", "")),
             **({"new": made} if made else {})}, None
 
 

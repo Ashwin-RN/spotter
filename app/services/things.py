@@ -298,10 +298,11 @@ def _held_to(s, thing: Thing) -> dict | None:
         if thing.same_as is None and _with_target(s, thing.user_id, {*joined_to(s, thing)}) else None
 
 
-def food_from(s, user_id: int) -> dict[int, date]:
+def food_from(s, user_id: int, today: date) -> dict[int, date]:
     """{each thing that a food can hold, by what the record shows: the day from which}, by the ids of what they are read as. One kept in a
-    weight, always. Any other from the first day that a food or a pill said how much of it it holds. "Not known" says no such thing."""
-    ends, today = roots(s, user_id), users.today_for(s.get(User, user_id))
+    weight, always. Any other from the first day that a food or a pill said how much of it it holds. "Not known" says no such thing.
+    today: the one its answer began with, so that no answer is of 2 days."""
+    ends = roots(s, user_id)
     out = {id_: date.min for id_, unit in s.execute(select(Thing.id, Thing.unit).where(
         Thing.user_id == user_id, Thing.sort == SUBSTANCE)) if ends[id_] == id_ and unit_key(unit) in IN_MCG}
     for model in (FoodLog, Tally):

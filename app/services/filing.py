@@ -204,7 +204,7 @@ def _own_amount(s, user, data: dict, by: str, row) -> tuple[dict | None, dict | 
         said += f" It was {stood.show(was)}{each} {stands.side(stood.column)}."
     if thing.sort == things.SUBSTANCE:
         said += (" Counts what you take. Food is not counted." if thing.followed != things.IN_FOOD_TOO else
-                 " Counts food and what you take." if thing.id in things.food_from(s, user.id) else
+                 " Counts food and what you take." if thing.id in things.food_from(s, user.id, today) else
                  " Counts what you log of it. Food counts once a food or a pill says how much it holds.")
     news, _ = holding.news(s, user.id, had)
     back = f"To take back both: set_goal as undo has it, then delete_entry, kind thing, entry_id {thing.id}." if thing.id not in had else ""
