@@ -158,3 +158,4 @@ A figure never gives way. The line for who hears a card (`text`) has no most.
 - **`names`:** the weekday of each mark, or "Today", for up to 7 marks. An empty mark at an end then stays.
 - **`goal.name`:** what stands before the goal's words, "Target" for a number to hold each day. With none, it is "Goal".
 - **A line of `get_figures` that adds up by the day has the same signs,** for anything with a target for the day: `targets`, `torn`, `going`, and `names` for up to 7 marks. A mark of a week or a month has none of them.
+- **How much to eat** is drawn when it is named to show, or asked in just those words. Any other question about food draws what was named.
