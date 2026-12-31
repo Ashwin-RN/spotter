@@ -10,8 +10,8 @@
 {% set w = waiting %}
 {{ rows.title("Import", "Settings", "/settings") }}
 {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
-<div class="board">
-<section class="panel whole" aria-labelledby="cap-title">
+<div class="board one import">
+<section class="panel" aria-labelledby="cap-title">
   <h2 id="cap-title">Room for your own exercises</h2>
   <p>{{ w.message }}</p>
   <p class="note">Nothing is imported yet. This preview waits here for 24 hours, with the file's rows and your choices.</p>
