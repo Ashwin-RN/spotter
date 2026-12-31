@@ -3,6 +3,8 @@
 {% extends "signed_in.html" %}
 {% import "_rows.html" as rows %}
 {% block title %}Delete my account · Spotter{% endblock %}
+{# Nothing here is copied or read with a finger, and the page takes an account away, so it needs no script. #}
+{% block scripts %}{% endblock %}
 {% block main %}
 {{ rows.title("Delete my account") }}
 <div class="board one">

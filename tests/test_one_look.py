@@ -131,6 +131,18 @@ def test_the_longest_names_break_and_no_figure_runs_off_a_phone(client):
     assert long  # the sample's longest name was met
 
 
+def test_a_name_of_1_long_word_can_break_where_a_column_would_grow_with_it():
+    """A row of a wide screen's list and a cell of a table take the width of their longest word, and break-word alone leaves it:
+    a saved food of 128 letters ran 700 px past its panel. Seen in a browser, held here by the rule each such place needs."""
+    css = Sheet((Path(web.HERE) / "static" / "site" / "signed-in.css").read_text(encoding="utf-8"))
+    row = '<div class="list"><details><summary><span>W</span> <b>1</b></summary></details></div>'
+    table = '<table class="rows"><tr><td class="lead">W</td><td class="wide-cell">W</td></tr></table>'
+    week = '<table><tr><td class="lead">Mon 16 Nov</td><td data-label="Routine">W</td></tr></table>'
+    for width, markup in ((1280, row), (1280, table), (320, table), (1280, week), (320, week)):
+        named = [n for n in parse(markup).iter() if n.text() == "W" and not n.elements()]
+        assert named and all(rules._set_on(css, n, "overflow-wrap", "anywhere", rules._at(css, width)) for n in named), (width, markup)
+
+
 def test_the_form_that_saves_a_food_waits_closed_at_the_end_of_the_list_and_opens_on_a_refusal(full):
     def fold(page: str):
         [panel] = main_of(page).find_all("section", "panel")
