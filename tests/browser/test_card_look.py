@@ -1060,6 +1060,12 @@ def test_a_goal_among_others_says_what_it_is_and_how_far(deck):
     assert "Weight 79 kg Body weight 75 kg. 4 kg to go. On track" in said_ and said_.endswith("Bench Press Bench Press 100 kg. Nothing logged yet")
 
 
+def test_an_answer_goes_a_little_smaller_to_stay_on_1_line_and_no_further(deck):
+    lines = "e => { const r = document.createRange(); r.selectNodeContents(e); return [new Set([...r.getClientRects()].map(b => Math.round(b.top))).size, parseFloat(getComputedStyle(e).fontSize)]; }"
+    [row_], [longer] = ([f.eval_on_selector("[data-place=answer] > *, [data-place=answer]", lines)] for f in deck([one(answer={"words": w}) for w in ("About 1,800 kcal left", "About 1,800 kcal left of it")]))
+    assert row_[0] == 1 and 36 <= row_[1] < 40 and longer[0] == 2
+
+
 # ================================================================ a new best
 
 @pytest.mark.parametrize("name", ["2 one lift, a new best", "1 meal, and a new best beside it"])

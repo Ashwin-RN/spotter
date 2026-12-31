@@ -25,7 +25,7 @@
 // one only places a mark, and every figure comes with its words. Every word goes in as text, never as markup.
 const places = (() => {
   const SIDE = { under: 'of at most', reach: 'of at least' }; // between a sum and its target
-  const LEAST = 40, SMALLEST = 26, LINES = 2; // px: an answer on 1 line is no smaller than the first, and on more lines no smaller than the second
+  const LEAST = 36, SMALLEST = 26, LINES = 2; // px: an answer on 1 line is no smaller than the first, and on more lines no smaller than the second
 
   /** A number never breaks from the word after it. */
   const kept = text => text.replace(/(\d) (?=\p{L})/gu, '$1\u00a0');
