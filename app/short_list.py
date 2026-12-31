@@ -80,7 +80,7 @@ FIGURES = (
     "The one read for advice, a plan, a why, or how they are doing. Send question: the answer holds the figures, worked out, in "
     "sentences to quote, and beside them what bears on it: their limits, goals and notes, how it was before, what they usually "
     "eat and do. Of two notes that differ, the later is how it is now. One link draws the figures. No other call comes first. "
-    "What was done on a day is read_log. " + PAST_RULE)
+    "How a day or a week went is read_log. " + PAST_RULE)
 QUESTION = "What they said, word for word."
 ABOUT = "What it is about, as a note's about: names, such as knee, squat, food, or a word of theirs, such as wedding."
 THEN = (
