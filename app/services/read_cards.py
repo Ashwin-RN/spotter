@@ -214,8 +214,11 @@ class _Read:
         row, over, lead = first.row, "left" not in first.row, things[first.row["id"]]
         missed = row.get("stands") == "over" or over and row.get("stands") == "left"
         stands = first.next["words"] if first.next and (lead.going(day) or not lead.torn(day)) and self._tells(missed) else ""
-        picture = places.bars([one.row | ({"torn": True} if things[one.row["id"]].torn(day) else {}) for one in rows]) if self.look.size == STANDARD.size else None
-        return places.part("day", name, row["day"] if over or not stands else {"words": stands.removesuffix(" today")},
+        said = over or not stands  # the answer is what the day came to, and a row with no more than that says it twice
+        drawn = [one.row for one in rows if one is not first or not said or "target" in row]
+        picture = places.bars([one | ({"torn": True} if things[one["id"]].torn(day) else {}) for one in drawn]) if self.look.size == STANDARD.size else None
+        answer = {**row["day"], "words": places.with_name(row["day"]["words"], row["name"], row["day"]["unit"])} if said else {"words": stands.removesuffix(" today")}
+        return places.part("day", name, answer,
                            [{"kind": "target", "words": stands}] if stands and over else (), (), picture,
                            cards._capital(lead.why(day))), self._each(day, {one.row["id"] for one in rows})
 

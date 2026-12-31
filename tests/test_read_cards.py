@@ -520,7 +520,38 @@ def test_a_day_with_a_food_of_no_known_figure_is_torn_and_not_held_against_its_t
     eat(chat, 1, 700)
     one = part(chat, date=ago(1))
     rows = {row["id"]: row.get("torn", False) for row in one["picture"]["rows"]}
-    assert rows == {"protein": True, "calories": False} and (one["answer"]["words"], one["answer"]["note"], one["compared"]) == ("40 g", "1 of 2 not known", [])
+    assert rows == {"protein": True, "calories": False} and (one["answer"]["words"], one["answer"]["note"], one["compared"]) == ("40 g protein", "1 of 2 not known", [])
+
+
+@pytest.mark.parametrize("n", [0, 1], ids=["today", "a past day"])
+@pytest.mark.parametrize("lead, said", [("calories", "900 kcal"), ("protein", "41 g protein"), ("water", "1,700 ml water"), ("steps", "6,200 steps")])
+def test_what_stands_large_on_a_day_names_its_thing_unless_its_unit_does(chat, lead, said, n):
+    """Today that is over for food has its sum large, and one that goes on has what is left of it, which was named so before."""
+    before(chat, calorie_target_kcal=2300, protein_target_g=130, things=[("water", 2000), ("steps", 8000)])
+    ok(looks.set_look(chat.uid, {"keep": True, "lead": lead}, "claude"))
+    eat(chat, n, 900, 41)
+    for sent in (water(1700), tape("steps", 6200)):
+        chat.send(**sent, date=ago(n))
+        ok(chat.said)
+    if not n:
+        said_of(chat, 0, "all")
+    one = part(chat, date=ago(n))
+    open_ = {"water": "300 ml water left", "steps": "1,800 steps left"}
+    assert one["answer"]["words"] == (said if n else open_.get(lead, said)) and one["picture"]["rows"][0]["id"] == lead
+    assert len(one["picture"]["rows"]) == 4  # each has a target to stand against, so none only repeats the answer
+
+
+@pytest.mark.parametrize("n", [0, 1], ids=["today", "a past day"])
+def test_a_row_that_only_repeats_the_answer_is_not_there(chat, n):
+    eat(chat, n, 650)
+    one = part(chat, date=ago(n))
+    assert one["answer"]["words"] == "650 kcal" and "picture" not in one
+    eat(chat, n, 250, 41, "lunch")
+    ok(looks.set_look(chat.uid, {"keep": True, "lead": "protein"}, "claude"))
+    card = read(chat, date=ago(n))
+    [one] = card["parts"]
+    assert one["answer"]["words"] == "41 g protein" and [(row["name"], row["day"]["words"]) for row in one["picture"]["rows"]] == [("Calories", "900 kcal")]
+    assert [held["name"] for held in card["lines"]] == ["Lunch", "Dinner"]
 
 
 def test_today_with_part_of_its_food_logged_says_so(chat):

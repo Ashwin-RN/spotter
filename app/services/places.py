@@ -18,6 +18,8 @@ part(...), bars(rows), sets(rows), line(...)
     the shapes, each with the most it may hold. A line with fewer than POINTS points is None
 aims(some, units, today, large, named)
     where some goals stand, as entries of next
+with_name(words, name, unit)
+    the words of a figure that stands with no name beside it: with what it is of, unless its unit says that
 cut(text), short(text), listed(names)
     words that fit: a name is cut at a word, a sentence of Spotter's never
 
@@ -341,13 +343,17 @@ def _row(id_: str, name: str, unit: str, say: Callable[[float], str], was: whole
     left = left if day.whole and not part or not apart else whole.about(left)
     if not over:
         row["left"] = left
-    said = left["words"] if id_ == "calories" else f"{left['words']} {name.lower()}"  # kcal says what it is of
+    said = with_name(left["words"], name, unit)
     if there and not less:
         return Followed(row, {"kind": "stands", "words": f"{name} {targets.WORD} reached"})
     if past:
         return Followed(row, {"kind": "over", "words": _capital(f"{said} over {f'the {targets.WORD} {over}' if over == THAT_DAY else 'today'}")})
     return Followed(row, {"kind": "stands", "words": _capital(f"{said} under the {targets.WORD} {over}")} if over else
                     {"kind": "left", "words": _capital(f"{said} left today")})
+
+
+def with_name(words: str, name: str, unit: str) -> str:
+    return words if unit == "kcal" else f"{words} {name.lower()}"
 
 
 def _capital(text: str) -> str:
