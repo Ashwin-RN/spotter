@@ -106,13 +106,13 @@ def test_a_deleted_thing_has_no_row_and_one_that_is_not_tracked_is_named_as_kept
     assert ([row.name for row in held.shown], held.kept) == (["Zorbium"], ("Quell",))
 
 
-def test_what_they_never_want_to_hear_of_is_not_listed(chat):
+def test_what_they_never_want_to_hear_of_stays_on_their_own_page(chat):
     chat.send(**food(("Stew", 300, {"protein_g": 20})))
     chat.send(**weigh(80))
     assert set(rows(chat.uid)) == {"Calories", "Protein", "Body weight"}
     ok(memory.save(chat.uid, {"text": "Never bring up calories or my weight", "kind": "limit", "about": ["food"], "date": ago(0), "lasts": "until changed",
                               "unsaid": ["calories", "weight"]}, "web"))
-    assert set(rows(chat.uid)) == {"Protein"}
+    assert set(rows(chat.uid)) == {"Calories", "Protein", "Body weight"}
 
 
 def test_a_reading_is_the_last_there_is_however_long_ago_and_a_target_stands_on_top(chat):

@@ -19,7 +19,7 @@ from app import day_rules, formatting, measure_store, metrics, pieces, rules, us
 from app.fitness_store import FoodLog
 from app.look import figure_of
 from app.models import User
-from app.services import amounts, body, days, food, happened, measure, measurements, memory, places, targets, things
+from app.services import amounts, body, days, food, happened, measure, measurements, places, targets, things
 from app.thing_store import Thing
 
 DAYS = 7
@@ -61,14 +61,14 @@ COUNTS = {things.IN_FOOD_TOO: "Food and pills", things.WHEN_TAKEN: "Pills only"}
 
 
 def shown(s, user: User, today: date) -> Tracked:
-    read = _Read(s, user, today, memory.unsaid(s, user.id, today))
+    read = _Read(s, user, today)
     rows = [*read.own(), *read.eaten(), *read.weighed(), *read.measured(), *read.numbers()]
-    return Tracked(tuple(sorted((row for row in rows if row.id not in read.unsaid), key=lambda row: row.aim is None)), tuple(read.kept()))
+    return Tracked(tuple(sorted(rows, key=lambda row: row.aim is None)), tuple(read.kept()))
 
 
 class _Read:
-    def __init__(self, s, user: User, today: date, unsaid: frozenset[str]):
-        self.s, self.user, self.today, self.unsaid = s, user, today, unsaid
+    def __init__(self, s, user: User, today: date):
+        self.s, self.user, self.today = s, user, today
         self.first, self.aims = today - timedelta(days=DAYS - 1), targets.held(s, user, today)
         self.in_food = things.food_from(s, user.id, today)
         self.things = s.scalars(select(Thing).where(Thing.user_id == user.id, Thing.same_as.is_(None), Thing.deleted_at.is_(None))
