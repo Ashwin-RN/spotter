@@ -272,11 +272,11 @@ def test_a_failing_cache_delete_leaves_the_hourly_group_due_again_and_logs_its_t
 
 # ---------------------------------------------------------------- D32: a food write's share lock and second fetch
 
-def gone_under_the_lock(monkeypatch, fdc_id: int, times: int = 1, taken_by=food) -> list:
-    """The clean-up deletes this cached food after the write's lookup and before its lock, `times` times: food's own
-    lock_user is wrapped. Returns the list of the account ids each lock was asked for. taken_by: where the lock is
-    taken, common for a call through the door, whose write holds one lock from its key to its kept answer (weight.atomic)."""
-    real, locked = taken_by.lock_user, []
+def gone_under_the_lock(monkeypatch, fdc_id: int, times: int = 1) -> list:
+    """The clean-up deletes this cached food after the write's lookup and before its lock, `times` times: common's
+    lock_user is wrapped, which every write takes. Returns the list of the account ids each lock was asked for. A call
+    through the door holds one lock from its key to its kept answer (weight.atomic)."""
+    real, locked = common.lock_user, []
 
     def lock(s, user_id, **how):
         locked.append(user_id)
@@ -285,7 +285,7 @@ def gone_under_the_lock(monkeypatch, fdc_id: int, times: int = 1, taken_by=food)
                 other.execute(UsdaFood.__table__.delete().where(UsdaFood.fdc_id == fdc_id))
         return real(s, user_id, **how)
 
-    monkeypatch.setattr(taken_by, "lock_user", lock)
+    monkeypatch.setattr(common, "lock_user", lock)
     return locked
 
 
@@ -347,7 +347,7 @@ def test_a_keyed_food_write_whose_food_went_under_the_lock_lands_once_and_keeps_
     token = sign()
     f = Fake(banana(fdc_id=4242, shape="detail"))
     monkeypatch.setattr(usda, "urlopen", f)
-    gone_under_the_lock(monkeypatch, 4242, times=2, taken_by=common)  # the look for a kept answer, then the write
+    gone_under_the_lock(monkeypatch, 4242, times=2)  # the look for a kept answer, then the write
     arguments = {"kind": "food", "details": {"entries": [{"usda_fdc_id": 4242, "grams": 100}]}, "key": "food-0001"}
     first = call(http, token, "log", arguments)
     assert first["isError"] is False, first
