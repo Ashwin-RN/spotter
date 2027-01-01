@@ -4,7 +4,7 @@
 {% block title %}What you track · Spotter{% endblock %}
 {% block main %}
 {% import "_rows.html" as rows_of %}
-<header class="head plain"><h1 id="tracked-title">What you track</h1></header>
+{{ rows_of.title("What you track", "Progress", "/progress", id="tracked-title") }}
 <div class="board"><section class="panel whole tracked" aria-labelledby="tracked-title">
 {% if rows %}<ul>{% for row in rows %}
   <li><h2>{{ row.name }}</h2> <p class="now"><span>{{ row.when }}</span> <b>{{ row.figure }}</b></p>

@@ -41,7 +41,7 @@ def test_the_page_lists_what_they_track_and_nothing_of_another_person(chat, make
 
 
 def test_the_page_with_nothing_in_it_says_what_to_do(chat):
-    assert text(main_of(page(chat))).startswith("What you track Nothing yet. Tell your AI what you want to track.")
+    assert text(main_of(page(chat))).startswith("Progress What you track Nothing yet. Tell your AI what you want to track.")
 
 
 def test_the_page_only_shows(chat):
