@@ -891,7 +891,7 @@ def _beside(m, name: str, held: _Still) -> tuple[list[str], list[str]]:
     rest += _beside_words(m, [cut._replace(beside=tuple(through))])
     rest += [f"Did not move by as much: {text}" for _, text in still]
     rest += [f"Of these {before.days + after.days} days, there is nothing to go by for {page_reads._list(silent)}."] if silent else []
-    return [*held.says, f"Changed around that day: {named}." if named else "Nothing that Spotter holds changed around that day.",
+    return [*held.says, f"Changed around that day: {named}." if named else "Spotter sees no change around that day.",
             around.NOT_WHY], rest
 
 

@@ -1002,7 +1002,7 @@ def test_signed_in_the_page_shows_each_routine_with_the_weights_get_routines_giv
     sign_in(client)
     me = only_user().id
     empty = client.get("/routines")
-    assert empty.status_code == 200 and ("No routines yet. Tell your assistant a workout you do often, such as your "
+    assert empty.status_code == 200 and ("No routines yet. Tell your AI a workout you do often, such as your "
                                          "push day, and ask it to save it.") in empty.text
     assert "<table" not in empty.text
     save(me, lifts=[lift(weight=60), lift("Overhead Press", 3, 10, 40), lift("Dip", 3, 10)])
@@ -1016,13 +1016,13 @@ def test_signed_in_the_page_shows_each_routine_with_the_weights_get_routines_giv
     assert [x["weight_kg"] for x in read(me)["routines"][0]["lifts"]] == [62.5, 40.0, None]
     assert ('<thead><tr><th scope="col">Item</th><th scope="col">Plan</th><th scope="col">Last time</th></tr>'
             '</thead>') in page
-    assert ('<p class="note asked">Each weight is the one your assistant would log today: your latest '
-            "session's, or the routine's own when it was saved on a later day.</p>") in page.replace("&#39;", "'")
+    assert ('<p class="note asked">Each weight is what your AI would log today: from your last '
+            "workout, or from the routine if you saved it after that.</p>") in page.replace("&#39;", "'")
     services.delete_entry(me, "lift_session", latest["id"])
     earlier = routine_rows(client.get("/routines").text)[0]  # the routine's own 60 wins over a session before it
     assert earlier == ("Bench Press", f"3 {X} 8 at 60{NB}kg", f"Wed 4 Nov: 62.5 kg {X} 8, 8, 57.5 {X} 7")
-    assert ('Workouts you do often, saved by name. Say "log my push day" and your assistant logs its sets. Routines '
-            'are saved by talking to your assistant.') in page.replace("&#34;", '"')
+    assert ('Workouts you do often, saved by name. Say "log my push day" and your AI logs the sets. To save '
+            'or change one, tell your AI.') in page.replace("&#34;", '"')
     assert "<title>Routines · Spotter</title>" in page and "<h1>Routines</h1>" in page
     # No form saves or logs one: the only form in a row is its Delete, and every field on the page is hidden.
     assert 'action="/routines"' not in page and re.findall(r'<form [^>]*action="([^"]+)"', page) == [

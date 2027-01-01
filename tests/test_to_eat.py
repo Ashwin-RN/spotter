@@ -106,12 +106,12 @@ def test_at_both_limits_it_names_the_day_or_a_doctor(diary):
 
 def test_where_they_never_get_there_no_later_day_is_offered(diary):
     says = " ".join(read(live(diary, kg=55.0, food=1200, goal=52.0, by=70, change=0.3, walk=300))[1])
-    assert "As you eat now you do not get there. What is safe for you is for a doctor to say." in says and "later day" not in says
+    assert "As you eat now you do not get there. Ask a doctor what is safe for you." in says and "later day" not in says
 
 
 def test_with_no_goal_a_figure_under_1200_is_not_said_as_one_to_eat(diary):
     held, says = read(live(diary, kg=55.0, food=1100, goal=None))
-    assert (held.found.kcal, says[0]) == (1200, "Less than 1,200 kcal a day holds your weight, and Spotter gives no figure that low. "
+    assert (held.found.kcal, says[0]) == (1200, "By your log, you need less than 1,200 kcal a day, and Spotter gives no figure that low. "
                                                 "Is all of your food logged?")
 
 
@@ -129,7 +129,7 @@ def test_a_gap_under_a_step_is_said_as_one(diary, monkeypatch):
 @pytest.mark.parametrize("days, more", [(range(4, 28), "2 more days"), (range(3, 28), "1 more day")])
 def test_too_little_logged_says_how_much_is_missing(diary, days, more):
     says = read(live(diary, by=70, days=days))[1]
-    assert f"The way there is not worked out yet: it takes {more} of food in the last 7." in says
+    assert f"The way there is not worked out yet. Spotter needs {more} of food in the last 7." in says
 
 
 def test_a_goal_too_soon_goes_by_a_gentle_pace_and_says_so(diary):

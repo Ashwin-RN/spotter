@@ -29,7 +29,7 @@ from .test_web import (  # noqa: F401 - fixtures
 BETWEEN = "Going by the entries so far it is most likely reached between Sun 20 Dec and Wed 20 Jan 2027."
 NO_DAY = {"projected_date": None, "projected_range": None,
           "projected_note": "Going by the entries so far no day can be given: it is not moving towards the target."}
-LIKELY, NOT_LIKELY = "You are likely to reach it by this date.", "You are not likely to reach it by this date."
+LIKELY, NOT_LIKELY = "You are likely to reach it by this date.", "This pace does not get there by this date. You can change the date."
 EARLY, REACHED_IT = "It is too early to say when you will reach it.", "You reached this target."
 TOO_FEW = {**NO_DAY, "status": "not enough data",
            **dict.fromkeys(("note", "projected_note"), "A projection needs 4 points in the last 6 weeks.")}

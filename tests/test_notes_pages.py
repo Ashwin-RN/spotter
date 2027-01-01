@@ -30,8 +30,8 @@ MODELS = {"bodyweight": weight_store.Weight, "measurement": measure_store.Event,
           "climb": fitness_store.ActivityClimb, "lift_session": fitness_store.ActivitySession,
           "cardio_entry": fitness_store.ActivityCardio}
 KINDS = tuple(MODELS)
-WHERE = "Save this in your AI app's own instructions."
-ENTRY_NOTES = ("Notes on an entry are part of the entry. Your assistant sees them with it, whatever you choose here.")
+WHERE = "Paste this into your AI's custom instructions."
+ENTRY_NOTES = ("A note on an entry, such as a workout, goes with that entry. Your AI sees it, whatever you choose here.")
 
 
 # ---------------------------------------------------------------- helpers

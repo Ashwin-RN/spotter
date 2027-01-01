@@ -384,7 +384,7 @@ def test_the_save_a_food_form_holds_its_fields_in_order(signed):
     [button] = form.find_all("button")
     assert (button.classes, button.text()) == (["primary"], "Save food")
     assert [p.text() for p in form.find_all("p", "small")] == [
-        "Saving a name you already have updates it. A saved meal is changed through your assistant."]
+        "A name you already have is updated. To change a saved meal, tell your AI."]
     assert [n.tag for n in form.elements()][-3:] == ["div", "p", "input"]  # the button, the grey line, the hidden key
 
 

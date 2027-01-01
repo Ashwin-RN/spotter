@@ -494,7 +494,7 @@ def test_level_when_nothing_changed_and_when_it_is_too_soon(diary):
     daily(diary, "weight", {n: 90 - (70 - n) * .1 if n > 40 else 87 for n in range(0, 70)})
     told, answer = says(diary.uid, "weight", "level"), reads(diary.uid, "weight", "level")[0].says
     assert told[0].startswith("Weight, its 7-day average, has not moved by more than 0.4 kg since ")
-    assert answer[1:] == ("Nothing that Spotter holds changed around that day.", NOT_WHY)
+    assert answer[1:] == ("Spotter sees no change around that day.", NOT_WHY)
     assert not [x for x in told if x.startswith("Weight: ")]  # it is not set beside itself
 
 

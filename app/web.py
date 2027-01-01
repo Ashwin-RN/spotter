@@ -4276,7 +4276,7 @@ FOOD_EDIT_FIELDS = FOOD_FIELDS[1:]
 PER_SERVING = tuple(f"{m}_per_serving" for m in rules.MACROS)
 # A saved meal (one with items) is changed through the assistant only: save_food refuses a save of its name with no
 # items, and a meal's numbers are the sums of its foods. The page offers it no edit and refuses a save of its name.
-MEAL_NAME_TAKEN = "That name is a saved meal. Give another name, or change the meal through your assistant."
+MEAL_NAME_TAKEN = "That name is a saved meal. Give another name, or tell your AI to change the meal."
 
 
 def food_form(form) -> dict:
@@ -4448,8 +4448,8 @@ async def food_edit_page(request: Request) -> Response:
     if food is None or not (posted or drawn_at):
         return not_found_page(request)
     if is_meal(food):  # its numbers are its foods' sums: changed through the assistant, never saved plain here
-        return message(request, "Changed through your assistant", "A saved meal's numbers come from its foods, so it "
-                       "is not edited here.", "Ask your assistant to change the meal, or go back to Foods.",
+        return message(request, "Change this in your chat", "A saved meal's numbers come from its foods, so it "
+                       "is not edited here.", "Ask your AI to change the meal, or go back to Foods.",
                        status_code=409 if posted else 200)
     errors, loose, status, values = {}, [], 200, food_values(food)
     if posted:
@@ -5112,7 +5112,7 @@ NOW_WORDS = {
 }
 # By projection: what each status means. The likely dates stand beside it as a fact (signed_in_web.likely).
 STATUS_MEANS = {"reached": "You reached this target.", "on track": "You are likely to reach it by this date.",
-                "behind": "You are not likely to reach it by this date.", "not enough data": "It is too early to say when you will reach it."}
+                "behind": "This pace does not get there by this date. You can change the date.", "not enough data": "It is too early to say when you will reach it."}
 # On track says that the target can still be reached by the date. Where the middle of the days given is later than that, or
 # no day is given, the page says no more than that.
 STILL_MEANS = "You can still reach it by this date."

@@ -828,7 +828,7 @@ def test_a_goal_behind_its_plan_says_what_is_left_and_why(client):
     said = text(goal)
     assert said.startswith(f"Body weight 74 kg by {formatting.on_day(today + timedelta(days=42), today)} ") and "Now 80 kg. 6 kg to go." in said
     assert text(signed_in.panel(page, "Your goals")).startswith("Your goals 1 goal ")
-    assert "You are not likely to reach it by this date." in said and facts(goal)["Likely date"] == "Not known yet"
+    assert "This pace does not get there by this date. You can change the date." in said and facts(goal)["Likely date"] == "Not known yet"
     assert "Ask your AI how to get there." in said and "behind" not in said.casefold()
     assert facts(goal)["Plan for today"] == "77 kg" and {"Pace needed", "Pace so far"} <= set(facts(goal))
     assert signed_in.rows(signed_in.panel(client.get(pages()[0]).text, "Goals and more"))["Goals"] == "1 goal"

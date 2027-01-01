@@ -325,7 +325,7 @@
     for (var p = bytes.length - 22; p >= Math.max(0, bytes.length - 65557); p--) {
       if (view.getUint32(p, true) === 0x06054b50) { end = p; break; }
     }
-    if (end < 0) return Promise.reject(problem("This zip could not be read."));
+    if (end < 0) return Promise.reject(problem("This zip cannot be opened, and nothing was sent. Download it again, or choose a file inside it."));
     var total = view.getUint16(end + 10, true), at = view.getUint32(end + 16, true);
     if (total === 0xffff || at === 0xffffffff) return Promise.reject(problem("This zip is too large to open here."));
     // Every entry is listed from the zip's directory, but only the files the page reads are opened, and only they
@@ -334,7 +334,7 @@
     // in one line (passed).
     var entries = [], passed = [], declared = 0, names = new TextDecoder("utf-8");
     for (var k = 0; k < total; k++) {
-      if (at + 46 > bytes.length || view.getUint32(at, true) !== 0x02014b50) return Promise.reject(problem("This zip could not be read."));
+      if (at + 46 > bytes.length || view.getUint32(at, true) !== 0x02014b50) return Promise.reject(problem("This zip cannot be opened, and nothing was sent. Download it again, or choose a file inside it."));
       var flags = view.getUint16(at + 8, true), method = view.getUint16(at + 10, true);
       var packed = view.getUint32(at + 20, true), size = view.getUint32(at + 24, true);
       var nameLength = view.getUint16(at + 28, true), extra = view.getUint16(at + 30, true), note = view.getUint16(at + 32, true);
@@ -372,7 +372,7 @@
       return chain.then(function () {
         if (!alive()) throw problem("", true);
         var lp = entry.local;
-        if (lp + 30 > bytes.length || view.getUint32(lp, true) !== 0x04034b50) throw problem("This zip could not be read.");
+        if (lp + 30 > bytes.length || view.getUint32(lp, true) !== 0x04034b50) throw problem("This zip cannot be opened, and nothing was sent. Download it again, or choose a file inside it.");
         var start = lp + 30 + view.getUint16(lp + 26, true) + view.getUint16(lp + 28, true);
         if (start + entry.packed > bytes.length) throw problem("This zip is cut short.");
         var data = bytes.subarray(start, start + entry.packed);
@@ -3942,7 +3942,7 @@
     }, function (e) {
       if (!alive()) return;
       say("");
-      fail(e instanceof Problem ? e.message : "This file could not be read here.");
+      fail(e instanceof Problem ? e.message : "This file cannot be read, and nothing was sent. Spotter reads CSV and JSON files, and zips of them.");
     });
   }
 

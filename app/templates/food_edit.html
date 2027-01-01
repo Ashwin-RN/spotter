@@ -11,8 +11,8 @@
 {{ rows.title("Edit " ~ food.name, "Foods", "/foods") }}
 <div class="board one">
 <section class="panel" aria-labelledby="food-title"><h2 class="sr" id="food-title">What it holds</h2>
-  <p class="small">What you logged before keeps its kcal: a change here applies from now on.</p>
-  {% if food.estimated %}<p class="small">This number is <span class="tag tag-estimate">estimate</span>. If you change the kcal, it becomes a number you said.</p>
+  <p class="small">This changes what you log from now on. What you logged before stays.</p>
+  {% if food.estimated %}<p class="small">This number is an <span class="tag tag-estimate">estimate</span>. If you change the kcal, it counts as your number.</p>
   {% endif %}  <form class="stack" method="post" action="/foods/{{ food.id }}/edit">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {% if loose %}<div class="error">{% for words in loose %}<p>{{ words }}</p>{% endfor %}</div>{% endif %}

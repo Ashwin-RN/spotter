@@ -357,12 +357,12 @@ def _worked_out(m, held: ToEat, needs: str | None, limits: str) -> list[str]:
         return ["How much to eat is not known yet.", held.gap]
     if found.case == worked.HOLDS:
         return [f"About {kcal} a day holds your weight." if found.steady >= worked.LOWEST else
-                f"Less than {limits} holds your weight, and Spotter gives no figure that low. Is all of your food logged?",
-                "A gain needs a day on the goal that is not too soon." if held.goal else "To change it, set a goal for your body weight."]
+                f"By your log, you need less than {limits}, and Spotter gives no figure that low. Is all of your food logged?",
+                "To gain, pick a later date for the goal." if held.goal else "To change it, set a goal for your body weight."]
     if found.case == worked.UNDER_LOWEST:
         return [f"You log about {_kcal(found.eats)} a day, and Spotter gives no figure under {limits}. Is all of your food logged?"]
     if found.case == worked.TOO_LITTLE:
-        return [needs, f"The way there is not worked out yet: it takes {_missing(found)}."]
+        return [needs, f"The way there is not worked out yet. Spotter needs {_missing(found)}."]
     if found.case == worked.NO_CHANGE:
         return [f"Nothing to change: stay at about {kcal} a day.", needs,
                 f"What is between them is inside the normal swings of your scale, about {_kcal(found.swings)} a day."
@@ -370,7 +370,7 @@ def _worked_out(m, held: ToEat, needs: str | None, limits: str) -> list[str]:
                 f"What is between them is under {formatting.show(worked.FOOD_STEP, 'kcal')} a day, too little to act on."]
     if found.case == worked.AT_LIMITS:
         there = (f"As you eat now you get there {_around(found.ways[0].day, m)}." if found.ways else
-                 "As you eat now you do not get there. What is safe for you is for a doctor to say.")
+                 "As you eat now you do not get there. Ask a doctor what is safe for you.")
         return [f"Stay at about {kcal} a day for now.", needs, f"Spotter has no way to that which it can count on, inside {limits} and "
                                                                f"{worked.MOST_MINUTES} minutes of cardio a week.", there]
     apart = found.kcal - found.eats

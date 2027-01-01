@@ -1,6 +1,6 @@
 {# Your exercises (Stage 9, package PX-B; context_web.own_exercises_page): the person's own exercises, a row each, with what a lift works under
    its name (_works.html, only shown: a person changes it by telling their assistant) and the rest inside; then a closed form for each
-   change, which names the exercise by its id; then their own names for exercises, each with the one it stands for and Take off. Every word
+   change, which names the exercise by its id; then their own names for exercises, each with the one it stands for and Remove. Every word
    is the page's own; no figure is shown. tried: what a refused form was for, so its row is open again. #}
 {% extends "signed_in.html" %}
 {% import "_parts.html" as parts %}
@@ -41,10 +41,10 @@
     {% endfor %}
   </div>
   {% for m in listing.mergeable %}
-  <p class="note">Spotter's list now has {{ m.shared }}, the same name as your {{ m.name }}. Ask your assistant to merge them if they are one exercise.</p>
+  <p class="note">Spotter's list now has {{ m.shared }}, the same name as your {{ m.name }}. If they are the same exercise, ask your AI to merge them.</p>
   {% endfor %}
   {% else %}
-  <p class="note">None yet. Make one here, keep a name as your own when you import a file, or tell your AI to keep a lift Spotter does not know as your own.</p>
+  <p class="note">None yet. Make one here, or tell your AI the name of an exercise Spotter does not know.</p>
   {% endif %}
 </section>
 
@@ -58,7 +58,7 @@
     {{ parts.field("make-records", "records", "Each set records", choices=record_words|dictsort|list, value="reps", hint="For a lift. Cardio records minutes and distance.") }}
     {{ on_the_list("make-link", "A kind of, optional", listing.shared) }}
     <div class="form-actions"><button class="primary" name="action" value="make">Make it</button></div>
-    <p class="note">A name Spotter's list already has is not made: that exercise is used instead.</p>
+    <p class="note">If Spotter's list already has that name, Spotter uses that exercise.</p>
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
   {% endcall %}
@@ -72,7 +72,7 @@
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
   {% endcall %}
-  {% call rows.row("Say what one is a kind of", open=tried == "link") %}
+  {% call rows.row("Link one to Spotter's list", open=tried == "link") %}
   <form method="post" action="/settings/exercises">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {{ parts.field("link-exercise", "exercise", "Exercise", choices=own_choices, value=items[0].id) }}
@@ -84,7 +84,7 @@
   {% call rows.row("Hide or show one", open=tried in ("hide", "show")) %}
   <form method="post" action="/settings/exercises">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    {{ parts.field("hide-exercise", "exercise", "Exercise", choices=own_choices, value=items[0].id, hint="Hidden, it is no longer read from what you say, and its entries stay. One with nothing logged is deleted instead.") }}
+    {{ parts.field("hide-exercise", "exercise", "Exercise", choices=own_choices, value=items[0].id, hint="Spotter stops using a hidden one when you log. Its entries stay. One with nothing logged is deleted.") }}
     <div class="form-actions"><button class="secondary" name="action" value="hide">Hide</button> <button class="secondary" name="action" value="show">Show again</button></div>
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
@@ -102,7 +102,7 @@
     <form method="post" action="/settings/exercises">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="words" value="{{ n.words }}">
-      <button class="secondary" name="action" value="unname">Take off</button>
+      <button class="secondary" name="action" value="unname">Remove</button>
       <input type="hidden" name="key" value="{{ form_key() }}">
     </form>
     {% endcall %}

@@ -11,7 +11,7 @@
 <div class="board one">
 <section class="panel" aria-labelledby="entry-title"><h2 class="sr" id="entry-title">What it holds</h2>
   {% if kind == "food_entry" %}
-  <p class="small">This number is {% for words in whose(entry) %}<span class="tag tag-{{ entry.source if loop.first else "estimate" }}">{{ words }}</span>{{ " " if not loop.last }}{% endfor %}. If you change the kcal, it becomes a number you said.</p>
+  <p class="small">This number is {% for words in whose(entry) %}{{ "an " if words == "estimate" }}<span class="tag tag-{{ entry.source if loop.first else "estimate" }}">{{ words }}</span>{{ " " if not loop.last }}{% endfor %}. If you change the kcal, it counts as your number.</p>
   {% if entry.source == "usda" %}{{ parts.usda_line() }}{% endif %}
   {% if entry.macros_estimated %}<p class="small">The protein, carbs and fat are an estimate. If you change one, all become numbers you said.</p>{% endif %}
   {% endif %}

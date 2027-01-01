@@ -21,9 +21,9 @@ Tell your AI what you trained, ate or weighed. It saves it in Spotter. Ask how y
 
 ## Why use it
 
-- **One message for your whole day.** There are no forms.
+- **One message for your whole day.** You do not fill in forms.
 - **Food from a photo.** Your AI estimates the calories, and Spotter saves them. The photo stays with your AI app.
-- **Any exercise.** If it is not on our list, Spotter saves it under the name you use.
+- **Any exercise.** If it is not on the list, Spotter saves it under the name you use.
 - **One log for all your AIs.** Use two together, or switch, and your log stays the same.
 - **It remembers.** Your log stays outside the chat. A new chat can read last month's workouts.
 - **Real numbers.** Spotter works out your totals, bests and progress in code, from your own entries.

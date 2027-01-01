@@ -54,14 +54,14 @@ NOTE_SAVED = {"choices": "Choices saved.", "note": "Note saved.", "edited": "Not
 NOTE_EDIT = {"text": ("text", "text"), "about": ("about", "about"), "lasts": ("lasts", "lasts"),
              "kind": ("note_kind", "kind"), "date": ("date", "effective_on"), "for_date": ("for_date", "for_date")}
 NOTE_KEPT = ("date", "lasts")  # a note always has one: left empty, it stays as it is
-NOTE_DELETED = "Note deleted. Restore, under Deleted, brings it back."
+NOTE_DELETED = "Note deleted. You can bring it back under Deleted."
 NOTE_REFUSED = "That note was not saved. Check each field and try again."
 NOT_ERASED = "Your notes were not erased. Try again."
 NOTE_WHERE = "your notes"
 PAGE_PATH = "/settings/context"
 NOTE_DELETE_NOTE = "Delete hides it. Restore, on your notes page, brings it back."
-KEEP_WARNING = ("With keep off, nothing more is saved and nothing goes to your assistant. The notes you have stay here, and go "
-                "along again when you turn both on.")
+KEEP_WARNING = ("With this off, no new note is saved and your AI gets none. The notes you have stay here. Your AI gets them "
+                "again when you turn both on.")
 KIND_WORDS = (("limit", "Limit: something you cannot do, or do not want"), ("aim", "Aim: something you work towards"),
               ("trying", "Trying: a change you make to see if it helps"), ("fact", "Fact"))
 ON_A_DAY = "day"  # the form's word for a last day, which stands in the date field beside it
@@ -553,7 +553,7 @@ OWN_SAID = {"made": "Made. It is one of your own exercises now.", "renamed": "Re
             "linked": "The link is saved.", "unlinked": "It is linked to nothing on Spotter's list now.",
             "hidden": "Hidden. Its entries and bests stay as they are.",
             "deleted": "Deleted: nothing was logged with it.", "shown": "Shown again.",
-            "unnamed": "That name is taken off."}
+            "unnamed": "That name is removed."}
 OWN_RECORDS = ("reps", "time", "distance and time")
 ID_MAX = 2**31 - 1
 

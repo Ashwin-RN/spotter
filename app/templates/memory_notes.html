@@ -30,9 +30,8 @@
       <dt>Last day</dt> <dd>{{ n.until|day(today) if n.until else "None" }}</dd>
       <dt>State</dt> <dd>{{ n.state }}</dd>
       <dt>Ended on</dt> <dd>{{ n.ended_on|day(today) if n.ended_on else "None" }}</dd>
-      <dt>Replaced by</dt> <dd>{{ ("note " ~ n.superseded_by) if n.superseded_by else "None" }}</dd>
-      <dt>Revision</dt> <dd>{{ n.revision }}</dd>
-      <dt>Saved through</dt> <dd>{{ "your assistant" if n.source == "chat" else "this page" }}</dd>
+      <dt>Replaced by</dt> <dd>{{ "A newer note" if n.superseded_by else "None" }}</dd>
+      <dt>Saved by</dt> <dd>{{ "your AI" if n.source == "chat" else "this page" }}</dd>
     </dl>
     {% if keep and part != "deleted" %}
     {% set at = "note-" ~ n.id %}
@@ -40,11 +39,11 @@
     {% call parts.foldout(at, "Edit", open=tried == n.id) %}
     {{ parts.field(at ~ "-text", "text", "Note", value=n.text, rows=3, maxlength=1024) }}
     {{ parts.field(at ~ "-kind", "kind", "Kind", choices=kinds, empty="No kind", value=n.kind) }}
-    {{ parts.field(at ~ "-about", "about", "About", value=n.about|join(", "), required=true, hint="Names with commas between them.") }}
+    {{ parts.field(at ~ "-about", "about", "About", value=n.about|join(", "), required=true, hint="Put commas between them.") }}
     {{ parts.field(at ~ "-lasts", "lasts", "Lasts", choices=lasting, value="day" if says_day else n.lasts) }}
     {{ parts.field(at ~ "-until", "until", "Its last day, if it has one", value=n.lasts if says_day else "", type="date") }}
     {{ parts.field(at ~ "-date", "date", "True since", value=n.effective_on, type="date") }}
-    {{ parts.field(at ~ "-for", "for_date", "For the day, for an aim", value=n.for_date or "", type="date") }}
+    {{ parts.field(at ~ "-for", "for_date", "The day you want it by", value=n.for_date or "", type="date") }}
     <div class="form-actions"><button class="primary" name="action" value="edit">Save changes</button></div>
     {% endcall %}
     {% endif %}
@@ -75,8 +74,8 @@
 {% if part == "history" %}
 <section class="panel" aria-labelledby="choices-title">
   <h2 id="choices-title">Keep and share</h2>
-  <p class="note">A note is something you want your assistant's advice to fit, such as "trains at home" or
-    "left shoulder sore". Until you change them here, both follow the boxes you ticked when you joined.</p>
+  <p class="note">A note is something your AI should know about you, such as "trains at home" or
+    "left shoulder sore". Both choices start as you set them when you joined.</p>
   <form method="post" action="/settings/context" class="stack">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="action" value="choices">
@@ -84,25 +83,24 @@
     <label class="choice">
       <input type="checkbox" name="keep" value="yes"{% if choices.keep %} checked{% endif %}
         aria-describedby="keep-warning">
-      <span><strong>Keep my notes<br></strong> Spotter keeps the notes you save here, and what you tell your
-        assistant about yourself. You see every one here. Tell your assistant to drop one and it goes at
-        once, and it can be brought back.</span>
+      <span><strong>Keep my notes<br></strong> Spotter keeps the notes you write here and what you tell your
+        AI about yourself. You see them all here. Delete one here or tell your AI. You can bring it back.</span>
     </label>
     <p class="note" id="keep-warning">{{ keep_warning }}</p>
     <label class="choice">
       <input type="checkbox" name="share" value="yes"{% if choices.share %} checked{% endif %}>
-      <span><strong>Share them with my assistant<br></strong> Your assistant can get any of your notes with an
-        answer, older ones too. Off, it can still save a note, and reads none.</span>
+      <span><strong>Share them with my AI<br></strong> Your AI can read all your notes, older
+        ones too. With this off, it can still save a note but cannot read any.</span>
     </label>
-    <p class="note">Notes on an entry are part of the entry. Your assistant sees them with it, whatever
+    <p class="note">A note on an entry, such as a workout, goes with that entry. Your AI sees it, whatever
       you choose here.</p>
     <div class="form-actions"><button class="primary">Save choices</button></div>
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
 </section>
 <section class="panel" aria-labelledby="rule-title">
-  <h2 id="rule-title">A rule for your assistant</h2>
-  <p class="note">Save this in your AI app's own instructions.</p>
+  <h2 id="rule-title">If your AI forgets Spotter</h2>
+  <p class="note">Paste this into your AI's custom instructions.</p>
   {{ site.copy("paste-rule", paste_rule, "the rule") }}
   <div class="list">{{ rows.go("More help with setting up", "/setup#forgets") }}</div>
 </section>
@@ -126,12 +124,12 @@
       {{ parts.field("new-lasts", "lasts", "Lasts", choices=lasting) }}
       {{ parts.field("new-until", "until", "Its last day, if it has one", type="date") }}
       {{ parts.field("new-date", "date", "True since", type="date", hint="Empty for today.") }}
-      {{ parts.field("new-for", "for_date", "For the day, for an aim", type="date") }}
+      {{ parts.field("new-for", "for_date", "The day you want it by", type="date") }}
       <div class="form-actions"><button class="primary">Save note</button></div>
       <input type="hidden" name="key" value="{{ form_key() }}">
     </form>
     {% endcall %}{% endif %}
-    {% if part == "active" %}<a class="action" href="/settings/context?view=markdown">Download as Markdown</a>{% endif %}
+    {% if part == "active" %}<a class="action" href="/settings/context?view=markdown">Download my notes</a>{% endif %}
   </div>
   {% endif %}
 </section>

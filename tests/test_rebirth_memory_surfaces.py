@@ -124,7 +124,7 @@ def test_with_keep_off_the_page_offers_the_choices_with_the_warning_and_shows_th
     form = choices_form(page)
     assert drawn(form) == 1 and KEY_LAST.search(form)
     assert 'name="keep"' in form and 'name="share"' in form and "checked" not in form
-    warning = "With keep off, nothing more is saved and nothing goes to your assistant. The notes you have stay here"
+    warning = "With this off, no new note is saved and your AI gets none. The notes you have stay here"
     assert warning in page
     choose(uid, True, True)
     ok(save(uid))
@@ -178,7 +178,7 @@ def test_the_page_lists_every_note_active_first_then_history_then_deleted_with_e
     assert history < places[HOME] < deleted < places[PLANTED]
     assert "Likes morning sessions." not in page  # an earlier version is not a note
     for label in ("Kind", "About", "Since", "For the day", "Lasts", "Last day", "State", "Ended on", "Replaced by",
-                  "Revision", "Saved through"):
+                  "Saved by"):
         assert f"<dt>{label}</dt>" in page, label
     assert "<dd>body, shoulders</dd>" in page and "<dd>Until I change it</dd>" in page and "<dd>superseded</dd>" in page
     assert 'href="/settings/context?view=markdown"' in page

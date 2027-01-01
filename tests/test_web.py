@@ -2658,7 +2658,7 @@ def test_the_food_edit_page_says_a_new_kcal_is_a_number_you_said(client, fed):
     dal = fed["food"][1]
     page = client.get(f"/entries/food_entry/{dal}/edit").text
     assert '<span class="tag tag-claude_estimate">estimate</span>' in page
-    assert "If you change the kcal, it becomes a number you said." in page
+    assert "If you change the kcal, it counts as your number." in page
     assert 'name="description" value="Dal"' in page and 'name="kcal" value="180"' in page
     assert '<option value="lunch" selected>' in page
 
@@ -5014,7 +5014,7 @@ def test_the_food_edit_card_opens_with_its_source_tag_and_the_you_said_line(clie
     card = edit_card(edit_of(client, "food_entry", every_kind[which]))
     name, first, form = card.elements()
     assert name.is_("h2", "sr") and first.is_("p", "small")
-    assert first.text() == f"This number is {words}. If you change the kcal, it becomes a number you said."
+    assert first.text() == f"This number is {'an ' if words == 'estimate' else ''}{words}. If you change the kcal, it counts as your number."
     [shown] = first.elements()
     assert shown.tag == "span" and shown.classes == ["tag", tag] and shown.text() == words
     assert form.tag == "form"
@@ -8261,8 +8261,8 @@ def test_a_portion_over_its_limit_says_why_and_the_new_page_lines_keep_the_text_
     message = html.unescape(client.get(f"/foods/{meal['id']}/edit").text)
     lines = [web.FIELD_HELP[("food_entry", f)] for f in ("portion", *rules.MACROS)] + [web.MEAL_NAME_TAKEN] + \
         [web.TARGET_ERROR_WORDS[("invalid_field", f"{m}_target_g")] for m in ("protein", "carbs", "fat")] + \
-        ["Changed through your assistant", "A saved meal's numbers come from its foods, so it is not edited here.",
-         "Ask your assistant to change the meal, or go back to Foods.", "Protein, carbs and fat not logged",
+        ["Change this in your chat", "A saved meal's numbers come from its foods, so it is not edited here.",
+         "Ask your AI to change the meal, or go back to Foods.", "Protein, carbs and fat not logged",
          "The protein, carbs and fat are an estimate. If you change one, all become numbers you said."]
     assert all(line in message for line in lines[8:11])
     for line in lines:

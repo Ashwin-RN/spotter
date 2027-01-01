@@ -14,7 +14,7 @@
    with Delete beside it, then web.program_card's lines: running, the week line, this week's days with today's row marked by a
    word, the next routine day and any routine not saved now; not started or ended, get_routines' own words. #}
 {{ rows.title("Routines", "Settings", "/settings") }}
-<p class="note asked">Workouts you do often, saved by name. Say "log my push day" and your assistant logs its sets. Routines are saved by talking to your assistant.</p>
+<p class="note asked">Workouts you do often, saved by name. Say "log my push day" and your AI logs the sets. To save or change one, tell your AI.</p>
 
 {% if strip and strip.undo %}
 {{ parts.undo_strip(strip.words, "/routines/" ~ strip.undo ~ "/restore", csrf_token, (), strip.revision|default(none)) }}
@@ -81,6 +81,6 @@
 </section>
 {% endfor %}
 </div>
-{% if routines %}<p class="note asked">Each weight is the one your assistant would log today: your latest session's, or the routine's own when it was saved on a later day.</p>
-{% else %}<p class="note asked">No routines yet. Tell your assistant a workout you do often, such as your push day, and ask it to save it.</p>{% endif %}
+{% if routines %}<p class="note asked">Each weight is what your AI would log today: from your last workout, or from the routine if you saved it after that.</p>
+{% else %}<p class="note asked">No routines yet. Tell your AI a workout you do often, such as your push day, and ask it to save it.</p>{% endif %}
 {% endblock %}
