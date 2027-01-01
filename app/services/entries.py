@@ -1082,7 +1082,8 @@ def _planned(e: Edit) -> dict | None:
         return None
     told, had = e.new.get("holds", []), holding.before(e.s, e.user.id)
     count, err = food.measured(e.row, told, e.new) if isinstance(e.row, FoodEntry) else (e.new.get("count"), None)
-    e.plan, err = (None, err) if err else amounts.planned(e.s, e.row, told, count=count, moves=e.moves)
+    e.plan, err = (None, err) if err else amounts.planned(
+        e.s, e.row, told, count=count, moves=e.moves, word=e.new.get("form", getattr(e.row, "word", None)))
     if err:
         return err
     e.old.setdefault("holds", _held(e.row, "holds"))

@@ -178,7 +178,7 @@ def _log(s, user: User, data: dict, by: str) -> tuple[dict | None, dict | None]:
     if count is None and (thing is None or not known):
         return None, rules.error("missing_field", f"No count was sent for {rules.quote(name)}.",
                                  f"{things.WROTE_NOTHING} Send count if they said how many they took. Otherwise ask.", field="count")
-    word = things.one_unit(form) if form else thing.unit if thing is not None and _for_one(told, thing.unit) else None
+    word = things.one_unit(form) if form else thing.unit if thing is not None and amounts.for_one(told, thing.unit) else None
     out = {"kind": KIND, "links": {"day": links.page("day", date=on)}}
     if count is not None and thing is not None and not common.truthy(data.get("allow_repeat")):
         again = key(on, things.named(s, user.id, name, things.OWN).id, count, word)
@@ -189,27 +189,27 @@ def _log(s, user: User, data: dict, by: str) -> tuple[dict | None, dict | None]:
                     "summary": f"Already logged: {sentence(was, today)}{left_out}",
                     **holding.said(common.duplicate_note("entry"),
                                    holding.unsaved(amounts.beside(s, was, told).lacks) or holding.asks(s, was, thing, False))}, None
-    if thing is not None and not form and word != thing.unit and not amounts.figures_of_one(s, user.id, thing).get(thing.id):
-        thing = things.no_word_for_one(s, thing, by)  # it was counted in a unit, and this is no figure of 1 mg
+    # Its own word goes where it was a unit, and this is no figure of 1 mg.
+    own = "" if thing is not None and not form and word != thing.unit and not amounts.figures_of_one(s, user.id, thing).get(thing.id) else None
     if count is None:
-        return _kept(s, thing, told, before, by, today, word)
-    thing, err = (thing, None) if thing is not None else things.make(s, user.id, name, things.OWN, word if _for_one(told, word) else None)
-    if not err and word and _for_one(told, word) and amounts.takes_word(s, thing, word):
-        thing, err = things.word_for_one(s, thing, word, by)
+        return _kept(s, thing, told, before, by, today, word or own)
+    thing, err = (thing, None) if thing is not None else things.make(s, user.id, name, things.OWN, word if word and amounts.can_be_its(told, word) else None)
     if err:
         return None, err
     new, days = thing.id not in before, []
-    first_by_it = new or not amounts.is_one(word, thing.unit) and not _by_word(s, thing, word)
-    _, err = (amounts.first(s, thing, told) if new else amounts.holds(s, thing, told, by, filled_on=days) if amounts.is_one(word, thing.unit)
-              else (None, None))
+    own = word if word and not new and amounts.takes_word(s, thing, told, word) else own
+    its = amounts.is_one(word, thing.unit if own is None else own) and amounts.for_one(told, word)
+    _, err = (None, None) if new else amounts.holds(s, thing, told if its else [], by, filled_on=days, word=own)
     if err:
         return None, err
+    first_by_it = new or not amounts.is_one(word, thing.unit) and not _by_word(s, thing, word)
     now, named = db.utcnow(), things.named(s, user.id, name, things.OWN)
     row = Tally(user_id=user.id, thing_id=named.id, name=NAME, value=count, word=word, date=on, notes=notes, logged_by=by,
                 zone=user.time_zone, revision=1, created_at=now, updated_at=now, dedupe_key=key(on, named.id, count, word))
     s.add(row)
     s.flush()
     wrote, err = amounts.first(s, row, told)
+    _, err = (None, err) if err or not new else amounts.first(s, thing, amounts.learned(s, thing, told, word))
     if err:
         return None, err
     things.follow_named(s, thing, holding.held(s, thing), by)
@@ -217,10 +217,6 @@ def _log(s, user: User, data: dict, by: str) -> tuple[dict | None, dict | None]:
     return {**out, "id": row.id, "duplicate": False, "entry": view(row, holds=False), "summary": f"Logged {sentence(row, today)}",
             **holding.said(holding.asks(s, row, thing, first_by_it), holding.filled(days, today),
                            holding.left_out(row, told, wrote.elsewhere), news), **({"new": made} if made else {})}, None
-
-
-def _for_one(told: list[Told], word: str | None) -> bool:
-    return all(amounts.said_for(one, word) for one in told if not amounts.of_a_food(one.name))
 
 
 def _by_word(s, thing: Thing, word: str) -> bool:
@@ -232,9 +228,7 @@ def _by_word(s, thing: Thing, word: str) -> bool:
 
 def _kept(s, thing: Thing, told: list[Told], before: dict[int, bool], by: str, today: date,
           word: str | None) -> tuple[dict | None, dict | None]:
-    """What 1 of a thing holds, said with no time of it. word: what one of it is called, where that was said."""
-    if word and thing.unit is None and amounts.is_one(word, None):
-        thing, _ = things.word_for_one(s, thing, word, by)
+    """What 1 of a thing holds, said with no time of it. word: what one of it is called, as amounts.holds has it."""
     days = []
     out, err = amounts.holds(s, thing, told, by, filled_on=days, word=word)
     if err:

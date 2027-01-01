@@ -373,8 +373,9 @@ def word_for_one(s, thing: Thing, word, by: str | None) -> tuple[Thing | None, d
     return _changed(s, thing, by, unit=said), None
 
 
-def no_word_for_one(s, thing: Thing, by: str) -> Thing:
-    return _changed(s, thing, by, unit=None)
+def counted_by(s, thing: Thing, word: str | None) -> Thing:
+    """The word for one as a step of a call that keeps the version, and None for none (amounts._write)."""
+    return _changed(s, thing, None, unit=word)
 
 
 # ---------------------------------------------------------------- joining two

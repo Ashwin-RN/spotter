@@ -230,6 +230,7 @@ def _edit(s, user: User, thing: Thing, changes: dict, by: str) -> tuple[dict | N
         return None, rules.combine(errors)
     days, today = [], users.today_for(user)
     wrote, err = amounts.corrected(s, thing, told) if told else (None, None)
+    err = err or (amounts.misfit(s, thing) if "form" in changes else None)
     _, err = (None, err) if err else amounts.fill(s, user.id, figures, by, filled_on=days)
     if err:
         return None, err

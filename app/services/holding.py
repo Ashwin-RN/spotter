@@ -238,11 +238,11 @@ def unsaved(names: list[str]) -> str:
     return f"How much {each} it holds was not saved. Send holds again with no count." if names else ""
 
 
-def earlier(s, thing: Thing, before: dict[int, dict[int, float]]) -> str:
+def earlier(s, thing: Thing, before: amounts.Figures) -> str:
     """That what was logged keeps its figure where what 1 of the thing holds changed, or ''. before: amounts.figures_of_one, from the
     start of the change."""
     roots = things.roots(s, thing.user_id)
-    was, now = ({roots[at]: value for at, value in each.get(thing.id, {}).items()}
+    was, now = ({roots[at]: value for (_, at), value in reversed(each.get(thing.id, {}).items())}
                 for each in (before, amounts.figures_of_one(s, thing.user_id, thing)))
     count = amounts.with_figure(s, thing, [at for at, value in was.items() if now.get(at) != value])
     return f"{formatting.show(count, 'count')} logged before now {'keeps' if count == 1 else 'keep'} the amount from then." if count else ""
