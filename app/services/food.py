@@ -97,6 +97,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import func, select
+from sqlalchemy.orm import object_session
 
 from app import calllog, db, fitness_store, formatting, links, metrics, rules, users, whole
 from migrations import guess_v1
@@ -137,6 +138,7 @@ SAVE_FIELDS = ("name", "serving_label", "kcal_per_serving", "estimated", "grams_
 # What a meal's item takes: a saved food, a USDA food, or its own number and macros, stated or estimated.
 ITEM_FIELDS = ("description", "kcal", "estimated", "portion", "protein_g", "carbs_g", "fat_g", "macros_estimated",
                "saved_food_id", "servings", "usda_fdc_id", "grams")
+A_SERVING = ("serving_label", "grams_per_serving", "kcal_per_serving", *PER_SERVING)  # what 1 serving of a saved food is
 MEAL_LABEL = "1 meal"  # a meal's serving_label when none is sent
 
 
@@ -185,10 +187,12 @@ def food_dict(f: SavedFood) -> dict:
 
 
 def serving_of(e: FoodEntry) -> SavedFood | None:
-    """The saved food that says what 1 serving of an entry is. None where it was changed after the entry was logged: what a serving was
-    then is kept nowhere. A use of a saved food is no change of it."""
+    """The saved food that says what 1 serving of an entry is. None where a serving was another when the entry was logged, by its words,
+    its grams or its figures, or where the versions kept of the food do not tell."""
     saved = e.saved_food if e.saved_food_id is not None else None
-    return saved if saved is not None and saved.updated_at <= e.created_at else None
+    was = common.as_it_stood(object_session(e), saved, e.created_at) if saved is not None else None
+    now = common.version_of(saved) if was is not None else {}
+    return saved if was is not None and all(was.get(name) == now.get(name) for name in A_SERVING) else None
 
 
 def saved_parts(e: FoodEntry) -> dict:

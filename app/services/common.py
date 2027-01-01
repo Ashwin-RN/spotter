@@ -1339,6 +1339,24 @@ def first_version(s: Session, row) -> dict:
     return json.loads(before) if before else {}
 
 
+def as_it_stood(s: Session, row, at: datetime) -> dict | None:
+    """An entry of the shared history as it stood at a time (version_of): as the first version kept after it has it, and as it is now
+    with none. A delete and a restore keep no version, as they change nothing of it. None where a version since may be gone, by its age
+    or by their number. Its versions are read once a session, however many ask."""
+    if row.updated_at <= at:
+        return version_of(row)
+    kept, held = fitness_store.Revision, s.info.setdefault("versions", {})
+    key = (type(row), row.id, row.revision)
+    if key not in held:
+        held[key] = [(when, json.loads(before)) for when, before in s.execute(
+            select(kept.created_at, kept.before).where(*_versions(kept, fitness_store.kind_of(row), row)).order_by(kept.id))]
+    before = next((before for when, before in held[key] if when > at), None)
+    if before is not None and datetime.fromisoformat(before["updated_at"]) <= at:
+        return before
+    every = at >= db.utcnow() - timedelta(days=VERSION_DAYS) and (len(held[key]) < VERSIONS_KEPT or held[key][0][0] <= at)
+    return (before or version_of(row)) if every else None
+
+
 def read_version(model, version) -> dict:
     """A version's values as the row holds them: a date column's text is a date again. Never NOT_KEPT, which a history
     of its own (OWN_HISTORY) has with the rest of the row."""
