@@ -69,20 +69,9 @@ def test_an_undo_gives_back_the_number_the_side_and_the_days_as_they_are_kept(se
     assert send("set_goal", **undo)["error"] == "stale_revision"  # once
 
 
-@pytest.mark.parametrize("name, values", [("water", (2000, 2345, 3000)), ("sleep", (7.25, 8, 9))])
-def test_a_late_undo_of_an_amount_with_a_row_of_its_own_is_refused(send, name, values):  # noqa: F811
-    first, second = (ok(goal(send, name, target_value=value)) for value in values[:2])
-    for late in (first, second):
-        goal(send, name, target_value=values[2])
-        assert send("set_goal", **late["amount"]["undo"])["error"] == "stale_revision"
-        assert every(PlanGoal, send.uid)[0].target_value == values[2]
-    last = ok(goal(send, name, target_value=values[1]))
-    ok(send("set_goal", **last["amount"]["undo"]))
-    assert every(PlanGoal, send.uid)[0].target_value == values[2]
-
-
-@pytest.mark.parametrize("name, was, then", [("food", 2013, 1800), ("protein", 133, 150), ("workouts", 4, 5)])
-def test_the_six_on_the_account_are_put_back_by_their_name(send, name, was, then):  # noqa: F811
+@pytest.mark.parametrize("name, was, then", [("food", 2013, 1800), ("protein", 133, 150), ("workouts", 4, 5), ("water", 2000, 2345), ("sleep", 7.25, 8),
+                                             ("steps", 8000, 9000)])
+def test_a_fixed_amount_is_put_back_by_its_name_wherever_it_is_kept(send, name, was, then):  # noqa: F811
     ok(goal(send, name, target_value=was))
     undo = ok(goal(send, name, target_value=then))["amount"]["undo"]
     assert undo == {"amount_of": name, "target_value": was}

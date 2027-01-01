@@ -222,7 +222,8 @@ def _own_amount(s, user, data: dict, by: str, row) -> tuple[dict | None, dict | 
 def _own_undo(s, user, thing, stood, was, stands) -> dict:
     """What set_goal takes to put it back as it was. By its row: 2 things of theirs can have 1 name. The number is the one that is kept,
     whole, and not as it is read."""
-    row = _by_row(targets.row(s, user.id, things.id_of(thing)))
+    row = targets.row(s, user.id, things.id_of(thing))
+    row = {"goal_id": row.id, "revision": row.revision}  # sent after a later change, it is refused as stale
     if stood is None:
         return {**row, "status": "dropped"}
     number = " ".join(filter(None, (f"{Decimal(str(was)):f}", stood.quantity)))
@@ -286,7 +287,7 @@ def amount(s, user, thing: str, data: dict, by: str, row=None) -> dict:
     return {"kind": "goal", "shape": AMOUNT, "id": kept and kept.id, "saved": said, "summary": said,
             "amount": {"of": thing, "value": value, "was": was, "says": value is not None and held or None,
                        "revision": kept and kept.revision,
-                       "undo": _undo(thing, was, words, on.words.get(target.column), kept) if moved else None,
+                       "undo": _undo(thing, was, words, on.words.get(target.column)) if moved else None,
                        **({"stood": stood} if value is not None and was is not None and (value, side) != (was, had) else {})},
             "warnings": _ignored(data),
             "links": {"goals": links.page("goals")}}
@@ -299,20 +300,14 @@ def _joined_since(s, user, row, stands) -> dict:
                        f"{things.WROTE_NOTHING} The target of {called} now: goal_id {stands.id}, revision {stands.revision}.")
 
 
-def _by_row(row) -> dict:
-    """What names an amount's row as a change left it: sent after a later one, it is refused as stale."""
-    return {"goal_id": row.id, "revision": row.revision}
-
-
-def _undo(thing: str, was, word: str | None, stands: str | None, row) -> dict:
-    """What set_goal takes to put an amount back as it was. word: the side they had said. stands: the one that is there now, None when
-    the amount was taken away. row: where it is kept, None for the six the account holds, which have no revision."""
-    its = {"amount_of": thing} if row is None else _by_row(row)
+def _undo(thing: str, was, word: str | None, stands: str | None) -> dict:
+    """What set_goal takes to put an amount back as it was: the same for all of them, wherever one is kept. word: the side they
+    had said. stands: the one that is there now, None when the amount was taken away."""
     if was is None:
-        return {**its, "status": "dropped"}
+        return {"amount_of": thing, "status": "dropped"}
     if word in ((stands,) if stands else (None, targets.OF[thing].side)):  # the number alone puts it back
-        return {**its, "target_value": was}
-    return {**its, **({LIMIT_OF[word]: was} if word else {"target_value": was, "direction": "none"})}
+        return {"amount_of": thing, "target_value": was}
+    return {"amount_of": thing, **({LIMIT_OF[word]: was} if word else {"target_value": was, "direction": "none"})}
 
 
 def is_words(data: dict) -> bool:
