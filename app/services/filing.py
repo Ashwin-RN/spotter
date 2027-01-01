@@ -190,6 +190,10 @@ def _own_amount(s, user, data: dict, by: str, row) -> tuple[dict | None, dict | 
         if err:
             return None, {**err, "field": asked.field}
         value = float(turned)
+    its = targets.row(s, user.id, things.id_of(thing))
+    err = None if its is not None and its.status == "open" else things.no_target(s, thing)
+    if err:
+        return None, err
     if thing.followed == things.NOT_FOLLOWED:
         things.follow(s, thing, things.IN_FOOD_TOO if thing.sort == things.SUBSTANCE else things.WHEN_TAKEN, by)
     days = asked.days or (stood.days if stood else 1)

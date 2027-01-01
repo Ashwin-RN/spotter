@@ -495,17 +495,18 @@ def no_way_back(s, row, values: dict, editor: str = "edit_entry") -> dict | None
     if isinstance(row, Thing) and values["followed"] == NOT_FOLLOWED != row.followed:
         return _held_to(s, row)
     if isinstance(row, PlanGoal) and row.thing_id is not None and values["status"] == "open" != row.status:
-        return _no_target(s, row)
+        return no_target(s, s.get(Thing, row.thing_id))
     return None
 
 
-def _no_target(s, row: PlanGoal) -> dict | None:
-    """Why a target that ended cannot be open again, or None: its thing was deleted since, or was joined to one that has a target."""
-    thing = s.get(Thing, roots(s, row.user_id)[row.thing_id])
+def no_target(s, thing: Thing) -> dict | None:
+    """Why no target on a thing can become open, or None, asked by every way in: the thing was deleted, or has an open one, itself or by
+    a thing it is joined to."""
+    thing = s.get(Thing, roots(s, thing.user_id)[thing.id])
     its = rules.quote(thing.name)
     if thing.deleted_at is not None:
         return rules.error("in_use", f"{its} was deleted.", f"{WROTE_NOTHING} Logging {its} would bring it back.")
-    if _with_target(s, row.user_id, {*joined_to(s, thing)}):
+    if _with_target(s, thing.user_id, {*joined_to(s, thing)}):
         return rules.error("in_use", f"{its} has an open target.", f"{WROTE_NOTHING} The target must end first.")
     return None
 
