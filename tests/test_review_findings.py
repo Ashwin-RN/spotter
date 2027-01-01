@@ -102,3 +102,14 @@ def test_1_200_mg_of_a_200_mg_tablet_is_200_mg(send, take):  # noqa: F811
     ok(take("Zorbium", 1, form="tablet", holds=holds(200)))
     out = ok(take("Zorbium", 200, form="mg", more={"date": "yesterday"}))
     assert total(send.uid, out["id"])[0][0] == 200
+
+
+def test_2_ending_a_target_by_its_id_leaves_every_other_one(send):  # noqa: F811
+    a = ok(goal(send, "Zorbium", low="400 mg"))
+    b = ok(goal(send, "Quell", low="30 mg"))
+    ok(goal(send, "Zorbium", status="dropped"))
+    ok(send("edit_entry", kind="thing", entry_id=thing(send.uid, "Zorbium").id, revision=thing(send.uid, "Zorbium").revision,
+            details={"same_as": "Quell"}))
+    before = goals(send.uid)
+    out = send("set_goal", goal_id=a["id"], revision=before[a["id"]][2], status="dropped")
+    assert goals(send.uid)[b["id"]] == before[b["id"]]
