@@ -121,6 +121,13 @@ def test_milligrams_logged_first_are_no_word_for_1(send, take, figures):  # noqa
     assert figures(first) == [] and called(send).unit is None
 
 
+def test_a_label_is_not_for_1_of_a_unit_that_was_only_set_as_the_word(send, take, edit, figures):  # noqa: F811
+    ok(take("Zorb pill", 2))
+    ok(edit.of("Zorb pill", form="mg"))
+    ok(take("Zorb pill", holds=holds(500, "mcg")))
+    assert called(send, "Zorb pill").unit is None and figures(ok(take("Zorb pill", 200, form="mg", more=BEFORE))) == [None]
+
+
 def test_a_join_fills_by_the_word_it_brought(take, edit, figures):  # noqa: F811
     ok(take("Zorb pill", 1, form="tablet", holds=holds(200)))
     two, other = ok(take("Zorb pill", 2, form="capsule", more=BEFORE)), ok(take("Zorb pill", 2, form="scoop", more=BEFORE))

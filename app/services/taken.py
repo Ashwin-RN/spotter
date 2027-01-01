@@ -178,7 +178,10 @@ def _log(s, user: User, data: dict, by: str) -> tuple[dict | None, dict | None]:
     if count is None and (thing is None or not known):
         return None, rules.error("missing_field", f"No count was sent for {rules.quote(name)}.",
                                  f"{things.WROTE_NOTHING} Send count if they said how many they took. Otherwise ask.", field="count")
-    word = things.one_unit(form) if form else thing.unit if thing is not None and amounts.for_one(told, thing.unit) else None
+    kept = thing is not None and bool(amounts.figures_of_one(s, user.id, thing).get(thing.id))
+    # With no word sent it is the thing's own, but for a figure beside a unit: that is for 1 of the unit only where what is kept is.
+    by_its = thing is not None and (not known or amounts.for_one(told, thing.unit) and (kept or amounts.is_one(thing.unit, None)))
+    word = things.one_unit(form) if form else thing.unit if by_its else None
     out = {"kind": KIND, "links": {"day": links.page("day", date=on)}}
     if count is not None and thing is not None and not common.truthy(data.get("allow_repeat")):
         again = key(on, things.named(s, user.id, name, things.OWN).id, count, word)
@@ -189,8 +192,7 @@ def _log(s, user: User, data: dict, by: str) -> tuple[dict | None, dict | None]:
                     "summary": f"Already logged: {sentence(was, today)}{left_out}",
                     **holding.said(common.duplicate_note("entry"),
                                    holding.unsaved(amounts.beside(s, was, told).lacks) or holding.asks(s, was, thing, False))}, None
-    # Its own word goes where it was a unit, and this is no figure of 1 mg.
-    own = "" if thing is not None and not form and word != thing.unit and not amounts.figures_of_one(s, user.id, thing).get(thing.id) else None
+    own = "" if thing is not None and not form and word != thing.unit and not kept else None  # its own was a unit, and goes
     if count is None:
         return _kept(s, thing, told, before, by, today, word or own)
     thing, err = (thing, None) if thing is not None else things.make(s, user.id, name, things.OWN, word if word and amounts.can_be_its(told, word) else None)
