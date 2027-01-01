@@ -113,3 +113,18 @@ def test_2_ending_a_target_by_its_id_leaves_every_other_one(send):  # noqa: F811
     before = goals(send.uid)
     out = send("set_goal", goal_id=a["id"], revision=before[a["id"]][2], status="dropped")
     assert goals(send.uid)[b["id"]] == before[b["id"]]
+
+
+def test_4a_a_late_undo_does_not_take_the_place_of_a_newer_target(send):  # noqa: F811
+    ok(goal(send, low="400 mg"))
+    undo = ok(goal(send, low="500 mg"))["amount"]["undo"]
+    at = ok(goal(send, low="600 mg"))["id"]
+    out = send("set_goal", **undo)
+    assert goals(send.uid)[at][0] == 600
+
+
+def test_4b_an_undo_gives_back_the_exact_number(send):  # noqa: F811
+    at = ok(goal(send, low="12.34 mg"))["id"]
+    undo = ok(goal(send, low="20 mg"))["amount"]["undo"]
+    ok(send("set_goal", **undo))
+    assert goals(send.uid)[at][0] == 12.34
