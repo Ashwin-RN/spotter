@@ -184,7 +184,7 @@ def test_trained_is_a_workout_of_no_known_kind_in_every_answer(send):
     assert said_on(send, 1, "workouts") == "Workouts: 1 with no details on Wed 16 Dec."
     training = signed_in.panel(send.markup("/progress"), "Last 28 days")
     assert signed_in.rows(training) == {"Workouts a week": "2", "Cardio in 7 days": "Not known"}
-    assert signed_in.facts(training) == {"In the last 7 days": "2 workouts", "Of them, no details": "2", "No details in 4 weeks": "2"}
+    assert signed_in.facts(training) == {"In the last 7 days": "2 workouts", "Of these, with no details": "2", "No details in 4 weeks": "2"}
     assert signed_in.text(training.find_all("span", "note")[0]) == "2 workouts"
     assert signed_in.text(training.find_all("li")[-4]) == "17 Dec 2 workouts Cardio not known"
     assert "A workout has no details, so your cardio is not known." in signed_in.text(training)

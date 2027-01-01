@@ -771,7 +771,7 @@ NAMED = {"/": LANDING, "/progress": "Progress", "/goals": "Goals", "/foods": "Fo
 # The public pages, since 2026-12-27: each title is whole as it stands, written for a search engine and a shared link.
 PUBLIC_TITLES = {"/": "Spotter: free AI fitness tracker for Claude and ChatGPT", "/hi": "How to log workouts with ChatGPT or Claude: Spotter"}
 PUBLIC_FRAME = 'href="/static/site/base.css?v='
-EDIT_KINDS = {"bodyweight": "weigh-in", "measurement": "measurement", "lift_session": "lift session",
+EDIT_KINDS = {"bodyweight": "weigh-in", "measurement": "measurement", "lift_session": "workout",
               "food_entry": "food entry", "cardio_entry": "cardio session"}
 
 

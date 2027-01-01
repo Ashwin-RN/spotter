@@ -15,7 +15,7 @@
    a live one can be ended (resolved; an aim done or cancelled) or deleted; an ended one reopened (a replaced one stays history) or
    deleted; a deleted one restored. A note with no kind ends as resolved, as a fact does. keep: with it off the form has no button. #}
 {% macro note_row(n, part, csrf_token, today, ends, kinds, lasting, keep, tried) %}
-{% set said %}{{ n.text }} <small>{{ (n.kind or "No kind")|capitalize }}{% if n.state != "active" %}, {{ n.state }}{% endif %}</small>{% endset %}
+{% set said %}{{ n.text }} <small>{{ (n.kind or "No kind")|capitalize }}{% if n.state != "active" %}, {{ states[n.state]|lower }}{% endif %}</small>{% endset %}
 {% call rows.row(said, open=tried == n.id) %}
   <form method="post" action="/settings/context" class="stack">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -28,7 +28,7 @@
       <dt>For the day</dt> <dd>{{ n.for_date|day(today) if n.for_date else "None" }}</dd>
       <dt>Lasts</dt> <dd>{{ dict(lasting).get(n.lasts, "Until its last day") }}</dd>
       <dt>Last day</dt> <dd>{{ n.until|day(today) if n.until else "None" }}</dd>
-      <dt>State</dt> <dd>{{ n.state }}</dd>
+      <dt>State</dt> <dd>{{ states[n.state] }}</dd>
       <dt>Ended on</dt> <dd>{{ n.ended_on|day(today) if n.ended_on else "None" }}</dd>
       <dt>Replaced by</dt> <dd>{{ "A newer note" if n.superseded_by else "None" }}</dd>
       <dt>Saved by</dt> <dd>{{ "your AI" if n.source == "chat" else "this page" }}</dd>

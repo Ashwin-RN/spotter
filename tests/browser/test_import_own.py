@@ -131,7 +131,7 @@ def test_hevy_columns_with_no_field_are_kept_as_a_note_on_the_entry_labelled_by_
     # each kept column by its name and the exercise as the file writes it; one value for every set said once
     assert session["notes"] == "exercise_notes, Bench Press (Barbell): Slow tempo", session["notes"]
     assert [x["reps_left"] for x in session["sets"]] == [2, 1]
-    assert page.page.locator(".import-preview .warn-line, main .warn-line").filter(has_text="ran past").count() == 0
+    assert page.page.locator(".import-preview .warn-line, main .warn-line").filter(has_text="2,000 characters of notes").count() == 0
 
 
 def test_a_note_past_2000_characters_is_cut_and_the_preview_says_so(page, served):
@@ -141,7 +141,7 @@ def test_a_note_past_2000_characters_is_cut_and_the_preview_says_so(page, served
     session = next(r for r in staged_rows(served.user_id) if r["kind"] == "lift_session")
     assert len(session["notes"]) == 2000
     said = page.page.inner_text("main")
-    assert "1 entry ran past 2,000 characters of notes with the columns kept as notes" in said, said[-1500:]
+    assert "1 entry had more than 2,000 characters of notes" in said, said[-1500:]
 
 
 def test_a_spotter_export_brings_back_its_own_exercises_and_names_as_the_persons_own(page, served, make_user):

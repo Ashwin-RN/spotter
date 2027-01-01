@@ -335,7 +335,7 @@ def test_progress_counts_a_workout_with_no_details_apart(client):
     sign_in(client)
     uid, today = only_user().id, today_of(only_user())
     ok(day_facts.log_day(uid, {"state": "trained", "date": today.isoformat()}, "claude"))
-    assert "1 workout" in (said := main_of(client.get("/progress").text).text()) and "0 lift sessions" not in said and "Of them, no details 1" in said
+    assert "1 workout" in (said := main_of(client.get("/progress").text).text()) and "0 lift sessions" not in said and "Of these, with no details 1" in said
 
 
 # ---------------------------------------------------------------- the forms that moved or were split

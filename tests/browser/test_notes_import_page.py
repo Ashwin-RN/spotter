@@ -20,7 +20,7 @@ from .test_import_p5 import table, zip_of
 from .test_import_page import no_file_in_any_post, ok, pick, send, staged_rows, tags
 
 SEES = "Your AI sees a note with its entry."
-CUT = "past 2,000 characters of notes with the columns kept as notes or a day's notes joined"
+CUT = "more than 2,000 characters of notes"
 BODY = "date,weight_kg,waist_cm,comment\n2026-12-10,80.1,84,slept badly\n2026-12-11,80.2,,\n"
 FOOD = "date,meal,food,calories,comment\n2026-12-10,lunch,Rice,500,too salty\n2026-12-10,lunch,Dal,200,\n"
 
@@ -81,7 +81,7 @@ def test_a_kept_food_column_is_cut_past_2000_characters_and_each_food_is_counted
              "2026-12-10,dinner,Soup,150,short"]
     pick(page, "history.csv", ("\n".join(lines) + "\n").encode())
     field(page, "comment").select_option("keep_note")
-    said = f"2 entries run {CUT}: {2 * over} characters are cut from the end."
+    said = f"2 entries have {CUT}: {2 * over} characters are cut from the end."
     assert (said in text(page)) == bool(over), text(page)[-1500:]
     send(page)
     [row] = staged_rows(served.user_id)
@@ -89,7 +89,7 @@ def test_a_kept_food_column_is_cut_past_2000_characters_and_each_food_is_counted
     cut = rows_field(page.posts[-1]).get("notes_cut")
     assert cut == ({"entries": 2, "characters": 2 * over} if over else None)
     shown = page.page.inner_text("main")
-    assert (f"2 entries ran {CUT}: {2 * over} characters were cut from the end." in shown) == bool(over)
+    assert (f"2 entries had {CUT}: {2 * over} characters were cut from the end." in shown) == bool(over)
 
 
 # ---------------------------------------------------------------- Spotter's own export, read back
@@ -201,12 +201,12 @@ def test_the_order_is_the_one_the_day_itself_gives_its_notes_in(page, served, ma
 def test_a_days_notes_joined_past_2000_characters_are_cut_and_counted_with_no_column_kept(page, served):
     pick_zip(page, {"measurements.csv": days((2, "water_ml", 500)), "measurement_events.csv": events(
         (1, "water_ml", 250, "a" * 1500, "", ""), (2, "water_ml", 250, "b" * 1500, "", ""))})
-    assert f"1 entry runs {CUT}: 1,001 characters are cut from the end." in text(page)
+    assert f"1 entry has {CUT}: 1,001 characters are cut from the end." in text(page)
     send(page)
     [row] = staged_rows(served.user_id)
     assert row["notes"] == "a" * 1500 + "\n" + "b" * 499
     assert rows_field(page.posts[-1])["notes_cut"] == {"entries": 1, "characters": 1001}
-    assert f"1 entry ran {CUT}: 1,001 characters were cut from the end." in page.page.inner_text("main")
+    assert f"1 entry had {CUT}: 1,001 characters were cut from the end." in page.page.inner_text("main")
 
 
 def test_one_cell_past_2000_characters_on_notes_is_sent_whole_and_refused_by_spotter(page, served):

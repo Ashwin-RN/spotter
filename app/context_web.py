@@ -45,6 +45,8 @@ def whole(value, low: int, high: int) -> int:
 # the notes are shown and nothing of one is changed. The person's own page never needs share. Each write goes
 # through web.write under the function an assistant's call would name, so it is logged, limited and keyed as theirs.
 NOTE_ENDS = ("resolved", "done", "cancelled")
+# What the page says a note's state is.
+NOTE_STATES = {"active": "Active", "superseded": "Replaced", "resolved": "Resolved", "done": "Done", "cancelled": "Cancelled"}
 NOTE_ACTIONS = ("edit", *NOTE_ENDS, "reopen", "delete", "restore")
 NOTE_FIELDS = ("text", "about", "kind", "date", "for_date")  # and lasts, which the form says with two controls (_lasts)
 NOTE_SAVED = {"choices": "Choices saved.", "note": "Note saved.", "edited": "Note saved.", "ended": "Note ended.",
@@ -203,7 +205,7 @@ async def notes_view(request: Request, user, error: str | None = None, status_co
     saved = NOTE_SAVED.get(params.get("saved")) if not error else None
     return web.page(request, "memory_notes.html", user=user, tried=tried, choices=found, notes=listed, error=error,
                     saved=saved, deleted=NOTE_DELETED if params.get("deleted") == "1" and not error else None,
-                    keep_warning=KEEP_WARNING, kinds=KIND_WORDS, lasting=LASTS_WORDS, ends=memory.ENDS, current_tab="settings",
+                    keep_warning=KEEP_WARNING, kinds=KIND_WORDS, lasting=LASTS_WORDS, ends=memory.ENDS, states=NOTE_STATES, current_tab="settings",
                     paste_rule=agent_text.PASTE_RULE, status_code=status_code)
 
 

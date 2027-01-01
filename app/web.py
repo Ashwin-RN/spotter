@@ -401,7 +401,7 @@ class PageKind:
 PAGE_KINDS = {
     "bodyweight": PageKind("Weigh-in"),
     "measurement": PageKind("Measurement"),
-    "lift_session": PageKind("Lift session"),
+    "lift_session": PageKind("Workout"),
     "food_entry": PageKind("Food entry"),
     "cardio_entry": PageKind("Cardio session"),
     "climb": PageKind("Climb"),
@@ -436,6 +436,8 @@ SOURCE_WORDS = {"you_said": "you said", "saved_food": "saved food", "usda": "USD
 # The same on Today, where each is a sentence of its own.
 SOURCE_LINES = {"you_said": "You gave this number.", "saved_food": "From your saved foods.", "usda": "From USDA.",
                 "claude_estimate": "Estimate."}
+# The same on the edit page, where an estimate is the tag in its sentence.
+FORM_SOURCE_LINES = {**SOURCE_LINES, "claude_estimate": "estimate"}
 ATTRIBUTION = ("Calorie estimates use MET values from the 2024 Adult Compendium of Physical Activities "
                "(CC BY-NC-ND 4.0).")
 # The daily targets in grams sit beside the calorie target (contract macros-and-asking.md, decision 2 A).
@@ -4033,7 +4035,7 @@ async def edit_page(request: Request) -> Response:
                 revision=revision, event_words=event_words(entry) if kind == "measurement" else None,
                 meal_choices=MEAL_CHOICES,
                 activity_choices=[(name, name) for name in activities],
-                whose=food_service.whose, estimate_kcal=estimate["kcal"] if estimate else None,
+                whose=lambda entry: food_service.whose(entry, FORM_SOURCE_LINES), estimate_kcal=estimate["kcal"] if estimate else None,
                 shows_estimate=estimate is not None, portion_limit=rules.TEXT_LIMITS["portion"],
                 notes_box=NOTES_BOX)
 

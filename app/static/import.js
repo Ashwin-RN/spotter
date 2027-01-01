@@ -3598,7 +3598,7 @@
     if (said.summed) how.push(count(said.summed, "row gives", "rows give") + " several sets of a timed activity: each is one entry with the time and distance of all its sets added up, so 3 sets of 5 minutes are 15 minutes.");
     notes = notes.concat(how);
     if (said.dropped) notes.push(count(said.dropped, "set carries", "sets carry") + " a number its Spotter lift does not record (reps, a time or a distance): each is sent without that number.");
-    if (said.cut) notes.push(count(said.cut, "entry runs", "entries run") + " past 2,000 characters of notes with the columns kept as notes or a day's notes joined: " + count(said.cutChars, "character is", "characters are") + " cut from the end.");
+    if (said.cut) notes.push(count(said.cut, "entry has", "entries have") + " more than 2,000 characters of notes: " + count(said.cutChars, "character is", "characters are") + " cut from the end.");
     if (said.tooManySets) notes.push("These files hold more than " + count(LIMITS.sets, "set", "sets") + ": the page reads that many at once, and leaves the rest out. Split the file by date and import each part.");
     state.entries.forEach(function (e) {
       if (!(e.kind === "none" || (e.shape && e.shape.kind === "none")) && allLeftOut(e)) notes.push("Every column of " + e.table.name + " is left out: nothing of it is sent, and no mapping is saved for it.");

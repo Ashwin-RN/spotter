@@ -180,7 +180,7 @@ def test_the_page_lists_every_note_active_first_then_history_then_deleted_with_e
     for label in ("Kind", "About", "Since", "For the day", "Lasts", "Last day", "State", "Ended on", "Replaced by",
                   "Saved by"):
         assert f"<dt>{label}</dt>" in page, label
-    assert "<dd>body, shoulders</dd>" in page and "<dd>Until I change it</dd>" in page and "<dd>superseded</dd>" in page
+    assert "<dd>body, shoulders</dd>" in page and "<dd>Until I change it</dd>" in page and "<dd>Replaced</dd>" in page
     assert 'href="/settings/context?view=markdown"' in page
     for form in forms(page):
         assert KEY_LAST.search(form) and form.count('name="csrf_token"') == 1, form[:120]

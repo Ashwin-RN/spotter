@@ -109,7 +109,7 @@
 <div class="list">
   {% call rows.row(sessions_4w|capitalize ~ " a week", ses.per_week_4w|show("count_avg") if known_4w else none, "Not known") %}
     <dl class="facts"><dt>In the last 7 days</dt> <dd>{{ ses.this_week|show("count") ~ " " ~ parts.sessions_word(ses.no_details, ses.this_week == 1) if known_7 else "Not known" }}</dd>
-      {% if ses.no_details %}<dt>Of them, no details</dt> <dd>{{ ses.no_details|show("count") }}</dd>{% endif %}
+      {% if ses.no_details %}<dt>Of these, with no details</dt> <dd>{{ ses.no_details|show("count") }}</dd>{% endif %}
       {% if ses.no_details_4w %}<dt>No details in 4 weeks</dt> <dd>{{ ses.no_details_4w|show("count") }}</dd>{% endif %}</dl>
     <p class="note">{{ "This is the average of the last 4 weeks." if known_4w else "There is no weekly average yet." }}{% if training_weeks and training_weeks.note %} {{ training_weeks.note }}{% endif %}</p>
   {% endcall %}

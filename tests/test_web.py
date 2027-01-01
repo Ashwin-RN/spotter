@@ -2553,7 +2553,7 @@ def test_the_undo_line_and_the_edit_page_name_a_kind_the_same_way(client, fed):
         on_undo = re.search(r'<div class="ok undo">\s*(.+?) deleted\.', day).group(1)
         assert on_undo.casefold() == on_edit, (kind, on_undo, on_edit)
         named[kind] = on_edit
-    assert named == {"bodyweight": "weigh-in", "measurement": "measurement", "lift_session": "lift session",
+    assert named == {"bodyweight": "weigh-in", "measurement": "measurement", "lift_session": "workout",
                      "food_entry": "food entry", "cardio_entry": "cardio session"}
 
 
@@ -3729,12 +3729,12 @@ def test_what_today_holds_is_drawn_and_named_as_not_logged_on_another_day(client
 DAY_STRIP_CASES = [
     ("saved=bodyweight", "Weigh-in saved."),
     ("saved=measurement", "Measurement saved."),
-    ("saved=lift_session", "Lift session saved."),
+    ("saved=lift_session", "Workout saved."),
     ("saved=food_entry", "Food entry saved."),
     ("saved=cardio_entry", "Cardio session saved."),
     ("saved=confirmed", "Estimate confirmed."),
     ("restored=bodyweight", "Weigh-in restored."),
-    ("restored=lift_session", "Lift session restored."),
+    ("restored=lift_session", "Workout restored."),
     # One strip only: the Undo strip first, then deleted, saved and restored.
     ("saved=bodyweight&restored=measurement", "Weigh-in saved."),
     ("restored=measurement&saved=confirmed", "Estimate confirmed."),
@@ -5009,12 +5009,12 @@ def test_the_back_link_and_cancel_keep_the_stored_day_when_a_date_was_typed_wron
 
 
 @pytest.mark.parametrize("which, tag, words", [("food_entry", "tag-claude_estimate", "estimate"),
-                                               ("you_said", "tag-you_said", "you said")])
+                                               ("you_said", "tag-you_said", "You gave this number.")])
 def test_the_food_edit_card_opens_with_its_source_tag_and_the_you_said_line(client, every_kind, which, tag, words):
     card = edit_card(edit_of(client, "food_entry", every_kind[which]))
     name, first, form = card.elements()
     assert name.is_("h2", "sr") and first.is_("p", "small")
-    assert first.text() == f"This number is {'an ' if words == 'estimate' else ''}{words}. If you change the kcal, it counts as your number."
+    assert first.text() == f"{'This number is an estimate.' if words == 'estimate' else words} If you change the kcal, it counts as your number."
     [shown] = first.elements()
     assert shown.tag == "span" and shown.classes == ["tag", tag] and shown.text() == words
     assert form.tag == "form"
@@ -8263,7 +8263,7 @@ def test_a_portion_over_its_limit_says_why_and_the_new_page_lines_keep_the_text_
         [web.TARGET_ERROR_WORDS[("invalid_field", f"{m}_target_g")] for m in ("protein", "carbs", "fat")] + \
         ["Change this in your chat", "A saved meal's numbers come from its foods, so it is not edited here.",
          "Ask your AI to change the meal, or go back to Foods.", "Protein, carbs and fat not logged",
-         "The protein, carbs and fat are an estimate. If you change one, all become numbers you said."]
+         "The protein, carbs and fat are an estimate. If you change one, all 3 count as your numbers."]
     assert all(line in message for line in lines[8:11])
     for line in lines:
         assert tr.check(line, tr.PAGE) == [], line

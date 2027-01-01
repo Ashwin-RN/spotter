@@ -43,7 +43,7 @@
   {% call rows.row("Sessions", lift.sessions|show("count")) %}
     <dl class="facts"><dt>Last trained</dt> <dd><a href="/day/{{ lift.last_trained }}">{{ lift.last_trained|day(today) }}</a></dd></dl>
     {% for m in lift.moved %}{% if lift.moved|length > 1 %}<h3>{{ moved_best_words[m.measure] }}</h3>{% endif %}
-    <dl class="facts">{{ rows.fact("In the last 12 weeks", how_many(m.sessions_last_12_weeks)) }}{% if m.sessions_12_weeks_before is not none %} {{ rows.fact("In the 12 before", how_many(m.sessions_12_weeks_before)) }}{% endif %}</dl>{% endfor %}
+    <dl class="facts">{{ rows.fact("In the last 12 weeks", how_many(m.sessions_last_12_weeks)) }}{% if m.sessions_12_weeks_before is not none %} {{ rows.fact("In the 12 weeks before", how_many(m.sessions_12_weeks_before)) }}{% endif %}</dl>{% endfor %}
     {% if sessions %}<h3>Estimated max, session by session</h3>
     <ul class="by-day">{% for p in sessions %}<li><a href="/day/{{ p.date }}">{{ p.date|day(today) }}</a> <span>{{ p.estimated_max_kg|show("estimated_max") }}</span></li>{% endfor %}</ul>{% endif %}
   {% endcall %}

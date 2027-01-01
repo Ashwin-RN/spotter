@@ -1153,7 +1153,7 @@ def strip_form(client, address: str) -> tuple[str, str, str, dict]:
 WEB_EDITS = {"bodyweight": {"kg": "82"}, "measurement": {"value": "83"}, "lift_session": {"notes": "Light"},
              "food_entry": {"description": "Paratha", "kcal": "300", "meal": "snack"},
              "cardio_entry": {"exercise": "Hiking", "minutes": "45", "notes": "Hills"}}
-WORDS = {"bodyweight": "Weigh-in", "measurement": "Measurement", "lift_session": "Lift session",
+WORDS = {"bodyweight": "Weigh-in", "measurement": "Measurement", "lift_session": "Workout",
          "food_entry": "Food entry", "cardio_entry": "Cardio session"}
 
 

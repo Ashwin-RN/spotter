@@ -113,7 +113,7 @@ def test_a_weighted_lift_says_each_figure_in_a_row_of_its_own(person):
         ("Best estimated max", "87.5 kg", [("Done on", "Sat 14 Nov"), ("Sessions since", "No sessions"), ("Best of the last 28 days", "87.5 kg")], []),
         ("12 weeks ago", "81.7 kg", [("Since then", "+5.8 kg (+7%)")], BASIS),
         ("A year ago", "70 kg", [("Since then", "+17.5 kg (+25%)")], BASIS),
-        ("Sessions", "3", [("Last trained", "Sat 14 Nov"), ("In the last 12 weeks", "1"), ("In the 12 before", "1")], [])]
+        ("Sessions", "3", [("Last trained", "Sat 14 Nov"), ("In the last 12 weeks", "1"), ("In the 12 weeks before", "1")], [])]
     best = signed_in.row(signed_in.main(markup), "Best estimated max")
     assert [a.attrs["href"] for a in best.find_all("a")] == [f"/day/{ago(2)}"]
     # The page and the assistant say the same changes: the summary's words.
@@ -287,7 +287,7 @@ def test_each_figure_goes_through_its_filter(person, monkeypatch):
         ("Most reps with no added weight", "6 reps", [("Done on", "Sat 14 Nov"), ("Sessions since", "No sessions"), ("Best of the last 28 days", "6 reps")]),
         ("12 weeks ago", "5 reps", [("Since then", "+1 rep (+20%)")]),
         ("Your body weight", "80 kg", [("Since Mon 24 Aug", "0 kg")]), ("Eaten a day, 12 weeks", "1,680 kcal", [("Days logged", "70")])]
-    assert shown[-1][2] == [("Last trained", "Sat 14 Nov"), ("In the last 12 weeks", "11"), ("In the 12 before", "No sessions"),
+    assert shown[-1][2] == [("Last trained", "Sat 14 Nov"), ("In the last 12 weeks", "11"), ("In the 12 weeks before", "No sessions"),
                             ("In the last 12 weeks", "1")]
 
 

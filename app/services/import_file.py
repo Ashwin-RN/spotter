@@ -2136,8 +2136,8 @@ def _cut_line(cut: dict | None) -> str | None:
     if not cut or not cut.get("entries"):
         return None
     entries, characters = cut["entries"], cut["characters"]
-    return (f"{formatting.show(entries, 'count')} {'entry' if entries == 1 else 'entries'} ran past 2,000 characters "
-            f"of notes with the columns kept as notes or a day's notes joined: {formatting.show(characters, 'count')} "
+    return (f"{formatting.show(entries, 'count')} {'entry' if entries == 1 else 'entries'} had more than 2,000 characters "
+            f"of notes: {formatting.show(characters, 'count')} "
             f"{'character was' if characters == 1 else 'characters were'} cut from the end.")
 
 

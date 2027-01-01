@@ -149,7 +149,7 @@ def test_the_rows_hold_how_it_moved_and_the_same_12_weeks(person):  # noqa: F811
     assert facts(row(page, "Best estimated max")) == {"Done on": "Sat 14 Nov", "Sessions since": "No sessions", "Best of the last 28 days": "87.5 kg"}
     assert facts(row(page, "12 weeks ago")) == {"Since then": "+5.8 kg (+7%)"}
     assert facts(row(page, "Your body weight")) == {"Since Mon 24 Aug": "-2 kg"}
-    assert facts(row(page, "Sessions")) == {"Last trained": "Sat 14 Nov", "In the last 12 weeks": "1", "In the 12 before": "1"}
+    assert facts(row(page, "Sessions")) == {"Last trained": "Sat 14 Nov", "In the last 12 weeks": "1", "In the 12 weeks before": "1"}
 
 
 def test_a_change_that_shows_as_none_is_said_as_the_same(person):  # noqa: F811
