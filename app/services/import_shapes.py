@@ -10,9 +10,7 @@ record(s, user_id, shapes, now)
     Each shape counted against the account: one import_shape_seen row per account and fingerprint, times and first and
     last seen. Only the hash is kept per account. Once THRESHOLD different accounts hold a row for a fingerprint, its
     names and the mapping this send confirmed are kept readable in import_shape (the last confirmed mapping wins).
-forget(s, user_id)
-    Erasure's part: the account's rows deleted, and any shape that falls under THRESHOLD accounts loses its readable
-    names. The purge and the account's delete call it, before the account's rows go.
+An erasure takes the account's rows, and the names of any shape it leaves under THRESHOLD accounts (account._forget_shapes).
 listing() -> [{fingerprint, file_kind, columns, mapping, accounts, times, first_seen, last_seen}]
     The readable shapes held by THRESHOLD accounts or more, the most accounts first: the owner's page reads it.
 """
@@ -20,7 +18,7 @@ listing() -> [{fingerprint, file_kind, columns, mapping, accounts, times, first_
 import hashlib
 import json
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 
 from app import db, import_store
 
@@ -84,23 +82,6 @@ def _hold(s, user_id: int, marks: list[str]) -> None:
 def _accounts(s, mark: str) -> int:
     seen = import_store.ShapeSeen
     return s.scalar(select(func.count(func.distinct(seen.user_id))).where(seen.fingerprint == mark))
-
-
-def forget(s, user_id: int) -> int:
-    """See the module notes. Returns the account's rows deleted. Each of the account's fingerprints is held first
-    (_hold), so two erasures at the same instant count in turn: once any of them commits, a shape held by fewer than
-    THRESHOLD accounts has no readable names, whatever the timing."""
-    seen = import_store.ShapeSeen
-    marks = sorted(set(s.scalars(select(seen.fingerprint).where(seen.user_id == user_id))))
-    if not marks:
-        return 0
-    _hold(s, user_id, marks)
-    s.execute(delete(seen).where(seen.user_id == user_id).execution_options(synchronize_session=False))
-    for mark in marks:
-        if _accounts(s, mark) < THRESHOLD:
-            s.execute(delete(import_store.Shape).where(import_store.Shape.fingerprint == mark)
-                      .execution_options(synchronize_session=False))
-    return len(marks)
 
 
 def listing() -> list[dict]:

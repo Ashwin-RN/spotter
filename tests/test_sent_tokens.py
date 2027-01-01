@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import event
 
 from app import db, services
-from app.services import common, imports, weight
+from app.services import common, weight
 from tests.test_rebirth_memory import person, site, switched  # noqa: F401 - fixtures
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
@@ -15,7 +15,6 @@ DOORS = {
     "a weigh-in's no": lambda uid, token: weight.resolve(uid, token, "cancel", "web"),
     "a set's yes": lambda uid, token: weight.resolve(uid, token, "confirm", "web", kind="lifts"),
     "a set's no": lambda uid, token: weight.resolve(uid, token, "cancel", "web", kind="lifts"),
-    "an import's no": lambda uid, token: imports.cancel(uid, token, "web"),
     "an import's yes": lambda uid, token: services.import_entries(
         uid, {"rows": [{"kind": "bodyweight", "date": "2026-12-16", "weight": 80}], "weight_unit": "kg", "dry_run": False,
               "token": token}, "web"),

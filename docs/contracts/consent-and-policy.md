@@ -4,6 +4,9 @@
 second yes and sends it to an assistant only with a third. The three policy pages are served word for word. Sign-out
 ends the pages on every device. A delete that stops part way is refused everywhere and finished later.**
 
+Note, 2027-01-01: `users.user_for_identity` (D30) is gone: no app code called it. `tests/test_users.py` signs in by `find_user`, `refresh_user` and
+`create_user`, as the app does. The sign-ins kept from before 15 December 2026 (`web.old_kept`) are no longer told apart.
+
 Read against `main` at `6b74ecd`, 2026-12-04. Line numbers are from `6b74ecd`: the builder reads each line again on
 the tree it starts from. "Near N, read again" marks a line this contract did not re-read.
 

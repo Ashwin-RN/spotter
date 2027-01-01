@@ -207,7 +207,7 @@ def old_get_log(user_id, date_=None, days=1, any_date=False):
             })
         totals = {"sessions": len(sessions), "weigh_ins": len(weigh_ins), "measurements": len(measured),
                   "food_entries": len(eaten), "cardio_entries": len(moved)}
-        p = log_service._plural
+        p = formatting.count
         summary = (f"{p(len(out_days), 'day')}, {p(totals['sessions'], 'session')}, "
                    f"{p(totals['weigh_ins'], 'weigh-in')}, {p(totals['measurements'], 'measurement')}, "
                    f"{p(totals['food_entries'], 'food entry', 'food entries')}, "

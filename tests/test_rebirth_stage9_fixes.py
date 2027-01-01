@@ -168,7 +168,9 @@ def test_a_record_and_a_forget_hold_every_fingerprint_sorted_before_they_count_o
     assert events[0] == ("hold", tuple(f"import_shape:{m}" for m in marks)) and events.count(events[0]) == 1
     events.clear()
     with db.session_scope() as s:
-        assert import_shapes.forget(s, person) == 3
+        marks = account._shape_marks(s, person)
+        account._forget_shapes(s, person, marks)
+    assert len(marks) == 3
     assert events[0] == ("hold", tuple(f"import_shape:{m}" for m in marks)) and len(events) == 4
 
 
@@ -194,7 +196,7 @@ def test_an_erasure_counts_after_the_other_erasure_committed_and_drops_the_names
         return real(s, uid, marks)
     monkeypatch.setattr(import_shapes, "_hold", turn)
     with db.session_scope() as s:
-        import_shapes.forget(s, c)
+        account._forget_shapes(s, c, account._shape_marks(s, c))
     assert turns == [c] and sorted({r[0] for r in seen_rows()}) == sorted([person, others[0]])
     assert readable() == [] and [x for x in import_shapes.listing()] == []
 

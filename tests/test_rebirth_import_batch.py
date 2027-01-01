@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app import calllog, db, fitness_store, import_store, measure_store, rules, services
 from app import weight_store as store
-from app.services import account, import_undo, imports, log as log_service, weight as weight_service
+from app.services import account, import_file, import_undo, imports, log as log_service, weight as weight_service
 from tests.conftest import alembic_config, rpc
 from tests.test_rebirth_activity_readers import rows_of
 from tests.test_rebirth_activity_surfaces import call, listed
@@ -291,15 +291,15 @@ def test_an_import_token_through_the_log_function_answers_expired(site):
     assert batches(uid) == [(shown["batch"]["id"], "staged")] and count(store.Weight, uid) == 0
 
 
-def test_cancel_spends_the_token_and_marks_the_batch_cancelled_and_the_sweep_takes_it(person, switched,
+def test_a_cancel_spends_the_token_and_marks_the_batch_cancelled_and_the_sweep_takes_it(person, switched,
                                                                                          monkeypatch):
     _, clock = switched
     shown = ok(preview(person, weigh("2026-12-15", 80)))
-    out = ok(imports.cancel(person, shown["token"], "claude"))
-    assert out["cancelled"] is True and out["batch"]["status"] == "cancelled"
+    ok(import_file.cancel(person, shown["batch"]["id"]))
     assert batches(person) == [(shown["batch"]["id"], "cancelled")] and proposals(person) == 0
     assert write(person, shown["token"], weigh("2026-12-15", 80))["error"] == "proposal_expired"
-    assert imports.cancel(person, shown["token"], "claude")["error"] == "proposal_expired"
+    ok(import_file.cancel(person, shown["batch"]["id"]))  # again: it stays cancelled
+    assert batches(person) == [(shown["batch"]["id"], "cancelled")]
     assert count(store.Weight, person) == 0
     clock[0] = NOW + timedelta(hours=1)
     monkeypatch.setattr(calllog, "_swept_keys", None)

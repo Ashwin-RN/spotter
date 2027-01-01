@@ -32,7 +32,7 @@ import pytest
 from sqlalchemy import select
 
 from tests.conftest import account_id_of
-from app import agent_text, db, guide, log_shape, mcp_schemas, mcp_server, models, rules, services, short_list, web
+from app import agent_text, db, guide, log_shape, mcp_schemas, mcp_server, models, rules, services, short_list
 from app.auth import JwksTokenVerifier, UserinfoClient
 from app.config import ROOT
 from app.log_shape import KINDS, route, said_as_sent
@@ -1971,7 +1971,7 @@ def test_the_list_holds_log_and_guide_where_log_lifts_stood_and_none_of_the_five
     assert not hasattr(mcp_server, "RETIRING") and FIVE == log_shape.LOG_FUNCTIONS
     assert not set(FIVE) & set(registered_tools(client)) and not set(FIVE) & set(mcp_server.NEEDS)
     # 20 since the short list, which the landing counts: get_figures answers for three older reads it leaves out. 21 with set_look.
-    assert len(everyone) == 21 == web.function_count() and "get_figures" in everyone
+    assert len(everyone) == 21 == len(short_list.NAMES) and "get_figures" in everyone
 
 
 # log's and guide's published entries, as compact JSON: name, title, description, schemas and annotations.

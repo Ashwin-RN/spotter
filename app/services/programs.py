@@ -60,7 +60,6 @@ from app.services.common import (
     check_by, check_data, check_write_limit, keep_version, lock_user, no_account, not_authorized,
     turn,
 )
-from app.services.lifts import _joined  # the one join of a list in words
 
 KIND = "program"
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")  # date.weekday()'s order
@@ -95,7 +94,7 @@ def _weeks_text(n: int) -> str:
 
 def _days_text(days: list) -> str:
     """'Push day on Monday, Pull day on Wednesday and Legs day on Friday'."""
-    return _joined([f"{d['routine']} on {d['weekday'].capitalize()}" for d in days])
+    return formatting.joined([f"{d['routine']} on {d['weekday'].capitalize()}" for d in days])
 
 
 def schedule_text(blocks: list, start_on, today) -> str:
@@ -176,7 +175,7 @@ def _routine(value, where: str, live: list) -> tuple:
     if not live:
         return None, rules.error("unknown_routine", f"{said} No routine is saved yet.",
                                  "Save the routine first with save_routine.")
-    return None, rules.error("unknown_routine", f"{said} Saved: {_joined([n for n, _ in live])}.",
+    return None, rules.error("unknown_routine", f"{said} Saved: {formatting.joined([n for n, _ in live])}.",
                              "Send a name as get_routines gives it, or save the routine first with save_routine.")
 
 

@@ -414,16 +414,6 @@ def test_the_pages_outside_pages_stay_open(suspended_web):
     assert r.status_code == 303 and session_of(client).get(web.USER) is None
 
 
-def test_a_placeholder_is_gated_too(web_client, make_user, monkeypatch):
-    monkeypatch.setattr(web, "PLACEHOLDERS", {"later": "/later"})
-    client = web_client(owner_user_id=OWNER)
-    owner_row = make_user(subject=OWNER)
-    sign_in(client)
-    assert client.get("/later").status_code == 200
-    suspend(owner_row, only_user_but(OWNER).id)
-    assert is_suspended_page(client.get("/later"))
-
-
 # ---------------------------------------------------------------- the owner's form
 
 @pytest.fixture

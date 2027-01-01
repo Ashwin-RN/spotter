@@ -63,8 +63,7 @@ DIGEST = 12  # hex digits of a name's digest in its address: 48 bits, for one pe
 
 def bare(name: str) -> str:
     """A name's Latin letters and digits alone, its words joined by hyphens: "Back Squat" gives back-squat. Two names
-    can have one, and a name in another script has none, so by itself it is an address of nothing: slug decides. It was
-    every lift's address once, so a link given out then holds it (web.lift_named)."""
+    can have one, and a name in another script has none, so by itself it is an address of nothing: slug decides."""
     text = name.casefold().replace("'", "").replace("’", "")
     return re.sub(r"[^a-z0-9]+", "-", text).strip("-")
 

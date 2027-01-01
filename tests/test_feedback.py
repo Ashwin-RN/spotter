@@ -26,7 +26,7 @@ from sqlalchemy import event, inspect, select, update
 from sqlalchemy.exc import OperationalError
 
 from tests.conftest import account_id_of
-from app import agent_text, calllog, db, mcp_server, models, services, web
+from app import agent_text, calllog, db, mcp_server, models, services, short_list
 from app.db import make_engine
 from app.log_shape import LOG_FUNCTIONS
 from app.fitness_store import Revision as EntryVersion
@@ -536,7 +536,7 @@ def test_the_owner_s_list_is_everyone_s_byte_for_byte(make_client):
     assert hashes == SWITCHED_TOOLS and set(PUBLISHED) < set(hashes)  # each as the one pin of the site's words has it
     # The five are no longer registered (L6): in no list, and nothing published under their names.
     assert not set(LOG_FUNCTIONS) & set(hashes) and not set(LOG_FUNCTIONS) & set(PUBLISHED)
-    assert web.function_count() == len(OFFERED)
+    assert len(short_list.NAMES) == len(OFFERED)
 
 
 def test_owner_calls_by_function_by_caller_both_and_across_accounts(make_user):

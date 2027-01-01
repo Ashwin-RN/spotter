@@ -132,16 +132,12 @@ def dates(row, today: date) -> str:
         text = f"from {formatting.days(row.on_date, row.on_date, today)}, {around.NO_LAST}"
     else:
         text = formatting.day(row.on_date, today) if row.until == row.on_date else formatting.days(row.on_date, row.until, today)
-    return text + (f", {_count(to_go, 'day')} to go" if (to_go := (row.on_date - today).days) > 0 else "")
+    return text + (f", {formatting.count(to_go, 'day')} to go" if (to_go := (row.on_date - today).days) > 0 else "")
 
 
 def sentence(row, today: date) -> str:
     """A row with its days: 'Ill: flu, 8 to 12 Nov.'"""
     return f"{said(row)}, {dates(row, today) if row.shape == EVENT else formatting.day(row.on_date, today)}."
-
-
-def _count(n: int, one: str) -> str:
-    return f"{formatting.show(n, 'count')} {one if n == 1 else one + 's'}"
 
 
 def _plain(value: float) -> int | float:
@@ -864,10 +860,10 @@ def _line_words(m, head: str, line: Line, days: dict[date, Decimal], top: int | 
     ends = (f"{figure(first)} on {m.on(on[0])} and {figure(last)} on {m.on(on[-1])}: "
             + (f"{'up' if apart > 0 else 'down'} {amount(abs(apart), line.unit)}" if apart else "no change"))
     if top is None:
-        return [f"{head}: {ends}, over {_count(len(on), 'day')} with a figure."]
+        return [f"{head}: {ends}, over {formatting.count(len(on), 'day')} with a figure."]
     if len(on) < chance.SHOWN:
-        return [f"{head}: {_count(len(on), 'day')} with a figure, {m.dates}, too few for an average. {ends[:1].upper()}{ends[1:]}."]
-    return [f"{head}: {figure(_average(list(days.values())))} on average, over {_count(len(on), 'day')} with a figure, {m.dates}.",
+        return [f"{head}: {formatting.count(len(on), 'day')} with a figure, {m.dates}, too few for an average. {ends[:1].upper()}{ends[1:]}."]
+    return [f"{head}: {figure(_average(list(days.values())))} on average, over {formatting.count(len(on), 'day')} with a figure, {m.dates}.",
             f"It was {ends}."]
 
 

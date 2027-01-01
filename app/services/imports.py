@@ -118,7 +118,7 @@ A preview and its yes (Stage 9, the owner's picks D5 and D6):
     no token writes nothing: it answers missing_field, field token, with a fresh preview and its token, as
     entries.revision_asked does for a revision. A token sent again after its batch was published answers already_done
     with that batch, and writes nothing. The token is taken here only: log's confirm and cancel (weight.resolve) answer
-    it as expired and leave it; cancel() cancels it.
+    it as expired and leave it.
     A published write records its batch and one item for each entry written (its kind, id and revision once
     committed), in the write's own transaction. Its entries and items take their ids by kind at once and go CHUNK rows
     to a statement (_write, _ledger).
@@ -225,13 +225,9 @@ _AT = re.compile(r"^(Set|Entry) (\d+): ")
 
 # ---------------------------------------------------------------- small pieces
 
-def _count(n: int) -> str:
-    return formatting.show(n, "count")
-
-
 def _n(n: int, one: str, many: str) -> str:
     """'1 row', '214 rows': the count through the formatter, then the word."""
-    return f"{_count(n)} {one if n == 1 else many}"
+    return f"{formatting.count(n)} {one if n == 1 else many}"
 
 
 def _item_of(message: str) -> tuple[tuple[str, int] | None, str]:
@@ -485,7 +481,7 @@ def _missing_units(rows: list, units: dict, page: bool = False, set_distance: bo
     if len(missing) == 1:
         fix = f"Send {missing[0]} as the export writes it: {' or '.join(_table(missing[0]))}."
     else:
-        fix = (f"Send {lifts._joined(missing)} as the export writes them: "
+        fix = (f"Send {formatting.joined(missing)} as the export writes them: "
                + ", ".join(f"{field} {' or '.join(_table(field))}" for field in missing) + ".")
     fix += " If the export does not say which unit, ask the person. Spotter never assumes a unit."
     return rules.error("missing_unit", said, fix, missing_units=missing)
@@ -610,7 +606,7 @@ def _check_lift(raw: dict, today, by_name: dict, factor: float, far: float,
     names = list(by_name)
     lo, hi = rules.SESSION_SETS
     if len(sent) > hi:  # as log_lifts refuses it: never a session cut short
-        return None, [rules.error("sets_count_out_of_range", f"The session has {_count(len(sent))} set items. It needs "
+        return None, [rules.error("sets_count_out_of_range", f"The session has {formatting.count(len(sent))} set items. It needs "
                                   f"{lo} to {hi}.", f"Send {lo} to {hi} items a session: one a set, or one with times "
                                   "for sets that repeat.")], missed
     takes = TIMED_SET_FIELDS if own_units else tuple(f for f in TIMED_SET_FIELDS if f != "units")
@@ -684,7 +680,7 @@ def _check_lift(raw: dict, today, by_name: dict, factor: float, far: float,
     expanded = [{**x, "details": said} if said else x for x, said, count in zip(sets, told, times) for _ in range(count)]
     if len(expanded) > hi:
         return None, [rules.error("sets_count_out_of_range",
-                                  f"The session has {_count(len(expanded))} sets once times is counted. It needs {lo} "
+                                  f"The session has {formatting.count(len(expanded))} sets once times is counted. It needs {lo} "
                                   f"to {hi}.", f"Send at most {hi} sets a session, times counted.")], missed
     keyed = lifts.number_sets(expanded, by_name)
     return {"sets": expanded, "notes": notes, "keyed": keyed, "match": _set_match(keyed)}, [], missed
@@ -716,7 +712,7 @@ def in_part(r: dict, out: bool = False):
 
 
 def _sets_out_said(places: tuple) -> str:
-    these = "this set is" if len(places) == 1 else f"these {_count(len(places))} sets are"
+    these = "this set is" if len(places) == 1 else f"these {formatting.count(len(places))} sets are"
     return f"Only {these} left out of the session."
 
 
@@ -781,7 +777,7 @@ def _check_food(s, user_id: int, raw: dict, spotter: bool) -> tuple[dict | None,
     lo, hi = food.ENTRIES
     if not isinstance(items, list) or not lo <= len(items) <= hi:
         count = len(items) if isinstance(items, list) else 0
-        return None, [rules.error("invalid_field", f"entries holds {_count(count)}. It needs {lo} to {hi}.",
+        return None, [rules.error("invalid_field", f"entries holds {formatting.count(count)}. It needs {lo} to {hi}.",
                                   "Send entries as a list: one object per food, each with description, kcal and meal.")]
     errors, checked, ordinals = [], [], []
     for k, item in enumerate(items, start=1):
@@ -1001,7 +997,7 @@ def _failure(n: int, kind, on, raw_date, errors: list[dict], left_out: str = "")
     else:
         shown = " ".join(e["message"] for e in errors[:PROBLEMS_SHOWN])
         more = len(errors) - PROBLEMS_SHOWN
-        item, rest = None, f"{_count(len(errors))} problems. {shown}" + (f" And {_count(more)} more." if more > 0 else "")
+        item, rest = None, f"{formatting.count(len(errors))} problems. {shown}" + (f" And {formatting.count(more)} more." if more > 0 else "")
     rest += f" {left_out}" if left_out else ""
     out = {"row": n, "kind": kind if kind in ORDER else (rules.quote(kind) if isinstance(kind, str) else None),
            "date": on.isoformat() if on else (rules.quote(raw_date) if isinstance(raw_date, str) else None),
@@ -1603,7 +1599,7 @@ def _accepted_words(user, receipt, window) -> str:
     words = _words()
 
     def counted(n: int) -> str:
-        return f"{_count(n)} {'entry' if n == 1 else 'entries'}"
+        return f"{formatting.count(n)} {'entry' if n == 1 else 'entries'}"
 
     entries = counted(receipt.entries)
     if receipt.state == "queued":
@@ -1613,7 +1609,7 @@ def _accepted_words(user, receipt, window) -> str:
     when = import_parts.when_words(window.next_at, user.time_zone)
     if not window.now:
         return words.IMPORT_ACCEPTED.format(entries=entries, next_at=when)
-    return words.IMPORT_ACCEPTED_SPLIT.format(entries=entries, now=_count(window.now), later=_count(window.later),
+    return words.IMPORT_ACCEPTED_SPLIT.format(entries=entries, now=formatting.count(window.now), later=formatting.count(window.later),
                                               next_at=when)
 
 
@@ -1625,35 +1621,9 @@ def _being_written(s, user, batch) -> dict | None:
     if progress is None or progress.state in ("done", "stopped"):
         return None
     words = _words()
-    message = words.IMPORT_PROGRESS.format(written=_count(progress.entries_written),
-                                           entries=_count(progress.entries_total))
+    message = words.IMPORT_PROGRESS.format(written=formatting.count(progress.entries_written),
+                                           entries=formatting.count(progress.entries_total))
     return {**rules.error(words.IMPORT_DONE[0], message, words.IMPORT_DONE[2]), "batch": _batch_out(batch)}
-
-
-def cancel(user_id: int, token, by: str) -> dict:
-    """A preview set aside: its token spent and its batch cancelled, nothing written.
-    {cancelled: true, batch, summary}, or proposal_expired when the token is not a staged batch of this account's,
-    and then nothing changes. The only way besides a write that takes an import's token: log's confirm and cancel
-    leave it (weight.resolve). No assistant function calls it yet: a later page does."""
-    with db.session_scope() as s:
-        user = lock_user(s, user_id)
-        if user is None:
-            return no_account()
-        if not weight._allowed(s, user, by):
-            return weight._refused()
-        limited = check_write_limit(s, user.id)
-        if limited:
-            return limited
-        if not is_key(token):
-            return rules.error(*_words().IMPORT_TOKEN_EXPIRED)
-        batch = _by_proposal(s, user, token)
-        if batch is None or batch.status != "staged" or weight.take(s, user, token, by) is None:
-            return rules.error(*_words().IMPORT_TOKEN_EXPIRED)  # a staged batch left is the sweep's once it ends
-        from app.services import import_file
-        import_file._undoes(s, user.id, batch)  # what its preview made, taken back as a page preview's is
-        batch.status = "cancelled"
-        s.flush()
-        return {"cancelled": True, "batch": _batch_out(batch), "summary": _words().IMPORT_CANCELLED}
 
 
 def _batch_namespace(namespace: str | None, decided: list[dict]) -> str | None:
@@ -1765,7 +1735,7 @@ def _refused_whole(user, data: dict) -> dict | None:
     lo, hi = ROWS
     if not isinstance(rows, list) or not lo <= len(rows) <= hi:
         count = len(rows) if isinstance(rows, list) else 0
-        return rules.error("rows_out_of_range", f"rows holds {_count(count)}. It needs {lo} to {hi}.",
+        return rules.error("rows_out_of_range", f"rows holds {formatting.count(count)}. It needs {lo} to {hi}.",
                            f"Send at most {hi} rows a call, oldest first, and the rest in the next call.")
     # from the rows as sent, before any row is checked; a call's sets may hold a distance (fix job F)
     err = _missing_units(rows, units, set_distance=True)
@@ -1775,8 +1745,8 @@ def _refused_whole(user, data: dict) -> dict | None:
                 for field in ("sets", "entries") if isinstance(r.get(field), list) for item in r[field])
     if items > ITEMS_MAX:
         return rules.error("items_out_of_range",
-                           f"These rows hold {_count(items)} sets and food entries. The most in one call is "
-                           f"{_count(ITEMS_MAX)}.", "Send fewer rows in this call, and the rest in the next.")
+                           f"These rows hold {formatting.count(items)} sets and food entries. The most in one call is "
+                           f"{formatting.count(ITEMS_MAX)}.", "Send fewer rows in this call, and the rest in the next.")
     return None
 
 
@@ -2265,7 +2235,7 @@ def _past_a_day(checked: list[dict]) -> list[tuple[dict, dict]]:
         most, total = rules.MEASUREMENTS[kind][2], day_sum(rows)
         if len(rows) > 1 and total > most:
             out += [(r, rules.error(
-                "invalid_field", f"the {_count(len(rows))} rows of {rules.KIND_WORDS[kind].lower()} on "
+                "invalid_field", f"the {formatting.count(len(rows))} rows of {rules.KIND_WORDS[kind].lower()} on "
                 f"{on.isoformat()} add up to {measurements.shown(kind, total)}, past the "
                 f"{measurements.shown(kind, most)} one day may hold.",
                 "Check the unit, and whether each row is the day so far: Spotter adds a day's rows together."))
@@ -2812,7 +2782,7 @@ def filled_words(fills: list[dict], dry: bool) -> str:
                  for f in fills if f["kind"] == kind]
         if names:
             each = {name: sum(name in x for x in names) for name in words}
-            what = lifts._joined([word + (f" ({_count(each[name])})" if each[name] < len(names) else "")
+            what = formatting.joined([word + (f" ({formatting.count(each[name])})" if each[name] < len(names) else "")
                                   for name, word in words.items() if each[name]])
             one = len(names) == 1
             said.append(f"{_n(len(names), *nouns)} already there {('gets' if one else 'get') if dry else 'got'} "
@@ -3171,8 +3141,8 @@ def _review_words(review: dict, today: date) -> str:
                  f"{formatting.show(u['average_kg'], 'weigh_in')}" for u in unusual[:PROBLEMS_SHOWN]]
         more = len(unusual) - len(shown)
         parts.append(f"{_n(len(unusual), 'weigh-in is', 'weigh-ins are')} more than 3% from the 7-day average before "
-                     f"{'it' if len(unusual) == 1 else 'them'}: {lifts._joined(shown)}"
-                     + (f", and {_count(more)} more." if more else "."))
+                     f"{'it' if len(unusual) == 1 else 'them'}: {formatting.joined(shown)}"
+                     + (f", and {formatting.count(more)} more." if more else "."))
     if older:
         span = _span(date.fromisoformat(older["from"]), date.fromisoformat(older["to"]), today)
         parts.append(f"{_n(older['rows'], 'weigh-in is', 'weigh-ins are')} more than 2 years old{',' if span else ''}"
@@ -3419,7 +3389,7 @@ def _refused_in_part(dry: bool, kept: list[tuple]) -> str:
         rows = [f for f, outcome in kept if OTHERS[outcome][not dry] == others]
         numbers = [(sum(f["entries"] for f in rows if f["kind"] == kind), one, many)
                    for kind, one, many in (("lift_session", "set", "sets"), ("food_entry", "food", "foods"))]
-        said.append(f"{lifts._joined([_n(*number) for number in numbers if number[0]])} in {_n(len(rows), 'row', 'rows')} "
+        said.append(f"{formatting.joined([_n(*number) for number in numbers if number[0]])} in {_n(len(rows), 'row', 'rows')} "
                     f"{'was' if sum(number[0] for number in numbers) == 1 else 'were'} refused, not the whole "
                     f"{'row' if len(rows) == 1 else 'rows'}: the others {others}.")
     if said:
@@ -3435,7 +3405,7 @@ def _added_words(decided: list[dict], count, today, dry: bool) -> str:
             if len(rows) > 1}
     if not days:
         return ""
-    kinds = lifts._joined([rules.KIND_WORDS[k].lower() for k in measure_store.ADDING if any(k == x for _, x in days)])
+    kinds = formatting.joined([rules.KIND_WORDS[k].lower() for k in measure_store.ADDING if any(k == x for _, x in days)])
     rows = count([r["n"] for some in days.values() for r in some])
     on, kind = max(days)
     first = f"{rules.KIND_WORDS[kind].lower()} on {formatting.day(on, today)}: {measurements.shown(kind, day_sum(days[on, kind]))}"
@@ -3458,7 +3428,7 @@ def _span(start, end, today) -> str:
 
 
 def _listing(counts: dict) -> str:
-    return lifts._joined([_n(counts[k]["written"], *NOUNS[k]) for k in ORDER if counts[k]["written"]])
+    return formatting.joined([_n(counts[k]["written"], *NOUNS[k]) for k in ORDER if counts[k]["written"]])
 
 
 def _summary(dry: bool, total: int, outcomes: dict, counts: dict, ranges: dict, start, end, today,
@@ -3505,7 +3475,7 @@ def _summary(dry: bool, total: int, outcomes: dict, counts: dict, ranges: dict, 
         if total == 1:
             return f"{nothing}: the row{span} is already there.{beside}"
         return f"{nothing}: all {_n(total, 'row', 'rows')}{span} are already there.{beside}"
-    parts = [f"Imported {_count(outcomes['written'])} of {_n(total, 'row', 'rows')}{span}"
+    parts = [f"Imported {formatting.count(outcomes['written'])} of {_n(total, 'row', 'rows')}{span}"
              + (f": {listing}." if listing else ".")]
     if entries_there:
         parts.append(f"{_n(entries_there, 'food entry', 'food entries')} in those rows "
@@ -3515,15 +3485,15 @@ def _summary(dry: bool, total: int, outcomes: dict, counts: dict, ranges: dict, 
     if there and entries_there:  # beside the food entries' sentence: say these are rows
         parts.append(f"{_n(there, 'row was', 'rows were')} already there.")
     elif there:
-        parts.append(f"{_count(there)} {'was' if there == 1 else 'were'} already there.")
+        parts.append(f"{formatting.count(there)} {'was' if there == 1 else 'were'} already there.")
     if taken:  # beside the food entries' sentence, these are named rows too
-        parts.append(f"{_n(taken, 'row', 'rows') if entries_there else _count(taken)} "
+        parts.append(f"{_n(taken, 'row', 'rows') if entries_there else formatting.count(taken)} "
                      f"{'was' if taken == 1 else 'were'} left out: "
                      f"{'its day already holds' if taken == 1 else 'their days already hold'} an entry.")
     if refused and entries_there:  # beside the food entries' sentence: say these are rows, as above
         parts.append(f"{_n(refused, 'row was', 'rows were')} refused.")
     elif refused:
-        parts.append(f"{_count(refused)} {'was' if refused == 1 else 'were'} refused.")
+        parts.append(f"{formatting.count(refused)} {'was' if refused == 1 else 'were'} refused.")
     if in_rows:
         parts.append(in_rows)
     parts.append("Nothing was replaced.")
@@ -3537,11 +3507,11 @@ def _note(dry: bool, to_write: list[dict], cardio_estimated, within: bool, impor
     if cardio_estimated is not None:
         notes.append(CARDIO_ESTIMATE_NOTE if cardio_estimated else NO_WEIGH_IN_NOTE)
     if out["more_failed"]:
-        notes.append(f"The first {_count(LISTED)} refused rows are listed, and {_count(out['more_failed'])} more "
+        notes.append(f"The first {formatting.count(LISTED)} refused rows are listed, and {formatting.count(out['more_failed'])} more "
                      f"{'was' if out['more_failed'] == 1 else 'were'} refused.")
     if out["more_day_taken"]:
-        notes.append(f"The first {_count(LISTED)} rows left out for a held day are listed, and "
-                     f"{_count(out['more_day_taken'])} more {'was' if out['more_day_taken'] == 1 else 'were'} left out.")
+        notes.append(f"The first {formatting.count(LISTED)} rows left out for a held day are listed, and "
+                     f"{formatting.count(out['more_day_taken'])} more {'was' if out['more_day_taken'] == 1 else 'were'} left out.")
     if dry and not within:
         # P6: a yes past the window is accepted, and Spotter writes the rest itself as the window allows
         notes.append(f"Spotter imports at most {_n(IMPORT_LIMIT, 'entry', 'entries')} in any {IMPORT_HOURS} hours, and "

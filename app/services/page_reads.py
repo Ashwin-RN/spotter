@@ -136,10 +136,6 @@ def _count(n, many: str) -> str:
     return _noun(formatting.show(n, "count"), many)
 
 
-def _list(items: list[str]) -> str:
-    return ", ".join(items[:-1]) + (" and " if items[:-1] else "") + items[-1] if items else ""
-
-
 def _lower(text: str) -> str:
     return text[:1].lower() + text[1:]
 
@@ -961,8 +957,8 @@ def _holds_words(m: _Moment, name: str, first: date, last: date, when: str = "")
     n = compare.entries(m.s, m.user, first, last, today=m.today)
     parts = [_count(n[kind], ENTRIES[kind])] * bool(n[kind]) + [f"{_count(marked, 'days')} said to be trained"]
     beside = [_count(n[other], what) for other, what in ENTRIES.items() if other != kind and n[other]]
-    return (*([f"{_upper(f'{when} that is'.strip())} {_list(parts)}."] if marked else []),
-            *([f"Not counted{when}: {_list(beside)}."] if beside else []))
+    return (*([f"{_upper(f'{when} that is'.strip())} {formatting.joined(parts)}."] if marked else []),
+            *([f"Not counted{when}: {formatting.joined(beside)}."] if beside else []))
 
 
 class _Week(NamedTuple):
@@ -995,7 +991,7 @@ def _done_words(m: _Moment, name: str, held: dict) -> tuple[str, ...]:
         others = trends.unknown_weeks(weeks, spoken, known, pieces.piece(name.partition(":")[0]).silent)
         m.tells_of(name, start, m.last)
         week = f", {m.shown(name, figure, True)} a week" + (
-            f" over {known} of {weeks} weeks, with " + _list([
+            f" over {known} of {weeks} weeks, with " + formatting.joined([
                 f"{what} in {'' if len(others) > 1 else 'the other '}{n}" for n, what in others]) if others else "")
     if pieces.piece(name.partition(":")[0]).edits[0] != "cardio_entry":
         return (f"{_went(m, name)}{m.said(name)}: {m.shown(name, total)}{week}, on {_count(len(held), 'days')}, {span}.",
@@ -1462,8 +1458,8 @@ def _lift(m: _Moment, name: str) -> Read:
         works.setdefault(next(a for a, muscles in exercises.AREAS.items() if muscle in muscles), weight)
     if works:
         half = [a for a, w in works.items() if w < 1]
-        says.append(f"It counts for {_list([a for a in works if a not in half]) or 'no area in full'}"
-                    + (f", and at half for {_list(half)}." if half else "."))
+        says.append(f"It counts for {formatting.joined([a for a in works if a not in half]) or 'no area in full'}"
+                    + (f", and at half for {formatting.joined(half)}." if half else "."))
     entries = []
     for on, t, sets in _last_sets(m, exercise):
         done = [(x.weight_kg, x.reps, x.time_s, x.distance_m, lifts.only_part(details.load(x.details))) for x in sets]
@@ -1633,7 +1629,7 @@ def _in_none(m: _Moment, text: str, one: bool, lift: str) -> str:
 def _by_a_guess(m: _Moment, lifts: Iterable[str]) -> tuple[str, ...]:
     """Of the lifts in a sum by muscle, those that stand there by an estimate, in 1 sentence: their sets are what the person did."""
     names = [m.called(x) for x in dict.fromkeys(lifts) if rules.works(x).estimated]
-    return (f"Which muscles {_list(names)} {'works' if len(names) == 1 else 'work'} is estimated by your AI.",) if names else ()
+    return (f"Which muscles {formatting.joined(names)} {'works' if len(names) == 1 else 'work'} is estimated by your AI.",) if names else ()
 
 
 def _beside_muscles(m: _Moment) -> tuple[str, ...]:
@@ -1720,8 +1716,8 @@ def _body_lead(m: _Moment) -> tuple[str, ...]:
     says += [_weight_words(m)] if not m.left_out("weight") and any(d <= m.last for d in m.every("weight")) else []
     most = sorted((a for a in held if a["sets"] and not m.left_out(f"area:{a['area']}")), key=lambda a: -a["sets"])[:2]
     if most:
-        says.append(f"{_list([a['area'] for a in most]).capitalize()} had the most sets, "
-                    f"{_list([m.number(a['sets'], 'count_avg') for a in most])}.")
+        says.append(f"{formatting.joined([a['area'] for a in most]).capitalize()} had the most sets, "
+                    f"{formatting.joined([m.number(a['sets'], 'count_avg') for a in most])}.")
     return (" ".join(says),) if says else ()
 
 
@@ -1732,7 +1728,7 @@ def _set_notes(m: _Moment, *, body_page: bool) -> tuple[str, ...]:
     done, says = [a for a in held["areas"] if a["sets"]], []
     if body_page and done:
         none = [a["area"] for a in held["areas"] if not a["sets"] and a["area"] != "neck"]
-        says.append((f"No sets logged for {_list(none)}. " if none else "") + "One set can count for more than one of these.")
+        says.append((f"No sets logged for {formatting.joined(none)}. " if none else "") + "One set can count for more than one of these.")
     says += [*_beside_muscles(m), *filter(None, [_no_warm_ups(held["warm_ups"]).strip()])]
     if any(x["moved"]["now"] and x["moved"]["then"] for a in done for x in a["lifts"]):
         says.append(_windows_words(m))
@@ -1944,7 +1940,7 @@ def _day_lead(m: _Moment, on: date) -> tuple[str, ...]:
     done = list(dict.fromkeys(m.called(x["exercise"]) for t in sessions for x in t["sets"]))
     if sessions and not m.left_out("workouts"):
         names = [*done[:SHOWN], *([f"{len(done) - SHOWN} more"] if len(done) > SHOWN else [])]
-        text = f"{_list(names)} done" if names else "A workout done"
+        text = f"{formatting.joined(names)} done" if names else "A workout done"
         week = m.known("workout_week", None) if on == m.today else None
         if week:
             n, of = formatting.show(week[0], "count"), formatting.show(week[1], "count") if week[1] else ""
@@ -1970,7 +1966,7 @@ def _days_lead(m: _Moment, first: date, last: date) -> tuple[str, ...]:
         parts.append(f"{m.number(left[m.today], 'kcal')} of food today so far")
     elif left:
         parts.append(f"food on {without}")
-    return (f"{formatting.days(first, last, m.today)}: {_list(parts)}.",) if parts else ()
+    return (f"{formatting.days(first, last, m.today)}: {formatting.joined(parts)}.",) if parts else ()
 
 
 # ------------------------------------------------ private notes
@@ -2310,7 +2306,7 @@ def _times(m: _Moment, want: Want) -> list[Read]:
                 return f" in {_count(g['days'], 'days')} {when(g)}"
             others = trends.unknown_weeks(g["weeks"], g["spoken"], g["known"], pieces.piece(want.name).silent) if g["known"] else []
             return f" {when(g)}" + (f", {figure(g['total'], False)} in all" if g["known"] else "") + (
-                f", with {_list([f'{what} in {n}' for n, what in others])} of {g['weeks']} weeks" if others else "")
+                f", with {formatting.joined([f'{what} in {n}' for n, what in others])} of {g['weeks']} weeks" if others else "")
         return f" {when(g)}" if alone or g["so_far"] else f" on {rests(g)}"
 
     def rests(g) -> str:
@@ -2327,7 +2323,7 @@ def _times(m: _Moment, want: Want) -> list[Read]:
     for key, g in zip(keys, held):
         number = value(g) if averages else None
         if done:
-            said = _list([what for _, what in trends.unknown_weeks(g["weeks"], g["spoken"], g["known"], pieces.piece(want.name).silent)]) if (
+            said = formatting.joined([what for _, what in trends.unknown_weeks(g["weeks"], g["spoken"], g["known"], pieces.piece(want.name).silent)]) if (
                 number is None) else figure(number, by_week) + (" a week" if by_week else "")
         elif g["so_far"] or not g["days_with"] and g["today"] is not None:  # today alone: its own figure, and no average
             said = f"{figure(g['average'] if g['so_far'] else Fraction(g['today']), False)} so far"
@@ -2657,7 +2653,7 @@ def _question(m: _Moment, n: int, sent: dict) -> Read:
         return _read(m, name, (out["message"], out["fix"]), state="failed", said="A question")
     by = asked.get("group_by") or []
     by = [by] if isinstance(by, str) else [str(b).strip().casefold() for b in by]
-    said = str(out["area"]).replace("_", " ").capitalize() + (f" by {_list([b.replace('_', ' ') for b in by])}" if by else "")
+    said = str(out["area"]).replace("_", " ").capitalize() + (f" by {formatting.joined([b.replace('_', ' ') for b in by])}" if by else "")
     says, rows = [counted + (f", {_count(len(out['rows']), 'rows')} here and {formatting.show(more, 'count')} more." if more else ".")
                   , *([of_today] if of_today else [])], out["rows"]
     if not rows:

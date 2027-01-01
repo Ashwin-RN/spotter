@@ -166,7 +166,7 @@ def _sets(m, exercise: str, since: date) -> _Thing | None:
         if n := areas.counted(row, muscles):
             logged[row["day"]] = logged.get(row["day"], Fraction(0)) + n
     by_day = _with_none(m, logged, days.unsure(m.trained))
-    return _Thing("sets", f"Sets for {page_reads._list(sorted(muscles))}", by_day, logged, {}, frozenset(by_day), "count_avg",
+    return _Thing("sets", f"Sets for {formatting.joined(sorted(muscles))}", by_day, logged, {}, frozenset(by_day), "count_avg",
                   lambda value, average=True: page_reads._sets_text(m, value),
                   lambda usual: Fraction(chance.SMALL_SETS, trends.WEEK_DAYS), True, True, False)
 
@@ -220,7 +220,7 @@ def _against(m, thing: _Thing, sides: Iterable[tuple[str, Fraction | None]]) -> 
     is named instead, since nothing can be set against it."""
     sides = list(sides)
     if short := [words for words, average in sides if average is None]:
-        return f"too few days {page_reads._list(short)} to compare"
+        return f"too few days {formatting.joined(short)} to compare"
     (words, one), *others = sides
     out = []
     for than, other in others:
@@ -281,7 +281,7 @@ def _when(m, spans: list[tuple[date, date | None]]) -> str:
     for one_day, some in groupby(sorted(spans, key=lambda x: x[0])[-around.MOST:], key=lambda x: x[0] == x[1]):
         if one_day:
             months = [[first for first, _ in held] for _, held in groupby(some, key=lambda x: (x[0].year, x[0].month))]
-            out.append("on " + ", ".join(page_reads._list([*(str(day.day) for day in month[:-1]), m.on(month[-1])])
+            out.append("on " + ", ".join(formatting.joined([*(str(day.day) for day in month[:-1]), m.on(month[-1])])
                                          for month in months))
         else:
             out += [f"from {formatting.days(first, last, m.today) if last else m.on(first)}" for first, last in some]
@@ -474,7 +474,7 @@ def _why_none(m, cut: around.Cut) -> list[str]:
         away = (cut.time.first - m.today).days
         return [f"It is {page_reads._count(away, 'days')} away, on {m.on(cut.time.first)}, so there is nothing to compare yet."]
     counts = [(side, around.LEAST - lacks) for side, lacks in cut.short.items()]
-    said = page_reads._list([f"{page_reads._count(n, 'days')} {side}" for side, n in counts])
+    said = formatting.joined([f"{page_reads._count(n, 'days')} {side}" for side, n in counts])
     return [f"Only {said}. It takes {around.LEAST}{' each' if len(counts) > 1 else ''}."]
 
 
@@ -539,7 +539,7 @@ def every_time(m, want) -> list:
     whole = [x for x in told.each if x.difference is not None]
     short = [c.time for c in held.cuts if c not in ahead and c not in [x.cut for x in whole]]
     left = [f"Too few days to compare: {_when(m, [(t.first, t.last) for t in short])}."] if short else []
-    left += [f"Yet to come: {page_reads._list([m.on(c.time.first) for c in ahead])}."] if ahead else []
+    left += [f"Yet to come: {formatting.joined([m.on(c.time.first) for c in ahead])}."] if ahead else []
     some = [x.cut for x in told.each]
     if not some:
         if not told.times:
@@ -572,7 +572,7 @@ def every_time(m, want) -> list:
     else:
         gaps = [x.difference for x in whole]
         answer = _against(m, thing, _sides(whole[0] if whole else told.each[-1])) if len(whole) < 2 else (
-            f"{later} against before, " + page_reads._list([
+            f"{later} against before, " + formatting.joined([
                 _apart(m, thing, *(average for _, average in _sides(x))) or "the same" for x in whole]))
         answer = f"{len(whole)} of the {told.times} times, {answer}" if 0 < len(whole) < told.times else answer
     claim, more = _claimed(m, held, gaps)
@@ -687,7 +687,7 @@ def side_by_side(m, want) -> list:
     gaps = [] if None in averages else [first - other for other in others]
     named = [[t.said for t in times if t.first == day] for day in dict.fromkeys(t.first for t in times)]
     answers = [_against(m, thing, sides.items())] if others else []
-    answers += [f"{page_reads._list(some)} have the same weeks, {on}, so the record can not tell them apart"
+    answers += [f"{formatting.joined(some)} have the same weeks, {on}, so the record can not tell them apart"
                 for on, some in zip(sides, named) if len(some) > 1]
     answer, *shared = answers
     rest = [*(f"{text}." for text in shared), *rest, *_leaves_out(m, thing, [(w.spans[0][0], w.spans[-1][1]) for w in held])]
@@ -885,12 +885,12 @@ def _beside(m, name: str, held: _Still) -> tuple[list[str], list[str]]:
     dated = {b.time.said: f"{b.time.said} {_when(m, [(b.time.first, b.time.last)])}" for b in changed}
     m.level[name] = page_reads.Level(held.now, held.since, tuple(map(page_reads._upper, [*dated.values(), *(text for _, text in moved)][:CHANGED_MOST])))
     more = len(names) - CHANGED_MOST
-    named = page_reads._list(names[:CHANGED_MOST] + ([page_reads._count(more, "more things")] if more > 0 else []))
+    named = formatting.joined(names[:CHANGED_MOST] + ([page_reads._count(more, "more things")] if more > 0 else []))
     rest += _beside_words(m, [cut._replace(beside=tuple(changed))])
     rest += [f"Moved by more than its least change that counts: {text}" for _, text in moved]
     rest += _beside_words(m, [cut._replace(beside=tuple(through))])
     rest += [f"Did not move by as much: {text}" for _, text in still]
-    rest += [f"Of these {before.days + after.days} days, there is nothing to go by for {page_reads._list(silent)}."] if silent else []
+    rest += [f"Of these {before.days + after.days} days, there is nothing to go by for {formatting.joined(silent)}."] if silent else []
     return [*held.says, f"Changed around that day: {named}." if named else "Spotter sees no change around that day.",
             around.NOT_WHY], rest
 
@@ -929,7 +929,7 @@ def quiet(m, want) -> list:
     held = [x for x in spells.compared(m.s, m.user, today=m.today) if x.source == "off"]
     listed = [formatting.days(x.first, x.last, m.today) if x.last else f"from {m.on(x.first)} on" for x in held]
     more = len(listed) - around.MOST
-    named = page_reads._list(listed[-around.MOST:]) + (f", and {formatting.show(more, 'count')} before those" if more > 0 else "")
+    named = formatting.joined(listed[-around.MOST:]) + (f", and {formatting.show(more, 'count')} before those" if more > 0 else "")
     stretches = f"{page_reads._count(len(held), 'stretches')} with no training logged" + (f": {named}" if held else "")
     if len(held) < QUIET_LEAST:
         return [page_reads._read(m, _name(name, by), (f"{title}: it takes {QUIET_LEAST} stretches, and there "

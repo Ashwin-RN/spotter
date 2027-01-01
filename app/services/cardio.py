@@ -268,10 +268,6 @@ def with_speed(values: dict) -> tuple[dict, dict | None]:
     return values, None
 
 
-def _joined(items: list[str]) -> str:
-    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
-
-
 def sibling_note(s, exercise, est: dict | None, minutes: float, user_id: int | None = None) -> str | None:
     """When other cardio activities share this one's first word (Treadmill Walk and Treadmill Run),
     say which was logged and what the others would give, so a guess is visible and fixable. With an
@@ -295,14 +291,14 @@ def sibling_note(s, exercise, est: dict | None, minutes: float, user_id: int | N
             other = others[0]
             return (f"{head} {other.name} is the other {word} activity: its estimate would be about "
                     f"{kcal[other.id]} instead of {formatting.show(est['kcal'], 'kcal')}. {tail}")
-        listed = _joined([f"{e.name} at about {kcal[e.id]}" for e in others])
+        listed = formatting.joined([f"{e.name} at about {kcal[e.id]}" for e in others])
         return f"{head} The other {word} activities are {listed}. {tail}"
     if len(others) == 1:
         other = others[0]
         way = "higher" if other.met > exercise.met else "lower"
         return (f"{head} {other.name} is the other {word} activity, with a {way} estimate: "
                 f"MET {met(other)} against {met(exercise)}. {tail}")
-    listed = _joined([f"{e.name} at MET {met(e)}" for e in others])
+    listed = formatting.joined([f"{e.name} at MET {met(e)}" for e in others])
     return f"{head} The other {word} activities are {listed}, against MET {met(exercise)} for this one. {tail}"
 
 

@@ -572,7 +572,7 @@ def test_progress_works_the_unrounded_slope_from_the_projection_s_own_points(las
     pts = [(LIFT_TODAY - timedelta(days=21 - 7 * i), v) for i, v in enumerate([100, 100, 100, last])]
     pts.append((LIFT_TODAY - timedelta(days=60), 50))  # outside the 6 weeks: read by neither
     slope = progress._slope_per_week(pts, LIFT_TODAY)
-    assert round(slope, 2) + 0.0 == metrics.projection(pts, LIFT_TODAY)["slope_per_week"]
+    assert round(slope, 2) + 0.0 == round(metrics.line(pts[:4])[1] * 7, 2)
     assert progress._slope_per_week(pts[:2], LIFT_TODAY) is None
 
 

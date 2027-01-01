@@ -214,6 +214,7 @@ are as before, byte for byte.
   (`import_shapes.THRESHOLD`). Never a cell value, a file name or a row. Erasure removes the account's part, and the
   readable names go when the accounts left fall under 3. The export carries none of it. The owner's Accounts page
   lists the readable shapes with their counts.
+- Note, 2027-01-01: the model slot below was taken out, with its setting. Nothing called it.
 - The model slot (`app/services/import_guess.py`) is built and off. One seam, `propose`, takes each column's name and
   how many of its values look like a date, a number, text or are empty, never a value; its one implementation
   answers not available. `config.Settings.import_model` is off and read from no variable. The page has no button

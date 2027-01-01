@@ -983,7 +983,7 @@ def _shape_marks(s, user_id: int) -> list[str]:
 
 
 def _forget_shapes(s, user_id: int, marks: list[str]) -> None:
-    """Erasure's part of the file shapes (import_shapes.forget's rule), as late and as briefly as the counts allow:
+    """Erasure's part of the file shapes, as late and as briefly as the counts allow:
     called last in the erasure's transaction, after every row of the account is deleted, so the shapes' locks
     (import_store.hold on import_shape:<fingerprint>) are held only from here to the commit, and another account
     importing a file of the same shape waits that long and no longer. Under them: the account's rows of each shape

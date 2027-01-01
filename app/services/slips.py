@@ -240,10 +240,6 @@ def _day(s, user_id: int, part: dict) -> date | None:
     return date.fromisoformat(part["date"]) if row is None else None if row.deleted_at is not None else row.date
 
 
-def _and(some: list[str]) -> str:
-    return " and ".join(filter(None, (", ".join(some[:-1]), some[-1])))
-
-
 def _shown(s, user, token: str, data: dict) -> dict:
     """One question as an assistant and the day page read it: what waits, why, what to ask, and the whole call of log
     for a yes and for a no, so nothing else has to be known to answer it."""
@@ -273,9 +269,9 @@ def _shown(s, user, token: str, data: dict) -> dict:
     def call(action: str, word: str) -> dict:
         return {"kind": OPERATION, "details": {"action": action, "proposal": token}, "key": f"{word}-{token[:24]}"}
 
-    return {"what": _and(what),
-            "why": " ".join(f"{_and(list(sets))} {'is' if len(sets) == 1 else 'are'} {top}." for top, sets in why.items()),
-            "ask": ASK.format(is_="is" if len(weights) == 1 else "are", weights=_and(weights), then=THEN[_kind(data["parts"])],
+    return {"what": formatting.joined(what),
+            "why": " ".join(f"{formatting.joined(list(sets))} {'is' if len(sets) == 1 else 'are'} {top}." for top, sets in why.items()),
+            "ask": ASK.format(is_="is" if len(weights) == 1 else "are", weights=formatting.joined(weights), then=THEN[_kind(data["parts"])],
                               else_=("both hands together, " if any(each.values()) else "") + other),
             "log_if_yes": call("confirm", "yes"), "log_if_no": call("cancel", "no")}
 
@@ -286,7 +282,7 @@ def _kind(parts: list[dict]) -> str:
 
 def said(held: list[dict]) -> str:
     """The sentence a summary ends with when sets wait."""
-    return f" {YET}{_and([row['what'] for row in held])}."
+    return f" {YET}{formatting.joined([row['what'] for row in held])}."
 
 
 def asked(row: dict) -> dict:
@@ -338,7 +334,7 @@ def settle(s, user, token, action: str, by: str) -> dict:
             return {**out, "fix": "The question still waits. Put that right with edit_entry, then send the same yes."}
     else:
         nothing, then = NO[_kind(parts)]
-        then = then.format(ids=_and([str(part["session"]) for part in parts]))
+        then = then.format(ids=formatting.joined([str(part["session"]) for part in parts]))
         out = {"cancelled": True, "summary": f"{nothing} {then}"}
         kept = rules.error("proposal_expired", f"{nothing} The person said no to it.", f"{then} Use a new key.")
     point.commit()

@@ -123,14 +123,6 @@ def _expand(err: dict) -> list[dict]:
     return list(err.get("errors") or [err])
 
 
-def _count(n: int) -> str:
-    return formatting.show(n, "count")
-
-
-def _plural(n: int, one: str, many: str) -> str:
-    return f"{_count(n)} {one if n == 1 else many}"
-
-
 WHOLE = Fraction(1)  # the weight of a row in a group of its own
 
 
@@ -162,7 +154,7 @@ def _earlier(s, user: User, query: Query) -> tuple[dict, str | None]:
     rows = [{"from": a.isoformat(), "to": b.isoformat(), **kept.told(a, values)} for a, b, values in held[-EARLIER_MOST:]]
     left = len(held) - len(rows)
     return {"earlier_targets": rows}, None if not left else (
-        f"{_plural(left, 'earlier stretch', 'earlier stretches')} of days with other targets left out: ask for fewer days.")
+        f"{formatting.count(left, 'earlier stretch', 'earlier stretches')} of days with other targets left out: ask for fewer days.")
 
 
 def _targets(user: User) -> dict:
@@ -304,12 +296,12 @@ def _logged_summary(areas: list[dict], goals: int, today: date) -> str:
     """'{entries} entries in {areas} areas, from {first day} to {last day}. {n} open goals.'"""
     counted = [a for a in areas if a["area"] in SUMMARY_AREAS and a["entries"]]
     entries = sum(a["entries"] for a in counted)
-    goal_text = _plural(goals, "open goal", "open goals") + "." if goals else "No open goals."
+    goal_text = formatting.count(goals, "open goal", "open goals") + "." if goals else "No open goals."
     if not entries:
         return "No entries yet. " + goal_text
     first = min(a["first"] for a in counted)
     last = max(a["last"] for a in counted)
-    return (f"{_plural(entries, 'entry', 'entries')} in {_plural(len(counted), 'area', 'areas')}, from "
+    return (f"{formatting.count(entries, 'entry', 'entries')} in {formatting.count(len(counted), 'area', 'areas')}, from "
             f"{formatting.day(first, today)} to {formatting.day(last, today)}. {goal_text}")
 
 
@@ -1049,7 +1041,7 @@ def _left_out(area: Area, plan: Plan, kept: list, logged: set[date], counts: Cou
         if more := leaves(some):
             left |= more
             notes.append(f"{', '.join(more)}{' in totals' if DAY in plan.groups else ''} and days_logged leave out "
-                         f"{_plural(len(some), DAY, PERIOD_DAYS)} {why}. {'It is' if len(some) == 1 else 'They are'} "
+                         f"{formatting.count(len(some), DAY, PERIOD_DAYS)} {why}. {'It is' if len(some) == 1 else 'They are'} "
                          f"{_named_days(some, plan.query.today)}.")
     if left:
         logged = logged - counts.left.keys()
@@ -1081,7 +1073,7 @@ def _not_known(s, user: User, plan: Plan, kept: list, table: list, counts: Count
     says += [f"Not every amount is known, so the figure is only of those that are: {_named_days(unknown, query.today)}."] if unknown else []
     if training:
         was, held = ("was", "it") if len(training) == 1 else ("were", "they")
-        says.append(f"{_plural(len(training), DAY, PERIOD_DAYS)} of training {was} said with no details, so what {held} held is in "
+        says.append(f"{formatting.count(len(training), DAY, PERIOD_DAYS)} of training {was} said with no details, so what {held} held is in "
                     f"no figure here: {_named_days(training, query.today)}.")
     return " ".join(says) or None
 
@@ -1093,7 +1085,7 @@ def _named_days(some: set[date], today: date) -> str:
     """The latest of these days by their dates, in order, and how many stand before them."""
     held, more = sorted(some)[-DAYS_NAMED:], len(some) - DAYS_NAMED
     text = ", ".join(formatting.days(day, day, today) for day in held)
-    return f"{text}, and {_plural(more, DAY, PERIOD_DAYS)} before those" if more > 0 else text
+    return f"{text}, and {formatting.count(more, DAY, PERIOD_DAYS)} before those" if more > 0 else text
 
 
 def _nothing(s, user: User, area: Area, query: Query, counts: Counted) -> str:
@@ -1101,7 +1093,7 @@ def _nothing(s, user: User, area: Area, query: Query, counts: Counted) -> str:
     A day of nothing eaten is as good as an entry of it."""
     span = _span(query.start, query.end, query.today)
     if counts.nothing:
-        return (f"Nothing was eaten on {_plural(len(counts.nothing), DAY, PERIOD_DAYS)} {span}: such a day is 0, with no entry "
+        return (f"Nothing was eaten on {formatting.count(len(counts.nothing), DAY, PERIOD_DAYS)} {span}: such a day is 0, with no entry "
                 "of its own.")
     rows = area.load(s, user, None, None)
     held = {*(r[DATE] for r in filter(_passes(area, query.filters), rows)),
@@ -1143,22 +1135,22 @@ def _told(area: Area, query: Query, used: list[Field], rows: list) -> str | None
     (name, n), *more = [(column(f, query.units), sum(f.value(r) is not None for r in there)) for f in said]
     if all(given == len(there) for given in (n, *(n for _, n in more))):
         return None
-    return ", ".join([f"{name} was said for {_count(n)} of {_plural(len(there), *area.noun)}",
-                      *(f"{name} for {_count(n)}" for name, n in more)]) + "."
+    return ", ".join([f"{name} was said for {formatting.count(n)} of {formatting.count(len(there), *area.noun)}",
+                      *(f"{name} for {formatting.count(n)}" for name, n in more)]) + "."
 
 
 def _warm_ups_out(used: list[Field], rows: list, units) -> str | None:
     """How many warm-ups the counts of sets and the volumes here leave out."""
     of = list({f.name: f for f in used if f.warm_ups}.values())
     n = sum(of[0].warm_ups(r) for r in rows) if of else 0
-    return f"{_plural(n, 'warm-up', 'warm-ups')} left out of {', '.join(column(f, units) for f in of)}." if n else None
+    return f"{formatting.count(n, 'warm-up', 'warm-ups')} left out of {', '.join(column(f, units) for f in of)}." if n else None
 
 
 def _counted(plan: Plan, total: int) -> str:
     """How many rows an answer has in all, and over which days: 143 sets from 25 Sep to 17 Dec."""
     one, many = ("group", "groups") if plan.groups else plan.area.noun
     span = _span(plan.query.start, plan.query.end, plan.query.today)
-    return f"{_plural(total, one, many)} {span}" if total else f"No {many} {span}"
+    return f"{formatting.count(total, one, many)} {span}" if total else f"No {many} {span}"
 
 
 def _summary(plan: Plan, total: int, offset: int, n: int, more: bool) -> str:
@@ -1169,7 +1161,7 @@ def _summary(plan: Plan, total: int, offset: int, n: int, more: bool) -> str:
         return f"{head}, none here: the cursor is past the last row."
     if not offset and n == total:
         return f"{head}, all here."
-    return f"{head}, rows {_count(offset + 1)} to {_count(offset + n)} here." + (" Send more for the rest." if more
+    return f"{head}, rows {formatting.count(offset + 1)} to {formatting.count(offset + n)} here." + (" Send more for the rest." if more
                                                                                else "")
 
 
@@ -1180,7 +1172,7 @@ def _range_note(plan: Plan) -> str | None:
     if not plan.from_left_out:
         return None
     q = plan.query
-    days = _plural((q.end - q.start).days + 1, DAY, PERIOD_DAYS)
+    days = formatting.count((q.end - q.start).days + 1, DAY, PERIOD_DAYS)
     if plan.to_left_out and q.end == q.today:
         return f"No range was given: this is the last {days}, {formatting.days(q.start, q.end, q.today)}."
     return f"No from_date was given: this is the {days} ending {formatting.days(q.end, q.end, q.today)}."
@@ -1277,7 +1269,7 @@ def _answer(s, user: User, plan: Plan, units) -> dict:
         riding = _told_beside(s, user, riding, units)
         goals = [_open_goal(n) for n in riding[:GOALS_MOST]]
         if len(riding) > GOALS_MOST:
-            more = _plural(len(riding) - GOALS_MOST, "more open goal", "more open goals")
+            more = formatting.count(len(riding) - GOALS_MOST, "more open goal", "more open goals")
             more_goals = f"{more} then." if query.end < query.today else f"{more}: get_figures, with show goals, has them all."
     head = {"area": area.name, "from": query.start.isoformat(), "to": query.end.isoformat()}
     note = _range_note(plan)

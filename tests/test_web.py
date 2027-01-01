@@ -280,7 +280,6 @@ def test_every_repository_link_is_built_from_the_one_constant(web_client, contac
         repo = [h for h in hrefs if "github" in h.casefold()]
         assert repo == [links.REPOSITORY] + ([] if contact else [links.REPOSITORY + "/issues"]), state
         assert hrefs[-1] == (f"mailto:{contact}" if contact else links.REPOSITORY + "/issues"), state
-        assert web.README_TABLE == links.REPOSITORY + "#your-assistant"
     # No template and no other app file types the address: links.py holds it once.
     app_dir = web.HERE
     typed = [p.relative_to(app_dir).as_posix() for p in sorted(app_dir.rglob("*"))
@@ -376,35 +375,8 @@ def handed_to_home(client, monkeypatch) -> dict:
     return handed
 
 
-def test_the_two_start_time_counts_equal_their_sources(client, monkeypatch):
-    cases = json.loads(CASES.read_text(encoding="utf-8"))
-    assert isinstance(cases, list) and cases
-    assert web.function_count() == OFFERED == 21
-    assert web.EVAL_CASES == len(cases) == web.eval_case_count()
-    # Read once at start: a render reads neither again.
-    def read_again(*args):
-        raise AssertionError("the cases file was read at a render")
-
-    monkeypatch.setattr(web, "eval_case_count", read_again)
+def test_home_is_handed_no_cap_when_none_is_set(client, monkeypatch):
     assert handed_to_home(client, monkeypatch)["signups_per_day"] is None  # no cap set
-
-
-@pytest.mark.parametrize("content", [None, b"", b"not json", b"{}", b'{"cases": [{"id": "a"}]}', b"[]", b"[1, 2]",
-                                     b'[{"id": "a"}, "b"]', b"\xff\xfe[]"],
-                         ids=["missing", "empty", "not json", "an object", "an object of cases", "no cases",
-                              "not objects", "one not an object", "not utf-8"])
-def test_a_cases_file_that_cannot_be_read_gives_no_count(tmp_path, content, logs):
-    path = tmp_path / "cases.json"
-    if content is not None:
-        path.write_bytes(content)
-    assert web.eval_case_count(path) is None
-    assert "the landing leaves its line out" in logs.text
-
-
-def test_a_cases_file_of_cases_gives_their_number(tmp_path):
-    path = tmp_path / "cases.json"
-    path.write_text(json.dumps([{"id": "a"}, {"id": "b"}, {"id": "c"}]), encoding="utf-8")
-    assert web.eval_case_count(path) == 3
 
 
 def test_no_count_is_typed_into_the_landing_template():
@@ -647,21 +619,6 @@ def test_a_visit_within_a_day_of_the_last_renewal_writes_no_cookie(client):
     plant_session(client, {**session_of(client), web.LAST_VISIT: int(time.time()) - DAY + 60})
     r = client.get("/settings")
     assert r.status_code == 200 and "set-cookie" not in r.headers
-
-
-@pytest.mark.parametrize("days, renewed", [(5, False), (15, True)], ids=["5 days", "15 days"])
-def test_a_cookie_from_before_the_mark_is_renewed_only_after_14_days(client, make_user, days, renewed):
-    """A session with only the four keys may be a kept sign-in from before 2026-12-15, whose cookie has a Max-Age of 14
-    days: it is not renewed inside them, so that Max-Age stands. Past them it is renewed as unticked, with no Max-Age."""
-    user = make_user()
-    plant_session(client, {web.USER: user.id, "csrf": "t", web.PROVIDER_SESSION: "session_01ABC",
-                           web.SIGNED_IN_AT: int(time.time()) - days * DAY})
-    r = client.get("/settings")
-    assert r.status_code == 200
-    if renewed:
-        assert "max-age" not in set_cookie(r) and web.LAST_VISIT in session_of(client)
-    else:
-        assert "set-cookie" not in r.headers
 
 
 @pytest.mark.parametrize("last", ["yesterday", 1.5, True, [], 10**12],
@@ -1209,18 +1166,10 @@ def test_every_link_spotter_hands_out_has_a_page(web_client):
             assert r.status_code == 200, name
 
 
-def test_placeholder_pages_say_not_built_yet_and_never_echo_the_address(client):
+def test_a_page_never_echoes_the_address(client):
     sign_in(client)
-    for name in web.PLACEHOLDERS:
-        r = client.get(addresses()[name])
-        assert "not built yet" in r.text and "ask your AI for your numbers" in r.text
-        assert "2026-11-09" not in r.text and "back-squat" not in r.text.lower()
     r = client.get("/day/<script>x</script>")
     assert "<script>x" not in r.text
-
-
-def test_the_placeholder_list_names_only_pages_links_knows(client):
-    assert set(web.PLACEHOLDERS) <= set(links.NAMES)
 
 
 # ---------------------------------------------------------------- the time zone finds itself
@@ -3309,16 +3258,6 @@ def test_the_404_page_never_repeats_the_address_or_a_query(client):
 
 
 # ---------------------------------------------------------------- stage 6, step 4: every message page
-
-def test_the_not_built_yet_message_says_your_assistant(web_client, monkeypatch):
-    """The one message that named Claude, through a placeholder page switched on for the test."""
-    monkeypatch.setitem(web.PLACEHOLDERS, "zqwy", "/zqwy-placeholder")
-    client = web_client()
-    sign_in(client)
-    r = client.get("/zqwy-placeholder")
-    assert r.status_code == 200 and "For now, ask your AI for your numbers." in r.text
-    assert "Claude" not in r.text
-
 
 def test_a_message_page_links_to_today_signed_in_and_home_and_sign_in_signed_out(client):
     expired = client.post("/sign-out")  # signed out, no token

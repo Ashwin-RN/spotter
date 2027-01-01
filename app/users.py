@@ -6,10 +6,9 @@ from a token, so a different issuer can never split one person into two accounts
 Since consent-and-policy.md an account is made only on Spotter's own page, with the person's yes, so finding and
 making are apart (K2):
     find_user(subject)                       the row, or None. No insert, no refresh: a read
-    refresh_user(user, email, name, issuer)  what changed, and last_seen_at, as user_for_identity refreshes a row
+    refresh_user(user, email, name, issuer)  what changed, and last_seen_at at most once a minute
     signups_closed()                         the cap's refusal for a new account today, or None
     create_user(subject, email, name, issuer, s)  the cap, then the insert; with s, in the caller's transaction
-user_for_identity() still finds or creates in one step (decision 30): it stays, unchanged, until a later tidy.
 
 "Today" for a person is the date in their own time zone. Until they set one, it is UTC.
 
@@ -98,59 +97,10 @@ def _refresh(session: Session, user: User, email: str | None, name: str | None, 
         session.commit()
 
 
-def user_for_identity(subject: str | None, email: str | None, name: str | None,
-                      issuer: str | None = None) -> User | dict:
-    """The user row for this person, created on their first sign-in, or {error, message, fix}.
-
-    With no daily signup cap set (SIGNUPS_PER_DAY unset or blank), every first sign-in gets an account
-    and today's accounts are not counted. A cap set is a soft limit: it counts today's accounts, then
-    inserts, without a lock. Simultaneous first sign-ins can each see room under the cap, so it can be
-    passed by at most the number of first sign-ins in flight at that moment. That is acceptable for a
-    rate limit. A cap of 0 takes no new accounts.
-    """
-    if not isinstance(subject, str) or not subject.strip():
-        return error("no_subject", "The sign-in did not say who this is.",
-                     "Sign in again. If it keeps happening, the sign-in provider is not sending a user id.")
-    subject = subject.strip()
-    if len(subject) > SUBJECT_MAX:
-        return error("no_subject", f"The sign-in's user id is longer than {SUBJECT_MAX} characters.",
-                     "Sign in again. If it keeps happening, the sign-in provider is sending an id Spotter "
-                     "cannot store.")
-    email, name = _clean(email, EMAIL_MAX, cut=True), _clean(name, NAME_MAX, cut=True)
-    issuer = _clean(issuer, ISSUER_MAX, cut=False)
-    settings = get_settings()
-    provider = settings.auth_provider
-
-    with db.new_session() as session:
-        user = _find(session, provider, subject)
-        if user is not None:
-            _refresh(session, user, email, name, issuer)
-            return user
-
-        now = db.utcnow()
-        cap = settings.signups_per_day
-        if cap is not None and _signups_today(session, now) >= cap:
-            return _no_more(now, cap)
-        user = User(provider=provider, subject=subject, email=email, name=name, issuer=issuer,
-                    created_at=now, updated_at=now, last_seen_at=now)
-        session.add(user)
-        try:
-            session.commit()
-            return user
-        except IntegrityError:
-            # Another first sign-in for the same person won the race. Use its row.
-            session.rollback()
-            user = _find(session, provider, subject)
-            if user is None:
-                raise
-            _refresh(session, user, email, name, issuer)
-            return user
-
-
 # ---------------------------------------------------------------- find and create apart (consent-and-policy.md, K2)
 
 def _subject(subject: object) -> str | dict:
-    """The subject as stored, or the no_subject error: the same checks as user_for_identity's."""
+    """The subject as stored, or the no_subject error."""
     if not isinstance(subject, str) or not subject.strip():
         return error("no_subject", "The sign-in did not say who this is.",
                      "Sign in again. If it keeps happening, the sign-in provider is not sending a user id.")
@@ -174,7 +124,7 @@ def find_user(subject: str | None) -> User | None:
 
 def refresh_user(user: User, email: str | None, name: str | None, issuer: str | None = None) -> User:
     """The row with what changed written (a missing value never erases one) and last_seen_at touched at most once a
-    minute, as user_for_identity refreshes a row it finds. The row as it is now; the given row when it is gone."""
+    minute. The row as it is now; the given row when it is gone."""
     email, name = _clean(email, EMAIL_MAX, cut=True), _clean(name, NAME_MAX, cut=True)
     issuer = _clean(issuer, ISSUER_MAX, cut=False)
     with db.new_session() as session:
@@ -187,7 +137,8 @@ def refresh_user(user: User, email: str | None, name: str | None, issuer: str | 
 
 def signups_closed(session: Session | None = None, made_here: tuple = ()) -> dict | None:
     """The refusal of a new account today when SIGNUPS_PER_DAY is set and today's accounts reach it, else None. With
-    no cap set, nothing is counted. A soft limit, as user_for_identity's.
+    no cap set, nothing is counted. A soft limit: today's accounts are counted and the
+    row then inserted with no lock, so first sign-ins at the same instant can pass it by as many as they are.
 
     made_here (D20): (id, created_at) of every account this process made, one a creation, deleted ones included (the
     web's sign-up book). Today's count is each of them whose created_at falls on today's UTC day, plus the rows still

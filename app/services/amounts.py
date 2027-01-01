@@ -42,7 +42,6 @@ from app import day_rules, fitness_store, formatting, metrics, pieces, rules, us
 from app.fitness_store import FoodLog, FoodSaved, PlanChange, PlanGoal
 from app.models import User
 from app.services import common, days, things
-from app.services.lifts import _joined
 from app.thing_store import SAID, Amount, Tally, Thing, ThingName, amounts_of, link, replace, replace_each, said
 from migrations.things_v1 import MOST, SOURCES
 
@@ -130,7 +129,7 @@ def sent(holds, per=None) -> tuple[list[Told], list[dict]]:
     for one in held:
         unknown = [field for field in one if field not in HOLDS]
         errors += [rules.error("invalid_field", f"'{rules.quote(unknown[0])}' is not a field of holds.",
-                               f"{things.WROTE_NOTHING} For each thing send {', '.join(HOLDS[:-1])} and {HOLDS[-1]}.")] if unknown else []
+                               f"{things.WROTE_NOTHING} For each thing send {formatting.joined(HOLDS)}.")] if unknown else []
         name, err = things.line(one.get("name"), "name", "holds")
         errors += [err] if err else []
         value = one.get("amount") if common.sent(one.get("amount")) else None
@@ -152,7 +151,7 @@ def there_already(s, row, told: Iterable[Told], kept: Iterable[Amount], kind: st
     if not held:
         return None
     said = [f"{formatting.amount(one.value, of.unit)} {rules.quote(of.name)}" for one in held for of in [s.get(Thing, roots[one.thing_id])]]
-    return rules.error("already_known", f"{rules.quote(called)} (id {row.id}) already holds {_joined(said)}.",
+    return rules.error("already_known", f"{rules.quote(called)} (id {row.id}) already holds {formatting.joined(said)}.",
                        f"{things.WROTE_NOTHING} Only if the person gave a different amount: edit_entry, kind {kind}, entry_id {row.id}, "
                        f"revision {row.revision}, with the new amount in holds.", entry_id=row.id)
 

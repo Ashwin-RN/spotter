@@ -138,7 +138,7 @@ def _did(m, day: date) -> str:
     names = [m.called(x["exercise"]) for t in block["sessions"] for x in t["sets"]]
     names += [m.called(x["exercise"]) for x in block["cardio"]]
     climbs = len(block.get("climbs", ()))
-    return page_reads._list([*dict.fromkeys(names), *([page_reads._count(climbs, "climbs")] if climbs else [])])
+    return formatting.joined([*dict.fromkeys(names), *([page_reads._count(climbs, "climbs")] if climbs else [])])
 
 
 def _done(m, day: date, lead: str) -> str:

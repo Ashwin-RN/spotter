@@ -880,8 +880,9 @@ def test_export_answers_a_zip_of_every_file(signed, monkeypatch):
 
 
 def test_export_keeps_only_each_files_own_name():
-    data = web.export_zip({"../../evil.csv": "x", "a\\b.csv": "y", "": "z"})
-    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    held = io.BytesIO()
+    web._zip_files({"../../evil.csv": "x", "a\\b.csv": "y", "": "z"}, held)
+    with zipfile.ZipFile(held) as archive:
         assert archive.namelist() == ["evil.csv", "b.csv", "file.txt"]
 
 

@@ -365,19 +365,18 @@ def test_what_comes_back_in_part_two_holds_to_the_code(http):
 # ---------------------------------------------------------------- the page: part 3, each number and fact
 
 def test_the_fitted_line_needs_its_points_on_two_days():
-    """The review's L2: the 2 has no constant. metrics.projection gives no line from 4 points on one day, and gives
+    """The review's L2: the 2 has no constant. metrics.line gives none from 4 points on one day, and gives
     one from the same 4 points spread over 2 days."""
     today, days, points = date(2026, 11, 10), 2, M.PROJECTION_MIN_POINTS
     one_day = [(today, 80 + i / 10) for i in range(points)]
-    assert M.projection(one_day, today) is None
+    assert M.line(one_day) is None
     spread = [(today - timedelta(days=i % days), 80 + i / 10) for i in range(points)]
-    assert len({d for d, _ in spread}) == days and M.projection(spread, today)["points_used"] == points
-    assert M.projection(spread[:-1], today) is None  # 2 days, but one point too few
+    assert len({d for d, _ in spread}) == days and len(M.line(spread)[3]) == points
+    assert M.line(spread[:-1]) is None  # 2 days, but one point too few
 
 
-def test_six_weeks_and_two_years_are_exact():
+def test_six_weeks_are_exact():
     assert M.PROJECTION_DAYS % 7 == 0 and M.PROJECTION_DAYS // 7 == 6
-    assert M.PROJECTED_MAX_DAYS % 365 == 0 and M.PROJECTED_MAX_DAYS // 365 == 2
 
 
 def test_the_typed_words_of_what_spotter_works_out_hold_to_the_code():
@@ -399,18 +398,6 @@ def test_the_typed_words_of_what_spotter_works_out_hold_to_the_code():
     # What a sum goes by: the 7-day average, or the latest.
     assert M.bodyweight_now([(today, 80), (today - timedelta(days=1), 81)], today) == 80.5
     assert M.bodyweight_now([(today - timedelta(days=20), 79)], today) == 79
-    # A tenth of the way.
-    assert M.EWMA_ALPHA == 0.1 and M.ewma([(today - timedelta(days=1), 80), (today, 81)], today)[-1][1] == 80.1
-    # Where you land: on track when the line reaches the target by the date, behind when not.
-    falling = [(today - timedelta(days=d), 80 + d / 7) for d in (21, 14, 7, 0)]
-    soon, far = today + timedelta(days=35), today + timedelta(days=7)
-    assert M.projection(falling, today, goal_target=76, goal_date=soon, lower_is_better=True)["status"] == "on track"
-    assert M.projection(falling, today, goal_target=76, goal_date=far, lower_is_better=True)["status"] == "behind"
-    # No day when flat, pointing away, or more than 2 years out.
-    assert M.projected_date(0, 80, today, 76, today, lower_is_better=True) is None
-    assert M.projected_date(0.1, 80, today, 76, today, lower_is_better=True) is None
-    assert M.projected_date(-0.001, 80, today, 76, today, lower_is_better=True) is None
-    assert M.projected_date(-0.1, 80, today, 76, today, lower_is_better=True) == today + timedelta(days=40)
     # The plan line: from the start to the target by their dates, and how far ahead or behind today.
     path = M.goal_path(today - timedelta(days=10), 80, today + timedelta(days=10), 78, [], today, True, "weight_kg",
                        now=79.5)

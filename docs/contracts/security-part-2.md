@@ -1,5 +1,7 @@
 # Security part 2: sign-in, floods, the account pages and the owner's record
 
+Note, 2027-01-01: `users.user_for_identity` and `web.export_zip` are gone: no app code called them. The export is written by `web._zip_files`.
+
 Fixed 2026-12-07 on the owner's yes ("For the owner's yes", at the end). Read on `main` at `26b5b7f` (`main`
 has since moved to `30b7ba8`: two commits for the app icon, none in a file of this item). The item was built
 twice on a scratch copy of `26b5b7f` as a proof. The build starts again from this contract.

@@ -41,7 +41,7 @@ from sqlalchemy import and_, delete, event, exists, func, or_, select, union_all
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
-from app import db, import_store, metrics, users
+from app import db, formatting, import_store, metrics, users
 from app.models import Exercise, User
 from app.services import imports, lifts
 
@@ -304,13 +304,8 @@ class TooLarge(Refused):
     """A day of one kind past DAY_MOST entries or DAY_SETS sets: the file is refused whole (section 6.1)."""
 
 
-def _count(n: int) -> str:
-    return imports._count(n)
-
-
 def _month(on) -> str:
     """'Jan': a month's first three letters from Spotter's own month names, never the machine's language."""
-    from app import formatting
     return formatting._MONTHS[on.month - 1][:3]
 
 
@@ -376,7 +371,7 @@ def day_over(rows: list, user) -> str | None:
         return None
     on, _, kind, n = over[0]
     noun, most = ("sets", DAY_SETS) if kind == "sets" else (DAY_KINDS[kind], DAY_MOST)
-    return (f"{_day_words(on)} holds {_count(n)} {noun}. Spotter takes up to {_count(most)} for one day: no real day "
+    return (f"{_day_words(on)} holds {formatting.count(n)} {noun}. Spotter takes up to {formatting.count(most)} for one day: no real day "
             "holds more. Nothing was saved.")
 
 

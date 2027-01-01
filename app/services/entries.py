@@ -1062,7 +1062,7 @@ def _food_said(e: Edit) -> list[str]:
         makes = [*([formatting.show(e.new["kcal"], "kcal")] if "kcal" in e.changed else []),
                  *(grams(m) for m in rules.MACROS if m in e.worked_out & set(e.changed) and e.new[m] is not None)]
         if makes:
-            says = [f"It was {was}", f"{amount(e.new)} makes it {lifts._joined(makes)}"]
+            says = [f"It was {was}", f"{amount(e.new)} makes it {formatting.joined(makes)}"]
             rest = [f for f in rest if f not in e.worked_out | {"grams", "servings"}]
     return [*says, *(_said(e, field) for field in rest)]
 

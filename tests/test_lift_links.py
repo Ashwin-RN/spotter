@@ -64,16 +64,14 @@ def test_two_names_with_one_address_are_one_name_to_the_matcher():
         assert re.fullmatch(r"[a-z0-9-]*(~[0-9a-f]{12})?", links.slug(name)) and links.slug(name)
 
 
-def test_a_link_given_out_before_opens_its_lift_or_lets_the_person_pick(site):
+def test_a_lift_opens_at_its_own_address_alone(site):
     client, token, uid, _ = site
     for name in ("Développé", "स्क्वाट A", "Zorbo#Row"):
         ok(own_ex.create(uid, name, "reps", by="web"))
-    for old, name in (("d-velopp", "Développé"), ("a", "स्क्वाट A"), ("zorbo-row", "Zorbo#Row")):
-        page = client.get(f"/progress/{old}")
+    for bare, name in (("d-velopp", "Développé"), ("a", "स्क्वाट A"), ("zorbo-row", "Zorbo#Row")):
+        page = client.get(f"/progress/{links.slug(name)}")
         assert page.status_code == 200 and name in text(page.text)
-    ok(own_ex.create(uid, "डेडलिफ्ट A", "reps", by="web"))  # two lifts now fit the old address: neither is opened
-    page = client.get("/progress/a", follow_redirects=False)
-    assert page.status_code == 303 and path(page.headers["location"]) == "/progress"
+        assert client.get(f"/progress/{bare}").status_code == 404  # its bare words can be another lift's too
     assert "Bench Press" in text(client.get("/progress/bench-press").text)
     assert client.get("/progress/no-such-lift").status_code == 404
 

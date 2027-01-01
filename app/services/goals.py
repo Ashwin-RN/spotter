@@ -1970,7 +1970,7 @@ def _fixed(row: Kind | None) -> str:
     """What of a goal cannot change, in words."""
     words = ["kind", "exercise", "measurement kind", "distance", *(f.removeprefix("at_") for f in (row.asks if row else ()))]
     words = [w for w in words if not (row and row.far and w == "distance")]
-    return f"{', '.join(words[:-1])} and {words[-1]}"
+    return formatting.joined(words)
 
 
 def _another_distance(goal: Goal, sent, unit: str) -> bool:

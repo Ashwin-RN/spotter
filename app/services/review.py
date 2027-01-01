@@ -47,7 +47,7 @@ from sqlalchemy import func, literal, select, union_all
 from app import day_rules, db, details, exercises, formatting, lifting, metrics, users, wants as questions
 from app.fitness_store import ActivityCardio, ActivitySession as LiftSession, ActivitySet as LiftSet, FoodLog
 from app.models import Exercise, User
-from app.services import (areas, compare, days, fields, food, goals, lifts, memory, progress, subjects, targets, towards,
+from app.services import (areas, compare, days, fields, food, goals, memory, progress, subjects, targets, towards,
                           trends, wants as answers)
 from app.services.common import no_account, own
 from app.services.towards import GOAL, Toward
@@ -174,7 +174,7 @@ def sets_by_muscle(dates: str, sets: Mapping[str, float]) -> str:
     ranked = sorted(sets, key=lambda muscle: (-sets[muscle], muscle))
     none = [muscle for muscle in ranked if not sets[muscle]]
     held = ", ".join(f"{muscle} {formatting.show(sets[muscle], 'count_avg')}" for muscle in ranked if sets[muscle])
-    return f"Sets by muscle, {dates}: {held}." + (f" None for {lifts._joined(none)}." if none else "")
+    return f"Sets by muscle, {dates}: {held}." + (f" None for {formatting.joined(none)}." if none else "")
 
 
 def beside_these(s, user, first: date, today: date) -> list[str]:
@@ -396,7 +396,7 @@ def _left_lines(misses: list[Miss], emptied: Iterable[str]) -> list[Line]:
     """That something is left out of a review for a person who wants it only when they ask, by its kind and with no figure of
     it: an empty target with nothing said reads as none set. emptied: the targets whose fields are empty for that."""
     names = [*(name for name in targets.OF if name in {*emptied, *(miss.about for miss in misses)}), *(miss.own for miss in misses if miss.own)]
-    said = [f"{'a target' if len(names) == 1 else 'targets'} for {lifts._joined(names)}"] if names else []
+    said = [f"{'a target' if len(names) == 1 else 'targets'} for {formatting.joined(names)}"] if names else []
     said += filter(None, [_others(sum(miss.about not in targets.OF and not miss.own for miss in misses), "goal", "goals")])
     return [Line(f"Left out until asked: {_and(said)}.", MISSED)] if said else []
 
@@ -523,7 +523,7 @@ class Lead:
         names = [name for x in towards.known(one.about) if (name := subjects.called(x, self.user.id))]
         far = one.held.get("distance_km") if one.kind == GOAL else None
         more = f" of {formatting.show(far, 'km', units=self.units)} or more" if far else ""
-        return lifts._joined([*names[:MAIN], *filter(None, [_others(len(names) - MAIN, "other", "others")])]) + more
+        return formatting.joined([*names[:MAIN], *filter(None, [_others(len(names) - MAIN, "other", "others")])]) + more
 
     @cached_property
     def about(self) -> list[str]:
@@ -634,7 +634,7 @@ def build(s, user: User, today: date, wants: Wants, *, lead: Lead | None = None,
     if left or beside_them:
         names = [*(PARTS[name].words for name in left), *beside_them[:OTHERS],
                  _others(len(beside_them) - OTHERS, "other", "others")]
-        lines.append(Line(f"There is also {lifts._joined([name for name in names if name])}, when asked.", EXPLANATION))
+        lines.append(Line(f"There is also {formatting.joined([name for name in names if name])}, when asked.", EXPLANATION))
     lines += () if way.plain else misses
     if unsaid:
         lines = [line._replace(text=text) for line in lines if (text := subjects.without(line.text, unsaid))]

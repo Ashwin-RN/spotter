@@ -72,7 +72,6 @@ from app.services.common import (
     add_version, check_by, check_write_limit, exercises, keep_version, lock_user, newest_version, no_account, own, row_dict,
     turn,
 )
-from app.services.lifts import _joined
 from migrations.exercise_v2 import NAME_LENGTH, RECORDS, WORDS_LENGTH
 from migrations.notebook_v1 import names, written
 from migrations.things_v1 import MUSCLES

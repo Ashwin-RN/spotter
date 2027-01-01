@@ -299,13 +299,6 @@ def records(sessions: list[LiftSession]) -> dict[str, dict]:
                    "distance_m": row[3], "date": on.isoformat()} for name, (_, row, on) in best.items()}
 
 
-def _joined(items: list[str]) -> str:
-    """'A', 'A and B', 'A, B and C'; '' for none."""
-    if len(items) < 2:
-        return "".join(items)
-    return ", ".join(items[:-1]) + " and " + items[-1]
-
-
 def _set_words(name: str, w, r, t, d, units=None) -> tuple:
     """One set's words (contract exercise-list.md R14): (what is done, its weight, what follows the weight, whether
     it is a set of reps). What is done is the reps, the seconds or the metres, with " a side" for a lift done one side
@@ -340,7 +333,7 @@ def sets_text(sets: list[tuple], units=None) -> str:
     for rows in lifting.whole(sets, lambda x: x[0], _told):
         by_lift.setdefault(rows[0][0], []).append(rows)
     lines = [f"{name} {_alike(held, units) or _in_order(held, units)}" for name, held in by_lift.items()]
-    return ". ".join(lines) if any(map(_told, sets)) else _joined(lines)
+    return ". ".join(lines) if any(map(_told, sets)) else formatting.joined(lines)
 
 
 def _told(x: Sequence) -> dict:
@@ -985,10 +978,6 @@ def _tail(new_bests: list[dict], firsts: list[str]) -> str:
     return tail or " No new bests."
 
 
-def _count(n: int) -> str:
-    return formatting.show(n, "count")
-
-
 # ---------------------------------------------------------------- the per-hand check
 
 PAIR_NOTE = "pair"  # the call log's key for the per-hand ratios (R12)
@@ -1106,14 +1095,14 @@ def _add(s: Session, session: LiftSession, sets: list[dict], whole: list[tuple],
     if len(whole) > most:
         errors.append(rules.error(
             "sets_count_out_of_range",
-            f"The session on {formatting.day(on, today)} has {_count(len(held))} set{'' if len(held) == 1 else 's'}. "
-            f"{_count(len(sets))} more would "
-            f"make {_count(len(whole))}, and a session holds at most {_count(most)}.",
+            f"The session on {formatting.day(on, today)} has {formatting.count(len(held))} set{'' if len(held) == 1 else 's'}. "
+            f"{formatting.count(len(sets))} more would "
+            f"make {formatting.count(len(whole))}, and a session holds at most {formatting.count(most)}.",
             "Send new_session true to start another session that day, or send fewer sets."))
     if len(joined) > rules.TEXT_MAX:
         errors.append(rules.error(
-            "invalid_field", f"The session's notes would be {_count(len(joined))} characters, and the most is "
-                             f"{_count(rules.TEXT_MAX)}.",
+            "invalid_field", f"The session's notes would be {formatting.count(len(joined))} characters, and the most is "
+                             f"{formatting.count(rules.TEXT_MAX)}.",
             "Send shorter notes, or change the session's notes with edit_entry."))
     if errors:
         return rules.combine(errors)

@@ -13,7 +13,13 @@ from app import config, db, services
 from app.models import User
 from app import users
 from app.users import (canonical_zone, closest_zones, current_zone_names,
-                       today_for, now_for, user_for_identity)
+                       today_for, now_for)
+
+
+def user_for_identity(subject, email, name, issuer=None):
+    """A sign-in of this person, as the sign-in does it: the row found and refreshed, else a new one."""
+    user = users.find_user(subject)
+    return users.refresh_user(user, email, name, issuer) if user else users.create_user(subject, email, name, issuer)
 
 
 def _count() -> int:
@@ -130,8 +136,9 @@ def test_two_first_sign_ins_at_once_give_one_row(monkeypatch):
         return real_find(session, provider, subject)
 
     monkeypatch.setattr(users, "_find", find_then_lose_the_race)
-    result = user_for_identity("user_01A", None, "Asha")
+    result = users.create_user("user_01A", None, "Asha")
     assert calls["n"] == 2  # the insert hit the unique key, and the row was read again
+    result = user_for_identity("user_01A", None, "Asha")
     assert isinstance(result, User) and _count() == 1
     stored = _reload(result.id)
     assert stored.email == "first@example.com" and stored.name == "Asha"

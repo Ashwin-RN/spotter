@@ -6,7 +6,6 @@ provider's delete, the code exchange and USDA are replaced here. A test that hel
 guard."""
 
 import asyncio
-import inspect
 import io
 import itertools
 import json
@@ -817,11 +816,6 @@ def test_a_file_left_in_the_export_folder_is_removed_at_start(monkeypatch):
             return not left.exists()
 
     assert asyncio.run(start()) is True
-
-
-def test_export_zip_keeps_its_signature():
-    """Guard: web.export_zip keeps its signature (D11)."""
-    assert str(inspect.signature(web.export_zip)) == "(files: dict) -> bytes"
 
 
 # ---------------------------------------------------------------- D8: wrong-typed totals lists, and as_sent

@@ -13,14 +13,12 @@ import zipfile
 from datetime import date
 from pathlib import Path
 
-import pytest
 from sqlalchemy import func, select
 
-from app import config, db, formatting, import_store, services, users
+from app import db, formatting, import_store, services, users
 from app import weight_store as store
 from app.models import User
-from app.services import account, export, import_file, import_guess, import_history, import_shapes, import_undo
-from tests.conftest import settings
+from app.services import account, export, import_file, import_history, import_shapes, import_undo
 from tests.test_rebirth_import_batch import count, food, imported, items, live, run, waist, weigh
 from tests.test_rebirth_import_page import PAGE, UNITS, post, shown, staged, yes
 from tests.test_rebirth_memory import ok, person, site, switched  # noqa: F401 - fixtures
@@ -349,52 +347,15 @@ def test_the_owner_page_lists_shapes_from_3_accounts_with_counts_and_to_the_owne
     assert stranger.get("/owner/accounts").status_code == 404
 
 
-# ---------------------------------------------------------------- the model slot, built and off
-
-MARKED = ("date,Lift Name,Load,Comment\n"
-          "2026-12-01,QXMARK Squat,100,QXSECRET note one\n"
-          "2026-12-02,QXMARK Bench,72.5,\n"
-          "03/12/2026,QXMARK Row,,QXSECRET two\n")
+# ---------------------------------------------------------------- no model on the page
 
 
-def test_the_slots_input_holds_counts_and_names_never_a_value():
-    rows = list(csv.reader(io.StringIO(MARKED)))
-    shapes = import_guess.column_shapes(rows[0], rows[1:])
-    assert shapes == [{"name": "date", "date": 3, "number": 0, "text": 0, "empty": 0},
-                      {"name": "Lift Name", "date": 0, "number": 0, "text": 3, "empty": 0},
-                      {"name": "Load", "date": 0, "number": 2, "text": 0, "empty": 1},
-                      {"name": "Comment", "date": 0, "number": 0, "text": 2, "empty": 1}]
-    text = json.dumps(shapes)
-    assert all(marker not in text for marker in ("QXMARK", "QXSECRET", "100", "72.5", "2026-12-01"))
-    assert import_guess.propose(shapes) == {"available": False, "reason": "not_available"}
-    for bad in ([{**shapes[0], "values": ["QXMARK Squat"]}], [{**shapes[0], "date": "3"}], [], "x",
-                [{"name": "date", "date": True, "number": 0, "text": 0, "empty": 0}]):
-        assert import_guess.propose(bad) == {"available": False, "reason": "not_column_shapes"}, bad
 
-
-def test_the_slot_is_off_reads_no_variable_and_on_would_change_nothing(switched):
-    assert config.Settings.__dataclass_fields__["import_model"].default is False
-    assert config.load_settings({}).import_model is False
-    assert config.load_settings({"SPOTTER_IMPORT_MODEL": "1", "IMPORT_MODEL": "1"}).import_model is False
+def test_the_page_sends_nothing_by_itself_and_shows_no_button_for_a_model(switched, web_client):
     options, _ = switched
-    config.use_settings(settings(**options, import_model=True))
-    assert import_guess.propose([{"name": "a", "date": 1, "number": 0, "text": 0, "empty": 0}])["available"] is False
-
-
-def test_the_slot_has_no_network_code_and_nothing_calls_it():
-    source = (ROOT / "app" / "services" / "import_guess.py").read_text(encoding="utf-8")
-    assert not re.search(r"^\s*(import|from)\s+(urllib|http|socket|requests|httpx|anthropic|ssl)\b", source, re.M)
-    uses = re.compile(r"import_guess\.\w+\(|^\s*from app\.services import [^\n]*\bimport_guess\b|"
-                      r"^\s*import app\.services\.import_guess", re.M)
-    assert [p.name for p in (ROOT / "app").rglob("*.py") if uses.search(p.read_text(encoding="utf-8"))] == []
     script = (ROOT / "app" / "static" / "import.js").read_text(encoding="utf-8")
     assert "propose" not in script and "fetch(" not in script and "XMLHttpRequest" not in script
-
-
-@pytest.mark.parametrize("on", [False, True])
-def test_the_page_shows_no_button_for_the_model(switched, web_client, on):
-    options, _ = switched
-    client = web_client(**options, import_model=on)
+    client = web_client(**options)
     sign_in(client)
     assert "error" not in services.update_settings(next(iter(_user_ids())), {"time_zone": "UTC"}, "web")
     page = client.get(PAGE).text

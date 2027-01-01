@@ -334,7 +334,7 @@ class _Card:
             [formatting.days(run[0], run[-1], self.today)] if len(run) > 2 else [self._day(d) for d in run])]
         months = {f" {formatting.days(day, day, self.today).partition(' ')[2]}" for _, day in said}
         month = months.pop() if len(months) == 1 else ""  # said once, at the end, when it is the same for all
-        return lifts._joined([text.removesuffix(month) for text, _ in said]) + month
+        return formatting.joined([text.removesuffix(month) for text, _ in said]) + month
 
     def _few(self, lines: list[dict], most: int) -> list[dict]:
         """What waits for the person or was not written comes first, and what was there already last. Those there is no room for are
@@ -963,7 +963,7 @@ class _Card:
             names |= {x.exercise.name for x in session.sets}  # as the line names them, those from earlier in the day too
             history = lifts.once(self.s, self.user.id, self.today, names={*names, *goals.open_lifts(self.s, self.user)})
             bests |= self._bests(session, new, old, history)
-        ways = [] if not bests else ["New best"] if len(names) == 1 else [f"New best: {lifts._joined(list(bests))}", _new_bests(len(bests))]
+        ways = [] if not bests else ["New best"] if len(names) == 1 else [f"New best: {formatting.joined(list(bests))}", _new_bests(len(bests))]
         return [said for said in ways if not subjects.quiet(said, self.unsaid)]
 
     def _last(self, name: str, on: date, history) -> tuple[date, list[dict]] | None:

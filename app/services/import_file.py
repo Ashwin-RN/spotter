@@ -1246,7 +1246,7 @@ def undo_own(s, user_id: int, batch) -> dict | None:
     if len(lines) > SAID_SHOWN:
         lines = lines[:SAID_SHOWN] + [f"And {formatting.show(len(lines) - SAID_SHOWN, 'count')} more."]
     return {"line": f"This import made {formatting.show(n, 'count')} {'exercise' if n == 1 else 'exercises'} of your "
-                    f"own. Once it is undone, {lifts_service._joined(parts)}.", "lines": lines}
+                    f"own. Once it is undone, {formatting.joined(parts)}.", "lines": lines}
 
 
 def _pass_on(s, user_id: int, batch, key: str, to, before) -> None:
@@ -1926,12 +1926,12 @@ def _left_where(lines: list[int], dates: list[str], rows: int, today) -> str:
     if lines:
         more = rows - len(lines)
         words.append(f"{'Line' if len(lines) == 1 else 'Lines'} "
-                     f"{lifts_service._joined([str(n) for n in lines])}"
+                     f"{formatting.joined([str(n) for n in lines])}"
                      + (f", and {formatting.show(more, 'count')} more." if more > 0 else "."))
     days = list(dict.fromkeys(dates))
     if days:
         words.append(f"{'Its day' if len(days) == 1 and rows == 1 else 'Their days'}: "
-                     f"{lifts_service._joined([formatting.day(rules.to_date(d), today) for d in days])}.")
+                     f"{formatting.joined([formatting.day(rules.to_date(d), today) for d in days])}.")
     return " ".join(words)
 
 
@@ -2111,7 +2111,7 @@ def _runs_words(runs: list) -> str:
     said = []
     for a, b in runs:
         said += [str(a)] if a == b else [str(a), str(b)] if b == a + 1 else [f"{a} to {b}"]
-    return f"{'Line' if _lines_in(runs) == 1 else 'Lines'} {lifts_service._joined(said)}"
+    return f"{'Line' if _lines_in(runs) == 1 else 'Lines'} {formatting.joined(said)}"
 
 
 def _names_cut_line(n) -> str | None:

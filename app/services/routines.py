@@ -317,7 +317,7 @@ def lift_words(items: list[dict], page: bool = False, units=None) -> str:
     """The items in words, for a summary and the Routines page: "Rowing Machine 10 min, Bench Press 3 × 8 at 60 kg,
     Plank 3 × 60 s and Dip 3 × 10". In the person's units. Only the items get_routines places are said: any other is
     passed over, so a delete's preview of any routine never raises."""
-    return lifts._joined([f"{x['exercise']} {item_text(x, page, units)}" for x in filter(None, map(placed, items))])
+    return formatting.joined([f"{x['exercise']} {item_text(x, page, units)}" for x in filter(None, map(placed, items))])
 
 
 def _whole(value, field: str, where: str, n: int, bounds: tuple, code: str) -> tuple[int | None, dict | None]:
@@ -765,7 +765,7 @@ def _read(user_id: int) -> tuple[dict, dict[int, list[str]], dict[int, list[str]
         left[row.id] = list(dict.fromkeys(page_lines))
         plans[row.id] = [item_text(x, page=True, units=units) for x in said]
     n = len(routines)
-    names = lifts._joined([r["name"] for r in routines])
+    names = formatting.joined([r["name"] for r in routines])
     out = {"routines": routines, "how": HOW,
            "summary": f"{formatting.show(n, 'count')} routine{'' if n == 1 else 's'}: {names}." if n else NONE_YET}
     out["summary"] += "".join(f" {line}" for line in dict.fromkeys(lines))

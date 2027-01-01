@@ -29,10 +29,10 @@ from collections.abc import Mapping
 
 from sqlalchemy import delete, select
 
-from app import calllog, db, links, look, own_look, own_look_card, own_look_page, own_look_told, rules, users
+from app import calllog, db, formatting, links, look, own_look, own_look_card, own_look_page, own_look_told, rules, users
 from app.look import COUNTED, FIELDS, KEPT_AS, STANDARD, Look, figure_of
 from app.models import User
-from app.services import lifts, memory, own_looks, places, targets, wants
+from app.services import memory, own_looks, places, targets, wants
 from app.services.common import check_by, check_data, check_write_limit, error, lock_user, no_account
 from app.want_store import PersonWant
 
@@ -219,7 +219,7 @@ def _state(held: Look, changed: bool, keep: bool, of_this: list[str]) -> str:
 
 def _words(held: Look, leads: str | None) -> str:
     """Every choice as it stands, in sentences. leads: what does, with what a limit note holds back passed over."""
-    left_out = f" Left out: {lifts._joined([_name(held, id_) for id_ in held.hide])}." if held.hide else ""
+    left_out = f" Left out: {formatting.joined([_name(held, id_) for id_ in held.hide])}." if held.hide else ""
     return (f"Colour: {held.colour or 'the standard ones'}. {f"A meal's card: {_name(held, leads)} first." if leads else ''}{left_out} The day's calories: a {held.chart}. "
             f"After a log: {'the whole card' if held.size == 'full' else 'a short card, in words with no graph'}. {CARDS_ARE[held.cards]}")
 
@@ -249,4 +249,4 @@ def _won(own: dict | None, of_this: list[str]) -> list[str]:
     """What of this call is kept and not drawn, since their look in their own words has its own."""
     if own is None or not (won := [field for field in of_this if field in WON_OVER]):
         return []
-    return [f"They have a look in their own words, and {lifts._joined(won)} goes by that one: change it there, with own, or send standard: true first."]
+    return [f"They have a look in their own words, and {formatting.joined(won)} goes by that one: change it there, with own, or send standard: true first."]

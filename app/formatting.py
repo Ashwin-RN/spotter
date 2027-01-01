@@ -322,6 +322,16 @@ def shown_number(value, quantity: str, *, units=None) -> int | float:
     return int(number) if number == number.to_integral_value() else float(number) + 0.0
 
 
+def count(n, one: str = "", many: str | None = None) -> str:
+    """How many: "1,234", and with its word "1 food entry", "2 food entries". many: where it is not one and an s."""
+    return " ".join(filter(None, (show(n, "count"), one if n == 1 or not one else many or f"{one}s")))
+
+
+def joined(items) -> str:
+    """"A", "A and B", "A, B and C". "" for none."""
+    return " and ".join(filter(None, (", ".join(items[:-1]), *items[-1:])))
+
+
 def counted(number: str, unit: str, words=ONE_OF) -> str:
     """The unit as it stands after a number as written: "1" and "seconds a week" give "second a week", "1" and "kg" give
     "kg". words: each counted word to its word for one."""

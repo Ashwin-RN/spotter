@@ -104,13 +104,9 @@ def _day_summary(day_sessions: list, weigh_in, cardio_rows: list, today, units, 
         parts.append(f"Weigh-in {formatting.show(weigh_in.kg, 'weigh_in', units=units)}.")
     parts += [said_after(cardio.summary(c, today, units), said_details.load(c.details), units) for c in cardio_rows]
     if climbed:
-        parts.append(f"{_plural(climbed, 'climb')}.")
+        parts.append(f"{formatting.count(climbed, 'climb')}.")
     return " ".join(parts)
 
-
-
-def _plural(n: int, word: str, many: str | None = None) -> str:
-    return f"{formatting.show(n, 'count')} {word if n == 1 else many or word + 's'}"
 
 
 def _days(value) -> tuple[int | None, dict | None]:
@@ -262,12 +258,12 @@ def get_log(user_id: int, date=None, days=1, any_date: bool = False, climbs: boo
             })
         totals = {"sessions": len(sessions), "weigh_ins": len(weigh_ins), "measurements": sum(len(m.events) for m in measured),
                   "food_entries": len(eaten), "cardio_entries": len(moved)}
-        summary = (f"{_plural(len(out_days), 'day')}, {_plural(totals['sessions'], 'session')}, "
-                   f"{_plural(totals['weigh_ins'], 'weigh-in')}, {_plural(totals['measurements'], 'measurement')}, "
-                   f"{_plural(totals['food_entries'], 'food entry', 'food entries')}, "
-                   f"{_plural(totals['cardio_entries'], 'cardio session')}"
-                   + (f", {_plural(len(climbed), 'climb')}" if climbed else "")
-                   + (f", {_plural(len(took), 'thing')} taken or done." if took else "."))
+        summary = (f"{formatting.count(len(out_days), 'day')}, {formatting.count(totals['sessions'], 'session')}, "
+                   f"{formatting.count(totals['weigh_ins'], 'weigh-in')}, {formatting.count(totals['measurements'], 'measurement')}, "
+                   f"{formatting.count(totals['food_entries'], 'food entry', 'food entries')}, "
+                   f"{formatting.count(totals['cardio_entries'], 'cardio session')}"
+                   + (f", {formatting.count(len(climbed), 'climb')}" if climbed else "")
+                   + (f", {formatting.count(len(took), 'thing')} taken or done." if took else "."))
         out = {"from": start.isoformat(), "to": end.isoformat(), "days": out_days, "totals": totals,
                "summary": summary,
                "links": {"day": links.page("day", date=end), "progress": links.page("progress")}}

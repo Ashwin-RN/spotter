@@ -407,7 +407,7 @@ def test_sa10_a_chat_previews_new_exercise_goes_when_the_preview_is_cancelled_or
     shown_ = ok(preview(person, lift("2026-12-14"), own=[ZORBO]))
     assert own_names(person) == [ZORBO]
     if end == "cancel":
-        ok(imports.cancel(person, shown_["token"], "claude"))
+        ok(import_file.cancel(person, shown_["batch"]["id"]))
     else:
         sweep_at(clock, NOW + timedelta(minutes=6), monkeypatch)
     assert own_names(person) == [], f"after the {end} the person's own exercises are {own_names(person)}"

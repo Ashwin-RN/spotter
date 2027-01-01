@@ -310,8 +310,8 @@ def inside(m, want: Want) -> list[Read]:
             first, last = (_figure(m, name, value) for value in (ends[0], ends[-1]))
             says.append(f"{first} in the first set{' that is no warm-up' if warm else ''}, "
                         f"{'and' if first == last else last} in the last.")
-    says.append(f"Every set had {page_reads._list(same)}." if same else "")
-    rest = [f"{'Warm-up' if len(warm) == 1 else 'Warm-ups'}: set {page_reads._list(warm)}." if warm else "",
+    says.append(f"Every set had {formatting.joined(same)}." if same else "")
+    rest = [f"{'Warm-up' if len(warm) == 1 else 'Warm-ups'}: set {formatting.joined(warm)}." if warm else "",
             _said("Reps left", course.reps_left, "sets"), _said("Rest", course.rest_s, "sets")]
     least = {"weight_kg": lifting.PLATES[m.units.weight], "reps": lifting.LEAST_REPS}.get(course.up, 0)
     return _drawn(want, title, says, rest, groups, float(least) * formatting.convert(1, quantity, m.units))
@@ -715,7 +715,7 @@ def weight_words(m, exercise: str, rule: lifting.Next) -> str:
 
 def lighter_side(rule: lifting.Next) -> str:
     """The side a next weight goes by, where one lifted less than another, in a line of a list; "" where none did."""
-    sides = page_reads._list([side or NO_SIDE for side in dict.fromkeys(side for _, side in rule.lighter)])
+    sides = formatting.joined([side or NO_SIDE for side in dict.fromkeys(side for _, side in rule.lighter)])
     return f"by the side that lifted less: {sides}" if sides else ""
 
 
@@ -725,7 +725,7 @@ def _lighter_sides(m, rule: lifting.Next) -> tuple[str, ...]:
     for day, side in rule.lighter:
         held.setdefault(side, []).append(day)
     said = [f"{side or NO_SIDE} on {' and on '.join(map(m.on, on))}" for side, on in held.items()]
-    return (f"It goes by the side that lifted less: {page_reads._list(said)}.",) if said else ()
+    return (f"It goes by the side that lifted less: {formatting.joined(said)}.",) if said else ()
 
 
 def _waits(m, exercise: str) -> bool:
@@ -750,7 +750,7 @@ def next_weight(m, want: Want) -> list[Read]:
             m.hints.append(f"On their answer, send next weight for {page_reads._asked_as(want)} for {_count(min(held, default=8), 'reps')}, "
                            "with their number.")
         return _read(want, title, (f"{title}: none is given. {_stopped(m, rule, found, aim, held)}",))
-    source = "what you said" if said else f"from your routine {page_reads._list(held[aim])}"
+    source = "what you said" if said else f"from your routine {formatting.joined(held[aim])}"
     from_ = f"The {_count(aim, 'reps')} aimed for {'is' if aim == 1 else 'are'} {source}."
     if rule.rule == lifting.UP:
         return _read(want, title, given(m, exercise, title, aim, rule), (from_,))
@@ -796,8 +796,8 @@ def lack_words(m, lack: lifting.Lack, aim: int) -> str:
 def _stopped(m, rule: lifting.Next, found: list[Workout], aim: int | None, aims: Mapping[int, list[str]]) -> str:
     """What stops a next weight, and what it takes. aims: the reps the lift has in the routines."""
     if rule.stop == lifting.NO_AIM and aims:
-        named = [f"{_count(reps, 'reps')} in {page_reads._list(names)}" for reps, names in sorted(aims.items())]
-        return f"How many reps are you aiming for? Your routines have {page_reads._list(named)}."
+        named = [f"{_count(reps, 'reps')} in {formatting.joined(names)}" for reps, names in sorted(aims.items())]
+        return f"How many reps are you aiming for? Your routines have {formatting.joined(named)}."
     latest = f"The last workout of it was on {m.on(rule.day)}" if rule.day else ""
     lifted = any(any(lifting.heaviest(w.sets).values()) for w in found if w.day == rule.day)
     several = aim is not None and len({aim, *aims}) > 1

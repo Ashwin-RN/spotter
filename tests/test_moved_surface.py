@@ -8,7 +8,7 @@ from datetime import timedelta
 
 import pytest
 
-from app import mcp_server, short_list, web
+from app import mcp_server, short_list
 from app.services import import_file, import_parts, import_shapes
 from tests.conftest import rpc
 from tests.test_rebirth_activity_surfaces import listed
@@ -39,7 +39,7 @@ def test_the_pilots_three_are_neither_listed_nor_answered(site):
 def test_the_apps_count_is_the_functions_offered(site, monkeypatch):
     client, token, _, _ = site
     offered = len(rpc(client, "tools/list", {}, token=token).json()["result"]["tools"])
-    assert web.function_count() == offered == len(short_list.NAMES)
+    assert offered == len(short_list.NAMES)
 
 
 @pytest.mark.parametrize("module, name, value, said", [

@@ -83,10 +83,6 @@ def text_width(text: str, size: float = AXIS, bold: bool = False) -> float:
     return max(sum(map(_least, text)), sum(OWN.get(ch) or _least(ch) for ch in text)) * size * (BOLDER if bold else 1)
 
 
-def _count(n: int, one: str, many: str) -> str:
-    return f"{formatting.show(n, 'count')} {one if n == 1 else many}"
-
-
 def _svg_open(element_id: str, title: str, desc: str, width: int, height: int, small: bool = False,
               over: int = 0) -> list[str]:
     """The opening tag, title and description. Every piece of text, the element id included, is escaped. over: room over the
@@ -129,10 +125,6 @@ def _label(out: list[str], cls: str, text: str, box: tuple[float, float], y: flo
     out.append(f'<text class="{cls}" x="{_c(box[0])}" y="{_c(y)}">{escape(text)}</text>')
 
 
-def _apart(a: tuple, b: tuple) -> bool:
-    return a[1] <= b[0] or b[1] <= a[0] or a[3] <= b[2] or b[3] <= a[2]
-
-
 def _goal_weight(value, units=None) -> str:
     """A goal's target weight, as entered, in the person's unit: "100 kg", "220.45 lb"."""
     return _figure(formatting.show(value, "weight_target", units=units), formatting.unit_word("weight", units))
@@ -145,10 +137,10 @@ def weighed(chart: Mapping, today: date, units=None, on=formatting.day) -> tuple
     and the latest, in 2 sentences, each day said by on; then each point's own figure, one that averages a week's said as one."""
     points, latest, weekly = chart["points"], chart["latest"], chart.get("by") == "week"
     held = [p.get("weigh_ins", 1) for p in points]
-    counted, several = _count(chart.get("weigh_ins", sum(held)), "weigh-in", "weigh-ins"), weekly or chart.get("weigh_ins", 0) > len(points)
+    counted, several = formatting.count(chart.get("weigh_ins", sum(held)), "weigh-in", "weigh-ins"), weekly or chart.get("weigh_ins", 0) > len(points)
     if several:
-        counted += (f" in {_count(len(points), 'week', 'weeks')}, each week's averaged," if weekly else
-                    f" on {_count(len(points), 'day', 'days')}, the later one of a day drawn,")
+        counted += (f" in {formatting.count(len(points), 'week', 'weeks')}, each week's averaged," if weekly else
+                    f" on {formatting.count(len(points), 'day', 'days')}, the later one of a day drawn,")
     first, last = (chart["first"], latest) if weekly else (points[0], points[-1])
     said = (f"{counted} from {on(first['date'], today)} to {on(last['date'], today)}. "
             f"Latest {'weigh-in ' if several else ''}{formatting.show(latest['kg'], 'weigh_in', units=units)} on "
@@ -326,7 +318,7 @@ def _strip(element_id: str, title: str, row: dict, first: date, last: date, toda
         desc.append(f"1 figure, {known[0][2]} on {formatting.day(known[0][0], today)}.")
     elif known:
         ends = (formatting.day(d, today) for d in (known[0][0], known[-1][0]))
-        desc.append(f"{_count(len(known), 'figure', 'figures')} from {' to '.join(ends)}.")
+        desc.append(f"{formatting.count(len(known), 'figure', 'figures')} from {' to '.join(ends)}.")
         most, least = max(known, key=lambda p: p[1]), min(known, key=lambda p: p[1])
         if most[2] == least[2]:
             desc.append(f"Always {most[2]}.")
@@ -335,9 +327,9 @@ def _strip(element_id: str, title: str, row: dict, first: date, last: date, toda
                      for word, p in (("Highest", most), ("Lowest", least), ("Latest", known[-1]))]
     silent = sum(p[2] == pieces.NOT_KNOWN for p in row["points"])
     if silent:
-        desc.append(f"{pieces.NOT_KNOWN} at {_count(silent, 'mark', 'marks')}.")
+        desc.append(f"{pieces.NOT_KNOWN} at {formatting.count(silent, 'mark', 'marks')}.")
     elif len(runs) > 1:
-        desc.append(f"{_count(len(runs) - 1, 'gap', 'gaps')} with no figure.")
+        desc.append(f"{formatting.count(len(runs) - 1, 'gap', 'gaps')} with no figure.")
     for whole in row["whole"]:
         desc.append(f"The dashed line goes from {whole[0][2]} on {formatting.day(whole[0][0], today)} to {whole[-1][2]} "
                     f"on {formatting.day(whole[-1][0], today)}.")
@@ -438,7 +430,7 @@ BAR_LEAST = 4  # a figure above nought is never too small to see: about 1 px on 
 def _row_head(item, before: str = "") -> str:
     """A group in words, over what is drawn of it: its name, its figure and the days that rests on."""
     name, _, words = _group(item)
-    rests = f" <span>{together(_count(item['days'], 'day', 'days'))}</span>" if item.get("days") is not None else ""
+    rests = f" <span>{together(formatting.count(item['days'], 'day', 'days'))}</span>" if item.get("days") is not None else ""
     return (f'<span class="bar-name">{before}{escape(together(name))}</span> <span class="bar-figure">'
             f"<b>{escape(together(words))}</b>{rests}</span>\n")
 
@@ -619,7 +611,7 @@ def _around(groups, title: str, small) -> Markup:
     under = []
     for item in groups:
         n = item["span"][1] - item["span"][0] + 1
-        long = _count(n, "day", "days")
+        long = formatting.count(n, "day", "days")
         under.append((f"up to {long}" if several and n > 1 else long) if item["key"] == around.DURING else f"{long} {item['key']}")
     size = groups[0]["near"] or 1
     one = f"{formatting.show(size, 'count')} days together" if size > 1 else "one day"
@@ -673,7 +665,7 @@ def _beside(groups, title: str, small) -> Markup:
             f'xmlns="{SVG_NS}">{"".join(ends)}</svg>')
 
     def week(n: int) -> str:
-        return f"week {n}" if n > 0 else f"{_count(-n, 'week', 'weeks')} before"
+        return f"week {n}" if n > 0 else f"{formatting.count(-n, 'week', 'weeks')} before"
     desc = " ".join(f"{name}: {words}." for name, _, words in map(_group, groups))
     return Markup("\n".join((_rows(heads, title), _plotted(title, desc, _ends_of(held, y, small), shapes, [week(first), week(last)],
                                                              ends=ends))))

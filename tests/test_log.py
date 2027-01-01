@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app import db, services, users
+from app import db, formatting, services, users
 
 
 @pytest.fixture
@@ -84,9 +84,8 @@ def test_each_session_carries_its_own_new_bests_the_same_as_get_progress(user):
 
 
 def test_the_summary_counts_go_through_the_formatter():
-    from app.services.log import _plural
-    assert _plural(1, "food entry", "food entries") == "1 food entry"
-    assert _plural(1234, "food entry", "food entries") == "1,234 food entries"   # a comma from 1,000
+    assert formatting.count(1, "food entry", "food entries") == "1 food entry"
+    assert formatting.count(1234, "food entry", "food entries") == "1,234 food entries"   # a comma from 1,000
 
 
 def test_deleted_entries_are_left_out(user):

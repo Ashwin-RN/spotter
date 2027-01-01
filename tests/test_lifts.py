@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import event, func, select
 from sqlalchemy.dialects import postgresql, sqlite
 
-from app import db, services, users
+from app import db, formatting, services, users
 from app.metrics import epley
 from tests.live import LiftSession, LiftSet
 from app.services.common import lock_statement
@@ -138,8 +138,8 @@ def test_reps_only_is_web_only_and_the_persons_own(user, make_user):
 
 
 def test_an_empty_list_joins_to_nothing():
-    from app.services.lifts import _joined, sets_text
-    assert _joined([]) == "" and _joined(["A"]) == "A" and _joined(["A", "B", "C"]) == "A, B and C"
+    from app.services.lifts import sets_text
+    assert formatting.joined([]) == "" and formatting.joined(["A"]) == "A" and formatting.joined(["A", "B", "C"]) == "A, B and C"
     assert sets_text([]) == ""
 
 

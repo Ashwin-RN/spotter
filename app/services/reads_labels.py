@@ -200,7 +200,7 @@ def _named_stretches(m, stretches: list[tuple[date, date]], noun: str, size: int
     said, others = stretches[-STRETCHES:], stretches[:-STRETCHES]
     more = sum(((b - a).days + 1) // size for a, b in others)
     parts = [_span(m, a, b) for a, b in said] + ([f"{page_reads._count(more, noun)} before those"] if more else [])
-    return page_reads._list(parts)
+    return formatting.joined(parts)
 
 
 def _stretches(held: Iterable[date], size: int = 1) -> list[tuple[date, date]]:
@@ -373,7 +373,7 @@ def grade(m, want: Want) -> list[Read]:
         rest.append(f"A grade gets a share from {lifting.GRADE} climbs.")
     if unread:
         others = [f"{_n(len(unread) - STRETCHES)} more"] if len(unread) > STRETCHES else []
-        rest.append(f"In no order Spotter knows, so last: {page_reads._list([*unread[:STRETCHES], *others])}.")
+        rest.append(f"In no order Spotter knows, so last: {formatting.joined([*unread[:STRETCHES], *others])}.")
     return _read(m, want, title, says, (*rest, more), groups=rows)
 
 

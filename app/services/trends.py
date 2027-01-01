@@ -204,10 +204,6 @@ def _weeks_text(weeks: dict, today, thing: str = "a workout", first: str = "the 
     return f"Weeks with {thing}, Monday to Sunday: {run}{share}."
 
 
-def _plural(n, word: str) -> str:
-    return f"{formatting.show(n, 'count')} {word}" + ("" if n == 1 else "s")
-
-
 def _bodyweight(weighed: list, today, start) -> tuple[dict | None, str | None, dict | None]:
     """(the bodyweight part, the rate's note, the exact figures a summary in lb says). All of it is body's: the latest weigh-in,
     the line of the last 28 days and the pace."""
@@ -232,10 +228,10 @@ def _left_out(weeks: int, cardio: int) -> str | None:
     if not weeks:
         says.append("No weekly average for training: nothing is logged or said of it for any whole week of the last 4.")
     elif weeks < WEEKS:
-        says.append(f"The weekly averages of training leave out {_plural(WEEKS - weeks, 'week')} of the last 4, with nothing "
+        says.append(f"The weekly averages of training leave out {formatting.count(WEEKS - weeks, 'week')} of the last 4, with nothing "
                     "logged or said for the whole of it.")
     if cardio < weeks:
-        says.append(f"The weekly average of cardio leaves out {_plural(weeks - cardio, 'week')}"
+        says.append(f"The weekly average of cardio leaves out {formatting.count(weeks - cardio, 'week')}"
                     f"{' more' if weeks < WEEKS else ' of the last 4'}, with training said with no details and no cardio "
                     "logged." if cardio else "No weekly average for cardio: training is said with no details in each week "
                     "that is known, and no cardio is logged.")
@@ -348,13 +344,9 @@ def _left_out_text(left: dict, today) -> str:
     """'Left out: Sat 5 Dec and Sun 6 Dec, only part logged; today, not over yet.', "" with none left out."""
     if not left:
         return ""
-    whole = [f"{_and(['today' if day == today else formatting.day(day, today) for day in held])}, {why}"
+    whole = [f"{formatting.joined(['today' if day == today else formatting.day(day, today) for day in held])}, {why}"
              for why, held in left.items()]
     return f"Left out: {'; '.join(whole)}."
-
-
-def _and(names: list[str]) -> str:
-    return " and ".join(filter(None, (", ".join(names[:-1]), names[-1])))
 
 
 class Said(NamedTuple):
@@ -407,7 +399,7 @@ def _said(weight, calories, sessions, moved, maintenance, maintenance_note, raw=
         food = (f"Food: {formatting.show(so_far, 'kcal')} today so far, the one day logged in the last 28. There is no "
                 "average until the day is over")
     elif calories is None and uncounted:
-        food = (f"Food: logged on {_plural(len(uncounted), 'day')} of the last 28, and no average of it, since that "
+        food = (f"Food: logged on {formatting.count(len(uncounted), 'day')} of the last 28, and no average of it, since that "
                 f"leaves out {without}")
     elif calories is None:
         food = "No food logged in the last 28 days"
@@ -416,14 +408,14 @@ def _said(weight, calories, sessions, moved, maintenance, maintenance_note, raw=
         count = lambda n: formatting.show(n, "count")  # noqa: E731
         food = "Calories "
         if calories["avg_7d"] is not None:
-            counted = _plural(calories["days_logged_7d"], "logged day")
+            counted = formatting.count(calories["days_logged_7d"], "logged day")
             food += f"{kcal(calories['avg_7d'])} a day over {counted} of the last 7, "
         food += (f"{kcal(calories['avg_28d'])} over {count(calories['days_logged_28d'])} of the last 28"
                  + (f", without {without}" if without else ""))
     aimed, unsure = sessions["target_per_week"], sessions.get("no_details", 0)
     done = sessions["this_week"] - unsure
-    held = [_plural(done, "lift session")] if done or not unsure else []
-    held += [f"{_plural(unsure, 'workout')} with no details"] if unsure else []
+    held = [formatting.count(done, "lift session")] if done or not unsure else []
+    held += [f"{formatting.count(unsure, 'workout')} with no details"] if unsure else []
     lifted = Said(f"Lift sessions of the last 7 days not known, {cardio_unsaid(sessions)}"
                   if "sessions.this_week" in not_known else f"{' and '.join(held)} in the last 7 days",
                   f", target {formatting.show(aimed, 'count')}" if aimed is not None else "")

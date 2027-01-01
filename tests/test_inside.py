@@ -65,6 +65,10 @@ def test_a_line_nobody_spoke_of_is_not_there_and_the_drawing_is_lower_for_it():
 WIDEST = ("100 reps", "9.5 left", "3,599 s rest", "1,000.25 m")
 
 
+def apart(a: tuple, b: tuple) -> bool:
+    return a[1] <= b[0] or b[1] <= a[0] or a[3] <= b[2] or b[3] <= a[2]
+
+
 @pytest.mark.parametrize("n", [3, 5, 6, 7, 12, 31, 60])
 @pytest.mark.parametrize("under", [("12 reps", "2 left", "3 min rest"), WIDEST])
 def test_from_3_sets_to_60_no_two_texts_touch_and_none_leaves_the_canvas(n, under):
@@ -75,7 +79,7 @@ def test_from_3_sets_to_60_no_two_texts_touch_and_none_leaves_the_canvas(n, unde
     assert len(held) == n * (2 + len(under)) and len(list(root.iter(f"{NS}circle"))) == n
     assert all(0 <= left and right <= width and 0 <= top and bottom <= height for _, left, right, top, bottom in held)
     for a, b in combinations(held, 2):
-        assert charts._apart(a[1:], b[1:]), (a, b)
+        assert apart(a[1:], b[1:]), (a, b)
 
 
 def test_nothing_that_is_drawn_runs_through_a_number(n=60):
@@ -86,7 +90,7 @@ def test_nothing_that_is_drawn_runs_through_a_number(n=60):
     marks += [tuple(float(line.get(k)) for k in ("x1", "x2", "y1", "y2")) for line in root.iter(f"{NS}line")]
     assert len(marks) > 2 * n
     for text, *box in held:
-        assert all(charts._apart(tuple(box), mark) for mark in marks), text
+        assert all(apart(tuple(box), mark) for mark in marks), text
 
 
 def test_a_small_wobble_is_small_and_sets_that_are_all_alike_stand_in_the_middle():

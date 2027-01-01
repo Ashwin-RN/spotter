@@ -22,7 +22,7 @@ from alembic.migration import MigrationContext
 from sqlalchemy import inspect, insert, select
 from sqlalchemy.exc import OperationalError
 
-from app import calllog, db, log_shape, main, mcp_server, rules, services, web
+from app import calllog, db, log_shape, main, mcp_server, rules, services, short_list
 from app.config import load_settings
 from app.log_shape import LOG_FUNCTIONS
 from app.mcp_schemas import LOG_ARGUMENTS
@@ -482,7 +482,7 @@ def test_every_list_is_the_same_list_the_owner_s_too(make_client):
     for label in ("owner", "someone else", "unset"):
         assert [t["name"] for t in tool_lists[label]] == OFFERED
         assert json.dumps(tool_lists[label]) == json.dumps(tool_lists["owner"])  # byte for byte
-    assert web.function_count() == len(OFFERED)
+    assert len(short_list.NAMES) == len(OFFERED)
 
 
 @pytest.mark.parametrize("overrides", [{"owner_user_id": "user_01OTHER"}, {}], ids=["someone else", "unset"])

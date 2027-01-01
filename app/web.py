@@ -67,7 +67,6 @@ and Settings.
                                    log, the account kept
     /settings/delete               GET: what goes; POST: the sign-in at the provider, then every row here,
                                    then the session, then a plain "deleted" page
-    PLACEHOLDERS                   every other page links.py names, until its real page is built
     /view                          the page that draws what a link asks for (view_page). Signed out, its link is kept
                                    through the sign-in
     /owner/accounts                every account, with what each has logged, its status, a Suspend or Lift form
@@ -82,8 +81,8 @@ and Settings.
                                    listed, from the site address, never the request's host (listing_routes, added
                                    by main.create_app, not by routes())
 
-A suspended account (owner-accounts.md, decisions 15 to 17) can still sign in, and every row of PAGES and every
-placeholder answers it with the one suspended page (403), whose handler is never run, but Export (/settings/export)
+A suspended account (owner-accounts.md, decisions 15 to 17) can still sign in, and every row of PAGES
+answers it with the one suspended page (403), whose handler is never run, but Export (/settings/export)
 and Delete my account (/settings/delete): the page carries both, and Sign out. /, /hi, sign-in and sign-out are never
 gated. The status is read from the row current_user loads on every request, so a suspension holds at once.
 
@@ -147,7 +146,6 @@ import asyncio
 import contextlib
 import hashlib
 import inspect
-import io
 import ipaddress
 import json
 import logging
@@ -190,11 +188,11 @@ from sqlalchemy import func, select, true
 
 from app import calllog, charts, csrf, db, details as said_details, drawn, exercises as exercise_list, formatting, links, mcp_server, rules, services, signed_in_web, site
 from app import (
-    agent_text, day_rules, finish, fitness_store, grades, look, own_look_page, measure_store, metrics, pieces, shapes, short_list, users, web_auth,
+    agent_text, day_rules, finish, fitness_store, grades, look, own_look_page, measure_store, metrics, pieces, shapes, users, web_auth,
     weight_store,
 )
 from app.services import weight as weight_service
-from app.config import LOCAL_HOSTS, ROOT, Settings, get_settings
+from app.config import LOCAL_HOSTS, Settings, get_settings
 from app.models import CLAUDE_CAN, MEASUREMENT_KINDS, User
 from app.services import account as account_checks, asks, body, common, consent, context_activity, lifts, measurements, on_the_day, slips
 from app.services import days as days_, glance as page_glance
@@ -324,10 +322,6 @@ SESSION_SECONDS = SESSION_DAYS * 24 * 3600
 # A signed-in visit renews the session at most once in this time: the session middleware writes the cookie only when
 # the session changes, so renewing on every request would add a cookie to every answer.
 RENEW_SECONDS = 24 * 3600
-# A kept sign-in's Max-Age before 2026-12-15. A cookie made then holds no KEPT, so it cannot be told from an unticked
-# one, and a renewal would take its Max-Age away. One with no LAST_VISIT is not renewed while younger than this; past
-# it, no kept cookie of that time is left in a browser.
-OLD_KEPT_SECONDS = 14 * 24 * 3600
 MIN_SESSION_SECRET = 32  # characters
 USER = "user_id"
 PROVIDER_SESSION = "provider_session"
@@ -370,10 +364,6 @@ KEEP_MARK = ".keep"
 NEW_SUBJECT, NEW_EMAIL, NEW_NAME = "new_subject", "new_email", "new_name"
 HELD = (NEW_SUBJECT, NEW_EMAIL, NEW_NAME)
 
-# Pages links.py names that are not built yet: name -> route path. Each answers, behind sign-in, with a
-# short "not built yet" page, so no link Spotter hands out is a dead end. Delete an entry when its
-# real page arrives.
-PLACEHOLDERS: dict[str, str] = {}
 
 # The kinds of entry the web shows and edits, and the fields it offers for each (decision 7: sets are
 # changed through Claude only in this stage).
@@ -965,13 +955,6 @@ def last_visit(session: dict) -> object:
     return session[LAST_VISIT] if LAST_VISIT in session else session.get(SIGNED_IN_AT)
 
 
-def old_kept(session: dict) -> bool:
-    """True for a session that may be a kept sign-in from before 2026-12-15 (OLD_KEPT_SECONDS): no KEPT, no LAST_VISIT
-    and a sign-in younger than its old Max-Age. It is not renewed, so its cookie keeps the Max-Age it was given."""
-    return (KEPT not in session and LAST_VISIT not in session
-            and time.time() - session.get(SIGNED_IN_AT, 0) < OLD_KEPT_SECONDS)
-
-
 def signed_out_since(user: User, signed_in_at: object) -> bool:
     """True when the person signed out (on any device) at or after this session's sign-in time (decision: Sign-out
     ends the pages on every device). The sign-in time is whole seconds, so a session made in the same second as a
@@ -1011,7 +994,7 @@ async def current_user(request: Request) -> User | None:
     if user is None and user_id is not None:
         request.session.clear()
     if (user is not None and time.time() - last_visit(request.session) >= RENEW_SECONDS
-            and not old_kept(request.session) and not getattr(request.state, "ahead", False)):
+            and not getattr(request.state, "ahead", False)):
         request.session[LAST_VISIT] = int(time.time())
     request.state.choices = await _db(consent.state, user.id) if user is not None else None
     request.state.user = user
@@ -2198,8 +2181,6 @@ def _db_safe(endpoint):
 
 # ---------------------------------------------------------------- pages
 
-# The README's "Your assistant" table, where each assistant's steps and plan limits live.
-README_TABLE = links.REPOSITORY + "#your-assistant"
 
 # The homepage's line above Sign in to start (consent-and-policy.md, appendix D): (words, address or None), the last
 # two words a link to /privacy. Drawn only where that button is.
@@ -2218,31 +2199,8 @@ def site_foot() -> dict[str, list[tuple[str, str]]]:
                       (f"mailto:{address}" if address else links.REPOSITORY + "/issues", "Contact")]}
 
 
-# The two counts read once, when the app starts (section L, Where the counts come from). The new-account cap is read
-# at each render, from the settings.
-CASES_FILE = ROOT / "evals" / "cases.json"
 
 
-def eval_case_count(path: Path = CASES_FILE) -> int | None:
-    """The number of cases in the eval cases file: a JSON list of cases, each an object. None when the file cannot be
-    read or holds anything else: the page then leaves its line out, never a typed or a guessed number."""
-    try:
-        cases = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        log.warning("The eval cases file could not be read, so the landing leaves its line out.")
-        return None
-    if not isinstance(cases, list) or not cases or not all(isinstance(case, dict) for case in cases):
-        log.warning("The eval cases file is not a list of cases, so the landing leaves its line out.")
-        return None
-    return len(cases)
-
-
-EVAL_CASES = eval_case_count()
-
-
-def function_count() -> int:
-    """The landing's count: the functions an app is given (short_list.LIST). An older name is not counted again."""
-    return len(short_list.NAMES)
 
 
 def on_this_server() -> dict:
@@ -4999,23 +4957,11 @@ async def lift_names(user_id: int | None = None) -> dict[str, str]:
     return names
 
 
-def lift_named(address: str, names: dict[str, str]) -> list[str]:
-    """The lifts an address may stand for, of lift_names: the one it is the address of, else, for a link given out while
-    a lift's address was its bare words (links.bare), every lift with those words. More than one is for the person to
-    pick from: a link never opens another lift's page."""
-    if address in names:
-        return [names[address]]
-    return [name for name in names.values() if links.bare(name) == address]
-
-
 async def progress_lift_page(request: Request) -> Response:
     user = await current_user(request)
     if user is None:
         return redirect(links.page("sign_in"))
-    found = lift_named(request.path_params["lift"], await lift_names(user.id))
-    if len(found) > 1:
-        return redirect(links.page("progress"))
-    name = found[0] if found else None
+    name = (await lift_names(user.id)).get(request.path_params["lift"])
     if name is None:
         return not_found_page(request)
     units = users.units_for(user)
@@ -5402,13 +5348,6 @@ async def goal_status_page(request: Request) -> Response:
 
 # ---------------------------------------------------------------- Settings: export, delete
 
-def export_zip(files: dict) -> bytes:
-    """The CSV texts as one zip, built in memory. Each file keeps only its own name."""
-    buffer = io.BytesIO()
-    _zip_files(files, buffer)
-    return buffer.getvalue()
-
-
 def _zip_files(files: dict, target) -> None:
     """The CSV texts as one zip written to target, a path or a binary file. Each file keeps only its own name."""
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -5660,14 +5599,6 @@ async def sign_in_claim(user_id: int) -> dict:
 
 # D6: Delete my account's own post sets the mark, so its gate's "no delete started" is not checked again for its writes.
 delete_account_page.marks_delete = True
-
-
-async def placeholder(request: Request) -> Response:
-    """A page that is not built yet. Never repeats any part of the address."""
-    if await current_user(request) is None:
-        return redirect(links.page("sign_in"))
-    return message(request, "Not built yet", "This page is not built yet. What you logged is saved.",
-                   "For now, ask your AI for your numbers.")
 
 
 # ---------------------------------------------------------------- the owner's accounts (contract owner-accounts.md)
@@ -6127,8 +6058,6 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
         table += [(path, page_limited(owner_gated(delete_gated(consent_gated(endpoint, terms_only=True))), loads),
                    methods, endpoint, None) for path, endpoint, methods in OWNER_PAGES]
         table += [(path, to_card(kind), ["GET"], None, None) for path, kind in CARD_ADDRESSES]
-        table += [(path, page_limited(status_gated(placeholder), loads), ["GET"], placeholder, None)
-                  for path in PLACEHOLDERS.values()]
     else:
         off = _off(reason)
         table = [*public,
@@ -6140,7 +6069,6 @@ def routes(settings: Settings, admission: common.Admission | None = None) -> lis
         table += [(path, off, methods) for path, _, methods in [*pages, *LOOK_FILES]]
         table += [(path, off, methods) for path, _, methods in OWNER_PAGES]
         table += [(path, off, ["GET"]) for path, _ in CARD_ADDRESSES]
-        table += [(path, off, ["GET"]) for path in PLACEHOLDERS.values()]
         table = [(*row, off, None) for row in table]
 
     built: list[BaseRoute] = []
@@ -6190,10 +6118,10 @@ def first_part(path: str) -> str:
 
 def closed_paths() -> tuple[str, ...]:
     """What robots.txt disallows, in this order: MCP_PATHS, the sign-in steps, then the first part of every row of
-    PAGES, OWNER_PAGES, CARD_ADDRESSES, PLACEHOLDERS and VIEW_PAGES, each once. Read off those lists, so a new
+    PAGES, OWNER_PAGES, CARD_ADDRESSES and VIEW_PAGES, each once. Read off those lists, so a new
     signed-in page is closed with no edit here."""
     paths = (*MCP_PATHS, *SIGN_IN_PATHS, *(path for path, _, _ in PAGES), *(path for path, _, _ in OWNER_PAGES),
-             *(path for path, _ in CARD_ADDRESSES), *PLACEHOLDERS.values(), *(path for path, _, _ in VIEW_PAGES))
+             *(path for path, _ in CARD_ADDRESSES), *(path for path, _, _ in VIEW_PAGES))
     return tuple(dict.fromkeys(first_part(path) for path in paths))
 
 

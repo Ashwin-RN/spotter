@@ -14,7 +14,6 @@ from app import db, formatting, rules
 from app.fitness_store import FoodLog, FoodSaved
 from app.services import amounts, common, things, weight
 from app.services.amounts import Told
-from app.services.lifts import _joined
 from app.thing_store import Amount, Thing, amounts_of, link
 
 SAID_EACH = 4  # amounts named one by one in an answer: more are counted
@@ -89,7 +88,7 @@ def counted(each: list) -> str:
 
 
 def _in_words(each: list[tuple[Amount, Thing]]) -> str:
-    return counted(each) or _joined([_amount(one, thing) for one, thing in each if one.value is not None])
+    return counted(each) or formatting.joined([_amount(one, thing) for one, thing in each if one.value is not None])
 
 
 def each_in_words(s, rows: list) -> dict[int, str]:
@@ -141,7 +140,7 @@ def stays(s, kept: list[Amount]) -> str:
         return ""
     roots = things.roots(s, kept[0].user_id)
     each = [(s.get(Thing, roots[one.thing_id]), one.value) for one in kept]
-    said = (_joined([f"{start(thing.name)} stays {formatting.amount(value, thing.unit)}" for thing, value in each])
+    said = (formatting.joined([f"{start(thing.name)} stays {formatting.amount(value, thing.unit)}" for thing, value in each])
             if len(each) <= SAID_EACH else f"{formatting.show(len(each), 'count')} amounts stay as they are")
     return f"{said}, since no amount came. If it is not known any more, send from: {amounts.NONE}."
 
@@ -152,9 +151,9 @@ def _of_itself(row, told: list[Told], names: list[str]) -> str:
     fields = {one.name: f"{amounts.KEPT[rules.words_key(one.name)]}{of_one}" for one in told if one.name in names}
     asked = {one.name: fields[one.name] for one in told if one.name in fields and (
         one.value is None or rules.to_float(one.value) != getattr(row, fields[one.name]))}
-    each = _joined([rules.quote(name) for name in asked])
+    each = formatting.joined([rules.quote(name) for name in asked])
     are = "is a number" if len(asked) == 1 else "are numbers"
-    return f"{start(each)} {are} of the food itself: send {_joined(list(dict.fromkeys(asked.values())))}." if asked else ""
+    return f"{start(each)} {are} of the food itself: send {formatting.joined(list(dict.fromkeys(asked.values())))}." if asked else ""
 
 
 def left_out(row, told: list[Told], names: list[str]) -> str:
@@ -167,7 +166,7 @@ def left_out(row, told: list[Told], names: list[str]) -> str:
         itself = figure and rules.words_key(one.unit or "") in amounts.KEPT  # a unit that says what it is of, such as kcal
         figures.append(figure if itself else " ".join(filter(None, (figure, rules.quote(one.name)))))
     was = "was" if len(figures) == 1 else "were"
-    return f"{_joined(figures)} {was} left out. Spotter counts these only on food entries." if figures else ""
+    return f"{formatting.joined(figures)} {was} left out. Spotter counts these only on food entries." if figures else ""
 
 
 def asks(s, row, thing: Thing, new: bool) -> str:
@@ -176,7 +175,7 @@ def asks(s, row, thing: Thing, new: bool) -> str:
     lacks = [rules.quote(of.name) for one, of in held(s, row) if one.value is None]
     if not lacks:
         return ""
-    what = f"How much {_joined(lacks)} {one_of(thing)} holds is"
+    what = f"How much {formatting.joined(lacks)} {one_of(thing)} holds is"
     send = "kind taken, the same name, holds with from: estimate and no count"
     say = "Say in your reply that it is an estimate."
     return (f"{what} not known. Ask once for the product or its label. If they cannot say, do not leave it: send your estimate of a usual "
@@ -200,7 +199,7 @@ def not_known(s, foods: list[FoodLog], today: date) -> str:
             lacks.setdefault(missing, []).append(_food(row))
     if not lacks:
         return ""
-    said = " ".join(f"{start(_joined([*names]))} {'is' if len(names) == 1 else 'are'} not known for {_joined(of)}." for names, of in lacks.items())
+    said = " ".join(f"{start(formatting.joined([*names]))} {'is' if len(names) == 1 else 'are'} not known for {formatting.joined(of)}." for names, of in lacks.items())
     each, one = "it" if {len(names) for names in lacks} == {1} else "each", sum(map(len, lacks.values())) == 1
     added = "It is added to that food" if each == "it" else "They are added to that food"
     return (f"{said} Send your estimate of {each} now: kind food, details {{id, holds: [{{name, amount, unit, from: estimate}}]}}"
@@ -221,12 +220,12 @@ def unsaved_of(s, sent: list[tuple[FoodLog, list[Told], float]]) -> str:
     """What a repeat of foods brought that they do not have, or ''. sent: each food, what came with it, and how many of it (first)."""
     says = [f"{rules.quote(name)} for {_food(row)}" for row, told, count in sent for names in [amounts.beside(s, row, told, count)]
             for name in (*names.others, *names.lacks)]
-    return (f"This was not saved: {_joined(says)}. To add it to a food that is there: kind food, details {{id, holds}}." if says else "")
+    return (f"This was not saved: {formatting.joined(says)}. To add it to a food that is there: kind food, details {{id, holds}}." if says else "")
 
 
 def unsaved(names: list[str]) -> str:
     """What a repeat brought that is not known yet."""
-    each = _joined([rules.quote(name) for name in names]) if len(names) <= SAID_EACH else f"{len(names)} things"
+    each = formatting.joined([rules.quote(name) for name in names]) if len(names) <= SAID_EACH else f"{len(names)} things"
     return f"How much {each} it holds was not saved. Send holds again with no count." if names else ""
 
 
@@ -245,7 +244,7 @@ def filled(days: list[date], today: date) -> str:
     if not days:
         return ""
     each = [formatting.day(day, today) for day in sorted(set(days))]
-    on = _joined(each) if len(each) <= SAID_EACH else f"{each[0]} to {each[-1]}"
+    on = formatting.joined(each) if len(each) <= SAID_EACH else f"{each[0]} to {each[-1]}"
     return f"{formatting.show(len(days), 'count')} logged before, on {on}, now {'has' if len(days) == 1 else 'have'} it too. Tell them."
 
 
@@ -280,13 +279,13 @@ def _new_names(live: list[Thing], new: list[Thing], had: dict[int, bool]) -> str
     names = list(dict.fromkeys(rules.quote(thing.name) for thing in new))
     others = [name for name in dict.fromkeys(rules.quote(thing.name) for thing in live if thing.id in had and thing.sort in sorts)
               if name not in names]
-    said = f"New: {_joined(names)}."
+    said = f"New: {formatting.joined(names)}."
     if not others:
         return said
     more = len(others) - OTHERS_SHOWN
     others = [*others[:OTHERS_SHOWN], *([f"{formatting.show(more, 'count')} more"] if more > 0 else [])]
     which, those = (("it could be one of these", "the") if len(names) == 1 else ("any new one could be one they have", "those"))
-    return (f"{said} The person also has {_joined(others)}. If {which}, ask them. Only on their yes, join {those} 2 names: "
+    return (f"{said} The person also has {formatting.joined(others)}. If {which}, ask them. Only on their yes, join {those} 2 names: "
             "edit_entry, kind thing.")
 
 

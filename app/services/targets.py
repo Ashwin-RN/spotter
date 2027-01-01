@@ -103,7 +103,6 @@ WORD = "target"  # what a person reads for a number to hold over a day or a week
 SIDES = {"or less": operator.le, "or more": operator.ge}
 WAYS = {"down": "or less", "up": "or more"}  # as a direction is kept, for the side it is
 WAY_OF = {side: way for way, side in WAYS.items()}
-WORD = "target"  # what a number to hold each day or week is called, wherever one is spoken of. A goal is what a person is on the way to
 OF = {thing: Target(column, *rest) for column, (thing, *rest) in zip(TARGETS, (
     ("food", f"Calorie {WORD}", "or less", 1, "kcal", None, "bodyweight"), ("protein", f"Protein {WORD}", "or more", 1, "grams"),
     ("carbs", f"Carbs {WORD}", "or more", 1, "grams"), ("fat", f"Fat {WORD}", "or more", 1, "grams"),
