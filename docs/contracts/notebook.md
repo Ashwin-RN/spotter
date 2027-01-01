@@ -88,6 +88,8 @@ PostgreSQL is not run in this package. Its run waits for the owner's yes, and th
 
 **The size of the list** is held to the one that was tried. The list tried with this notebook on 27 December 2026, with 5 assistants, was 9,873 characters by the measure of `tests/test_short_list.py`; the one before it, 7,873. So `TRIED` there becomes 9,873, and the 500 above it stays.
 
+1 January 2027: the list may be at most 21,000 characters, the owner's limit. It has grown with the look, what a person takes and the corrections. A list this long is not tried with assistants yet.
+
 ## H. Files
 
 Free to edit: `app/services/memory.py`, `app/memory_store.py`, `app/items.py`, `app/log_shape.py`, `app/reading.py`, `app/guide.py`, `app/short_list.py`, `app/agent_text.py`, `app/mcp_schemas.py`, `app/mcp_server.py`, `app/context_web.py` and its templates, `app/services/entries.py`, `app/services/happened.py`, `app/services/spells.py`, `app/services/export.py`, `app/services/import_history.py` and the import files that read a note, `app/weight_store.py` (the revision), `app/models.py` or the store of climbs for `attempts` alone.

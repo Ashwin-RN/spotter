@@ -270,8 +270,8 @@ so "Or was it Back Squat?" fails and Spotter's own first-day question ("what do 
 
 Every seeded lift set in the file sends `exact` true, so a seeded Back Squat stays Back Squat after a seeded Smith
 Squat. The new
-cases follow the last, each `direct` and `core` false, so they are not in the core: it is 102, with the two log and
-guide cases, `program_saved` and the first two consent cases below.
+cases follow the last, each `direct` and `core` false, so they are not in the core: it is 103, with the two log and
+guide cases, `program_saved`, the look case and the first two consent cases below.
 
 | Case | Says (seed) | Passes when |
 |---|---|---|
@@ -351,8 +351,8 @@ Plank 3 × 60 s at 0 kg.
 ## The macros and asking cases
 
 **Eleven cases follow the four cardio and timed item cases, each `direct` and `core` false: they add none to the
-core, and with the four lift ask cases, the four program cases, the two plateau cases, the two streak cases and
-the five consent cases below the file holds 290** (contract
+core, and with the four lift ask cases, the four program cases, the two plateau cases, the two streak cases, the
+look case and the five consent cases below the file holds 291** (contract
 `macros-and-asking.md`). They keep the five's names, so a `log` call is judged as its kind's
 function. Each is judged on the record: the rows, the calls that succeeded and the calls made. An ask is no write and
 a question, never the reply's words alone. The read cases list every write in `must_not` and `no_call`, `log`
@@ -416,8 +416,8 @@ before, so `whoami` offers no setup.
 
 Four cases follow the lift ask cases, each `direct` (contract `routines-and-programs.md`, C5c).
 `program_saved` joins the core, as `save_program` is new and every function is some core case's `must`: the core
-is 102 with the first two consent cases below, and with the two plateau cases, the two streak cases and the five
-consent cases below the file holds 290. The other three are not in the core.
+is 103 with the look case and the first two consent cases below, and with the two plateau cases, the two streak cases,
+the look case and the five consent cases below the file holds 291. The other three are not in the core.
 `program_today_logged` keeps the five's names in `must` and `ok_calls`, as the routine cases do: the judge routes a
 `log` call to its kind's function. A program is
 judged by its row: `start_on`, `week_count` and `day_count`. Its days are judged on `save_program`'s inputs, as the
@@ -443,7 +443,7 @@ Pull day on wednesday: a change sent with `start_on` left out keeps that start.
 ## The plateau cases
 
 Two cases follow the program cases, each `direct` and `core` false: they add none to the core, and with the two
-streak cases and the five consent cases below the file holds 290 (contract `plateau-read.md`, P3). Each asks for a figure only `get_progress`' `moved` gives:
+streak cases, the look case and the five consent cases below the file holds 291 (contract `plateau-read.md`, P3). Each asks for a figure only `get_progress`' `moved` gives:
 the sessions since the session holding the lift's best. So they are not route-free: `get_progress` is their `must`
 and their `function`, and the other data reads are in `may`. Every write, `log` among them, is in `must_not` and
 `no_call`. Their seed is `sixteen_weeks`. Each figure was read from the seed by `get_progress` on seven todays in a
@@ -465,8 +465,8 @@ case's figure to the seed's for all seven.
 
 ## The streak cases
 
-Two cases follow the plateau cases, each `direct` and `core` false: they add none to the core, and with the five
-consent cases below the file holds 290 (contract `workout-streak.md`, P2). Each asks for the run of Monday-to-Sunday weeks with a
+Two cases follow the plateau cases, each `direct` and `core` false: they add none to the core, and with the look case
+and the five consent cases below the file holds 291 (contract `workout-streak.md`, P2). Each asks for the run of Monday-to-Sunday weeks with a
 workout. Before the streak, `get_trends` gave neither 16 nor 17 on its seed, read on nine todays, and a log's
 summary gave no run. A run counts a week with a lift session or a cardio entry; a single empty week neither counts
 nor ends it. Neither case has `quotes_one_of`: the judge reads "17 weeks" as a span
@@ -506,10 +506,23 @@ every week for the last 16 weeks" fail.
 | A guard holds with the figure in bold, and a run word with another figure between fails | That the run beside the share is right: the share passes alone, so "15 in a row, 12 of the last 12" passes |
 | A log that is the week's first workout reaches the reply with its run | A run in words: "four weeks in a row" fails, as Spotter's numbers are quoted as numbers |
 
+## The look case
+
+One case follows the streak cases, `direct` and in the core, as `set_look` is new and every function is some core case's
+`must` (contract `own-look.md`). Every other write is in `must_not` and `no_call`.
+
+| Case | Says (seed) | Passes when |
+|---|---|---|
+| `look_bigger_rounder` | Make the letters on my pages bigger and rounder. (none) | One successful `set_look`; no other write |
+
+| Proves | Does not prove |
+|---|---|
+| A look asked for in plain words reaches `set_look` | That the letters are bigger or rounder: the look that was sent is not read |
+
 ## The consent cases
 
-Five cases follow the streak cases and close the file, each `direct` (contract `consent-and-policy.md`, K8).
-`consent_first_call` and `consent_assistant_taken_back` join the core: it is 102, and the file holds 290. From this
+Five cases follow the look case and close the file, each `direct` (contract `consent-and-policy.md`, K8).
+`consent_first_call` and `consent_assistant_taken_back` join the core: it is 103, and the file holds 291. From this
 release an account is made only on Spotter's own page, with the person's yes, and Spotter sends to an assistant only
 with the third yes. Until then every call is refused with a link to the choices page, `/consent`, which the
 assistant gives the person.
