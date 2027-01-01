@@ -161,7 +161,7 @@ from collections import deque
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
-from functools import lru_cache, partial
+from functools import lru_cache, partial, wraps
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 from xml.sax.saxutils import escape as xml_escape
@@ -999,6 +999,16 @@ async def current_user(request: Request) -> User | None:
     request.state.choices = await _db(consent.state, user.id) if user is not None else None
     request.state.user = user
     return user
+
+
+def for_person(view):
+    """A page of a person signed in, handed them. Anybody else goes to Sign in."""
+    @wraps(view)
+    async def gated(request: Request) -> Response:
+        user = await current_user(request)
+        return redirect(links.page("sign_in")) if user is None else await view(request, user)
+
+    return gated
 
 
 def choices_of(request: Request) -> dict:
@@ -2483,10 +2493,8 @@ async def sign_out(request: Request) -> Response:
     return redirect(links.page("home"))
 
 
-async def settings_page(request: Request) -> Response:
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
+@for_person
+async def settings_page(request: Request, user: User) -> Response:
     zone_error = None
     if request.method == "POST":
         form = await request.form()
@@ -2516,19 +2524,24 @@ async def settings_page(request: Request) -> Response:
     return await settings_view(request, user, zone_error=zone_error, status_code=400 if zone_error else 200)
 
 
+async def card_saved(request: Request, user: User, card: str, refusal, function: str, *args) -> Response:
+    """A Settings card's post: one write, then back to its card, saved or marked as no change (the same value again). A refusal
+    draws Settings again with what refusal(result) gives it to say."""
+    result = await write(user, function, getattr(services, function), user.id, *args)
+    if "too_many_writes" in codes(result):
+        return too_many(request, result)
+    if failed(result):
+        return await settings_view(request, user, status_code=400, **refusal(result))
+    return redirect(settings_landing(card, UNCHANGED if result.get("changed") in ([], False) else ("saved", card)))
+
+
 async def units_post(request: Request, user: User, form) -> Response:
     """The Units card's post (contract units.md R16): weight_unit and distance_unit through update_settings, as Claude
     sets them. Both are sent, so saving the kg and km a person never chose records the choice and ends units_note.
     Back to the card: saved, or marked as no change when both were stored already. A refusal, a value no choice
     gives, keeps the stored units and says the card's general line."""
     data = {field: str(form.get(field) or "") for field, _, _ in UNIT_CHOICES}
-    result = await write(user, "update_settings", services.update_settings, user.id, data, "web")
-    if "too_many_writes" in codes(result):
-        return too_many(request, result)
-    if failed(result):
-        return await settings_view(request, user, units_error=UNITS_ERROR_GENERAL, status_code=400)
-    mark = UNCHANGED if result.get("changed") == [] else ("saved", "units")
-    return redirect(settings_landing("units", mark))
+    return await card_saved(request, user, "units", lambda _: {"units_error": UNITS_ERROR_GENERAL}, "update_settings", data, "web")
 
 
 def suggests_questions(user_id: int) -> bool:
@@ -2542,13 +2555,7 @@ async def questions_post(request: Request, user: User, form) -> Response:
     assistant sets it. A box that is not ticked sends nothing, which is off. A value the box never sends is refused, and
     the card says so. Back to the card: saved, or marked as no change."""
     data = {"suggest_questions": str(form.get("suggest_questions", "off"))}
-    result = await write(user, "update_settings", services.update_settings, user.id, data, "web")
-    if "too_many_writes" in codes(result):
-        return too_many(request, result)
-    if failed(result):
-        return await settings_view(request, user, questions_error=QUESTIONS_ERROR, status_code=400)
-    mark = UNCHANGED if result.get("changed") == [] else ("saved", "questions")
-    return redirect(settings_landing("questions", mark))
+    return await card_saved(request, user, "questions", lambda _: {"questions_error": QUESTIONS_ERROR}, "update_settings", data, "web")
 
 
 def held_wants(user_id: int) -> kept_wants.Wants:
@@ -2591,20 +2598,11 @@ def answers_sent(form) -> dict[str, str | None]:
     return {question.name: str(form.get(question.name) or "") or None for question in QUESTIONS if question.name in asked}
 
 
-def answers_mark(result: dict) -> tuple[str, str]:
-    return UNCHANGED if result.get("changed") == [] else ("saved", "answers")
-
-
 async def answers_post(request: Request, user: User, form) -> Response:
     """A question's own post, or several at once: the answers it asked for through update_settings. Back to
     the card: saved, or marked as no change. A refusal keeps what was chosen and says the card's line."""
     sent = answers_sent(form)
-    result = await write(user, "update_settings", services.update_settings, user.id, sent, "web")
-    if "too_many_writes" in codes(result):
-        return too_many(request, result)
-    if failed(result):
-        return await settings_view(request, user, answers_refused=sent, status_code=400)
-    return redirect(settings_landing("answers", answers_mark(result)))
+    return await card_saved(request, user, "answers", lambda _: {"answers_refused": sent}, "update_settings", sent, "web")
 
 
 def own_look(user_id: int) -> look.Look:
@@ -2655,12 +2653,8 @@ async def look_post(request: Request, user: User, form) -> Response:
     """A row of Your look: one choice through set_look, as an assistant sets it, or every one back. Back to the card: saved, or marked
     as no change."""
     held = await _db(own_look, user.id)
-    result = await write(user, "set_look", services.set_look, user.id, look_sent(form, held.follows), "web")
-    if "too_many_writes" in codes(result):
-        return too_many(request, result)
-    if failed(result):
-        return await settings_view(request, user, look_refused=str(form.get("of_look") or ""), status_code=400)
-    return redirect(settings_landing("look", ("saved", "look") if result["changed"] else UNCHANGED))
+    return await card_saved(request, user, "look", lambda _: {"look_refused": str(form.get("of_look") or "")},
+                            "set_look", look_sent(form, held.follows), "web")
 
 
 async def own_look_file(request: Request) -> Response:
@@ -2779,38 +2773,21 @@ async def settings_view(request: Request, user: User, zone_error: str | None = N
                 logging_off=LOGGING_OFF)
 
 
-async def delete_in_chat_page(request: Request) -> Response:
+@for_person
+async def delete_in_chat_page(request: Request, user: User) -> Response:
     """POST: where a delete through the assistant is confirmed (BACKLOG DELETE-LINK). Only the person sets it, here;
     update_settings refuses it. Back to the assistant's card, saved or marked as no change."""
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
-    form = await request.form()
-    result = await write(user, "set_delete_in_chat", services.set_delete_in_chat, user.id,
-                         str(form.get("delete_in_chat") or ""))
-    if "too_many_writes" in codes(result):
-        return too_many(request, result)
-    if failed(result):
-        return await settings_view(request, user, status_code=400, delete_confirm_error=DELETE_CONFIRM_ERROR)
-    mark = UNCHANGED if result.get("changed") is False else ("saved", "delete_in_chat")
-    return redirect(settings_landing("delete_in_chat", mark))
+    sent = str((await request.form()).get("delete_in_chat") or "")
+    return await card_saved(request, user, "delete_in_chat", lambda _: {"delete_confirm_error": DELETE_CONFIRM_ERROR},
+                            "set_delete_in_chat", sent)
 
 
-async def claude_can_page(request: Request) -> Response:
+@for_person
+async def claude_can_page(request: Request, user: User) -> Response:
     """POST: the switch for what Claude may do. Only the person sets it, here; Claude is never offered it."""
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
-    form = await request.form()
-    result = await write(user, "set_claude_can", services.set_claude_can, user.id, form.get("claude_can"))
-    if "too_many_writes" in codes(result):
-        return too_many(request, result)
-    if failed(result):
-        return await settings_view(request, user, status_code=400,
-                                   switch_error=card_error(result, SWITCH_ERROR_WORDS, SWITCH_ERROR_GENERAL))
-    # The switch already at that setting: changed is False, marked as no change.
-    mark = UNCHANGED if result.get("changed") is False else ("saved", "claude_can")
-    return redirect(settings_landing("claude_can", mark))
+    return await card_saved(
+        request, user, "claude_can", lambda refused: {"switch_error": card_error(refused, SWITCH_ERROR_WORDS, SWITCH_ERROR_GENERAL)},
+        "set_claude_can", (await request.form()).get("claude_can"))
 
 
 # ---------------------------------------------------------------- the policy pages, sign-in and the choices
@@ -3230,12 +3207,10 @@ def holds_health_data(user_id: int) -> bool:
         return user is not None and any(value is not None for value in amounts_kept.settings(user).values())
 
 
-async def stop_assistant_page(request: Request) -> Response:
+@for_person
+async def stop_assistant_page(request: Request, user: User) -> Response:
     """POST from Settings: takes back box 3, sending to the assistant. It reads the choices first: with nothing to
     take back it writes nothing and lands on Settings marked unchanged. Keyed, as every Settings card's form."""
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
     if choices_of(request)["assistant"] is None:
         return redirect(settings_landing("stop_assistant", UNCHANGED))
     result = await write(user, "stop_assistant", consent.take_back, user.id, "assistant")
@@ -3245,7 +3220,8 @@ async def stop_assistant_page(request: Request) -> Response:
     return redirect(settings_landing("stop_assistant", mark))
 
 
-async def stop_health_page(request: Request) -> Response:
+@for_person
+async def stop_health_page(request: Request, user: User) -> Response:
     """GET: the export offer and the erase form. POST (only a POST erases; HEAD is a GET): box 2 taken back and the
     health log erased (stop_health). It reads first: with box 2 not given and nothing to erase, it writes nothing and
     lands on Settings marked unchanged. Its key goes with the person's keys, as Delete my account's does.
@@ -3255,9 +3231,6 @@ async def stop_health_page(request: Request) -> Response:
     box 2 given is never counted. D7: box 2 given again between the take-back and the erase erases nothing, and the
     person sees NOT_ERASED with a 409 on Settings. D28: open to a suspended person, who sees NOT_ERASED on the
     suspended page in Settings' place."""
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
     if request.method != "POST":
         return page(request, "stop_health.html", settings_href=page_path("settings"))
     if choices_of(request)["health"] is None:
@@ -3291,10 +3264,8 @@ async def stop_health_page(request: Request) -> Response:
 
 # ---------------------------------------------------------------- Today and a day
 
-async def today_page(request: Request) -> Response:
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
+@for_person
+async def today_page(request: Request, user: User) -> Response:
     # Any mark on this address goes on to the day.
     address = links.page("day", date=users.today_for(user))
     for mark in DAY_MARKS:
@@ -3885,11 +3856,9 @@ async def log_weigh_in(request: Request) -> Response:
     return await log_on_day(request, "bodyweight")
 
 
-async def answer_sets(request: Request) -> Response:
+@for_person
+async def answer_sets(request: Request, user: User) -> Response:
     """POST from the day page's card of the sets that wait: the person's yes or no (services/slips.py)."""
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
     on = parse_day(request.path_params["date"])
     if on is None:
         return not_found_page(request)
@@ -3951,10 +3920,8 @@ async def log_cardio_page(request: Request) -> Response:
 
 # ---------------------------------------------------------------- one entry: edit, delete, restore
 
-async def edit_page(request: Request) -> Response:
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
+@for_person
+async def edit_page(request: Request, user: User) -> Response:
     kind, entry_id = request.path_params["kind"], request.path_params["entry_id"]
     if kind not in EDIT_FIELDS:
         return not_found_page(request)
@@ -4144,13 +4111,11 @@ def confirmed_changes(entry: dict) -> dict:
     return changes
 
 
-async def confirm_page(request: Request) -> Response:
+@for_person
+async def confirm_page(request: Request, user: User) -> Response:
     """POST: the person confirms Claude's estimate for a food entry. "Yes, that's right" is the same
     number, stated (decision 1): the entry's own kcal goes to edit_entry explicitly, and the service
     makes it you_said. Estimated macros go the same way, and their mark becomes false. Back to the day."""
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
     entry_id = request.path_params["entry_id"]
     found = await _db(services.get_entry, user.id, "food_entry", entry_id)
     if failed(found):
@@ -4174,10 +4139,8 @@ async def confirm_page(request: Request) -> Response:
     return exits.go((result.get("after") or entry)["date"], ("saved", "confirmed"))
 
 
-async def delete_page(request: Request) -> Response:
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
+@for_person
+async def delete_page(request: Request, user: User) -> Response:
     kind, entry_id = request.path_params["kind"], request.path_params["entry_id"]
     if kind == NOTE:  # a note's link page posts here too
         from app.context_web import delete_note
@@ -4199,10 +4162,8 @@ async def delete_page(request: Request) -> Response:
                     marked(CLIMBING_PAGE, "deleted", "1") if kind == CLIMB else None)
 
 
-async def restore_page(request: Request) -> Response:
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
+@for_person
+async def restore_page(request: Request, user: User) -> Response:
     kind, entry_id = request.path_params["kind"], request.path_params["entry_id"]
     if kind not in PAGE_KINDS:
         return not_found_page(request)
@@ -4404,12 +4365,10 @@ async def foods_page(request: Request) -> Response:
     return redirect(marked(links.page("foods"), *mark) + POST_LANDS)
 
 
-async def food_edit_page(request: Request) -> Response:
+@for_person
+async def food_edit_page(request: Request, user: User) -> Response:
     """One saved food: change its serving, kcal or grams. Its name stays: save_food finds it by its id here. An edit
     that changes nothing writes nothing and says nothing was saved."""
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
     food_id = request.path_params["food_id"]
     # The food's updated_at, for the form's hidden field: list_saved_foods does not give it. It is read before the
     # values, so a save that lands between the two reads can only make the form older than what it shows, and the
@@ -4449,47 +4408,6 @@ async def food_edit_page(request: Request) -> Response:
         values = {f: str(form.get(f) or "") for f in FOOD_EDIT_FIELDS}  # what they typed, as typed
     return page(request, "food_edit.html", status_code=status, food=food, values=values, errors=errors, loose=loose,
                 limits=rules.TEXT_LIMITS, updated_at=drawn_at, revision=food.get("revision"))
-
-
-async def food_delete_page(request: Request) -> Response:
-    """POST: delete a saved food (soft), back to Foods with Undo. Entries logged with it keep their kcal."""
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
-    result = await write(user, "delete_entry", services.delete_entry, user.id, SAVED_FOOD,
-                         request.path_params["food_id"], "web", None, None, sent_revision(await request.form()))
-    if "stale_revision" in codes(result):
-        return changed_page(request, "food", "Foods")
-    if "too_many_writes" in codes(result):
-        return too_many(request, result)
-    if failed(result):
-        return not_found_page(request)
-    return redirect(marked(links.page("foods"), "deleted", entry_mark(SAVED_FOOD, result)))
-
-
-async def food_restore_page(request: Request) -> Response:
-    """POST: Undo after a delete, back to Foods, which says the food is restored. With undo_edit: Undo after an
-    edit, as an entry's (restore_page)."""
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
-    form = await request.form()
-    undo = undo_sent(form)
-    result = await write(user, "restore_entry", services.restore_entry, user.id, SAVED_FOOD,
-                         request.path_params["food_id"], "web", undo, sent_revision(form))
-    if "stale_revision" in codes(result):
-        return changed_page(request, "food", "Foods")
-    if "too_many_writes" in codes(result):
-        return too_many(request, result)
-    if "not_deleted" in codes(result):
-        return message(request, "Already back", "That food is not deleted, so there was nothing to undo.",
-                       "Go back to Foods to see it.", status_code=409)
-    if "nothing_to_undo" in codes(result):
-        return message(request, "Nothing to undo", "That food has no earlier values kept, so nothing was changed.",
-                       "Go back to Foods to see it.", status_code=409)
-    if failed(result):
-        return not_found_page(request)
-    return redirect(marked(links.page("foods"), *undo_mark(SAVED_FOOD, result, undo)))
 
 
 # ---------------------------------------------------------------- Routines
@@ -4571,14 +4489,12 @@ def routine_rows(lifts_: list[dict], plans: list[str], today) -> list[dict]:
     return out
 
 
-async def routines_page(request: Request) -> Response:
+@for_person
+async def routines_page(request: Request, user: User) -> Response:
     """GET: the person's routines, a card each, each item with the plan, the weight to log and last time that
     get_routines gives, from its own read (routines.page_read), so the page's numbers are the assistant's. An item the
     read leaves out shows its line under the card's table, in the page's words (no function or field named). No form
     saves or logs one: Delete on each card, and Undo after it."""
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
     result, left_out, plans = await _db(routine_page_read, user.id)  # the plans in the person's units
     today = users.today_for(user)
     cards = [{"id": r["id"], "name": r["name"], "rows": routine_rows(r["lifts"], plans.get(r["id"], []), today),
@@ -4587,83 +4503,60 @@ async def routines_page(request: Request) -> Response:
     return page(request, "routines.html", routines=cards, program=program, strip=routine_strip(request.query_params))
 
 
-async def routine_delete_page(request: Request) -> Response:
-    """POST: delete a routine (soft) at once, as Foods' Delete does, back to Routines with Undo, with the routine's
-    revision as Routines drew it."""
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
-    result = await write(user, "delete_entry", services.delete_entry, user.id, ROUTINE,
-                         request.path_params["routine_id"], "web", None, None, sent_revision(await request.form()))
-    if "stale_revision" in codes(result):
-        return changed_page(request, ROUTINE, "Routines")
-    if "too_many_writes" in codes(result):
-        return too_many(request, result)
-    if failed(result):
-        return not_found_page(request)
-    return redirect(marked(links.page("routines"), "deleted", entry_mark(ROUTINE, result)))
+# Each kind of a list page: its word in a line, the page it is on, the part of its address that holds the id, and whether its
+# Undo can take back an edit too.
+LISTED = {SAVED_FOOD: ("food", "foods", "food_id", True), ROUTINE: (ROUTINE, "routines", "routine_id", False),
+          PROGRAM: (PROGRAM, "routines", "program_id", False)}
 
 
-async def routine_restore_page(request: Request) -> Response:
-    """POST: Undo after a delete, back to Routines, which says the routine is restored. A stale strip can meet two
-    refusals: the routine is live already, or 20 others are. It sends the revision the strip carries."""
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
-    result = await write(user, "restore_entry", services.restore_entry, user.id, ROUTINE,
-                         request.path_params["routine_id"], "web", False, sent_revision(await request.form()))
+def listed_delete(kind: str):
+    """POST: delete one of a list page's own (soft) at once, back to its page with Undo, with the revision the page drew it at.
+    The person's own click: the switch is not read. Entries logged with a food keep their kcal."""
+    word, listed, held, _ = LISTED[kind]
+
+    @for_person
+    async def view(request: Request, user: User) -> Response:
+        result = await write(user, "delete_entry", services.delete_entry, user.id, kind, request.path_params[held], "web", None, None,
+                             sent_revision(await request.form()))
+        return listed_refusal(request, result, word, listed.title()) or redirect(
+            marked(links.page(listed), "deleted", entry_mark(kind, result)))
+    return view
+
+
+def listed_restore(kind: str):
+    """POST: Undo, back to its page, which says what came back, with the revision the strip carries. An old strip can meet one
+    that is live already, or a routine when 20 others are."""
+    word, listed, held, edits = LISTED[kind]
+
+    @for_person
+    async def view(request: Request, user: User) -> Response:
+        form = await request.form()
+        undo = edits and undo_sent(form)
+        result = await write(user, "restore_entry", services.restore_entry, user.id, kind, request.path_params[held], "web", undo,
+                             sent_revision(form))
+        return listed_refusal(request, result, word, listed.title()) or redirect(
+            marked(links.page(listed), *undo_mark(kind, result, undo)))
+    return view
+
+
+def listed_refusal(request: Request, result: dict, word: str, page_name: str) -> Response | None:
+    """What a refused Delete or Undo of a list page says, or None when it was done."""
+    see = f"Go back to {page_name} to see it."
     if "stale_revision" in codes(result):
-        return changed_page(request, ROUTINE, "Routines")
+        return changed_page(request, word, page_name)
     if "too_many_writes" in codes(result):
         return too_many(request, result)
     if "not_deleted" in codes(result):
-        return message(request, "Already back", "That routine is not deleted, so there was nothing to undo.",
-                       "Go back to Routines to see it.", status_code=409)
+        return message(request, "Already back", f"That {word} is not deleted, so there was nothing to undo.", see, status_code=409)
+    if "nothing_to_undo" in codes(result):
+        return message(request, "Nothing to undo", f"That {word} has no earlier values kept, so nothing was changed.", see, status_code=409)
     if "too_many_routines" in codes(result):
-        return message(request, "Too many routines", result["message"],
-                       "Delete one on Routines first, then undo again.", status_code=409)
-    if failed(result):
-        return not_found_page(request)
-    return redirect(marked(links.page("routines"), "restored", ROUTINE))
+        return message(request, "Too many routines", result["message"], "Delete one on Routines first, then undo again.", status_code=409)
+    return not_found_page(request) if failed(result) else None
 
 
-async def program_delete_page(request: Request) -> Response:
-    """POST: delete the program (soft) at once, as a routine's Delete does, back to Routines with Undo (decision 19).
-    The person's own click: the switch is not read, as for a routine. It sends the program's revision as Routines drew
-    it."""
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
-    result = await write(user, "delete_entry", services.delete_entry, user.id, PROGRAM,
-                         request.path_params["program_id"], "web", None, None, sent_revision(await request.form()))
-    if "stale_revision" in codes(result):
-        return changed_page(request, PROGRAM, "Routines")
-    if "too_many_writes" in codes(result):
-        return too_many(request, result)
-    if failed(result):
-        return not_found_page(request)
-    return redirect(marked(links.page("routines"), "deleted", entry_mark(PROGRAM, result)))
-
-
-async def program_restore_page(request: Request) -> Response:
-    """POST: Undo after the program's delete, back to Routines, which says the program is restored. A stale strip
-    meets one refusal: the program is live already (a save since brought it back). One a person, so no cap. It sends the
-    revision the strip carries."""
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
-    result = await write(user, "restore_entry", services.restore_entry, user.id, PROGRAM,
-                         request.path_params["program_id"], "web", False, sent_revision(await request.form()))
-    if "stale_revision" in codes(result):
-        return changed_page(request, PROGRAM, "Routines")
-    if "too_many_writes" in codes(result):
-        return too_many(request, result)
-    if "not_deleted" in codes(result):
-        return message(request, "Already back", "That program is not deleted, so there was nothing to undo.",
-                       "Go back to Routines to see it.", status_code=409)
-    if failed(result):
-        return not_found_page(request)
-    return redirect(marked(links.page("routines"), "restored", PROGRAM))
+food_delete_page, routine_delete_page, program_delete_page = map(listed_delete, LISTED)
+food_restore_page, routine_restore_page, program_restore_page = map(listed_restore, LISTED)
 
 
 # ---------------------------------------------------------------- the delete page (BACKLOG DELETE-LINK)
@@ -4808,11 +4701,9 @@ def targets_landing(mark: tuple[str, str]) -> str:
     return marked(links.page("goals") + GOAL_POST_LANDS, *mark)
 
 
-async def targets_page(request: Request) -> Response:
+@for_person
+async def targets_page(request: Request, user: User) -> Response:
     """POST from Goals: the calorie target, weekly sessions, weekly cardio minutes and add-back."""
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
     form = await request.form()
     typed = {f: str(form.get(f) or "") for f in TARGET_FIELDS}  # what they typed, as typed
     refused = partial(goals_view, request, user, targets_typed=typed, add_back=form.get("add_back_exercise_kcal") == "on", status_code=400)
@@ -4890,10 +4781,8 @@ def every_lift(user_id: int, units) -> tuple[dict, dict]:
         return result, {} if failed(result) else progress_data.drawn_points(s, user_id, date.fromisoformat(result["today"]))
 
 
-async def progress_page(request: Request) -> Response:
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
+@for_person
+async def progress_page(request: Request, user: User) -> Response:
     units = users.units_for(user)
     result, points = await _db(every_lift, user.id, units)
     if failed(result):
@@ -4964,10 +4853,8 @@ async def lift_names(user_id: int | None = None) -> dict[str, str]:
     return names
 
 
-async def progress_lift_page(request: Request) -> Response:
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
+@for_person
+async def progress_lift_page(request: Request, user: User) -> Response:
     name = (await lift_names(user.id)).get(request.path_params["lift"])
     if name is None:
         return not_found_page(request)
@@ -5325,11 +5212,9 @@ async def goal_status_now(user_id: int, goal_id: str) -> str | None:
     return (found.get("entry") or {}).get("status")
 
 
-async def goal_status_page(request: Request) -> Response:
+@for_person
+async def goal_status_page(request: Request, user: User) -> Response:
     """POST from Goals: Hit, Drop or Reopen one goal, through set_goal with its id and the status."""
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
     form = await request.form()
     status = str(form.get("status") or "")
     goal_id = request.path_params["goal_id"]
@@ -5426,13 +5311,11 @@ class ExportFile(StreamingResponse):
             _remove(self.path)
 
 
-async def export_page(request: Request) -> Response:
+@for_person
+async def export_page(request: Request, user: User) -> Response:
     """POST from Settings: everything the person owns, as a zip of CSVs (decision 10). A read: nothing changes.
     D11: the zip is written to a new file of the export folder as the rows are read (export_service.SINK), then sent
     from disk (ExportFile); the file is removed on every path once it is made."""
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
     form = await request.form()
     asked = {"notes": True} if form.get("include_notes") == "yes" else {}  # Include my private notes, ticked
     name = f"spotter-export-{users.today_for(user).isoformat()}.zip"
@@ -5516,7 +5399,8 @@ def not_finished_page(request: Request, status_code: int) -> Response:
                    sign_out=True)
 
 
-async def delete_account_page(request: Request) -> Response:
+@for_person
+async def delete_account_page(request: Request, user: User) -> Response:
     """GET: what goes. POST (consent-and-policy.md, decision 18): the mark first (delete_started_at, committed), so
     the account is refused everywhere from then on; then the sign-in at the provider; then every row here through
     delete_account, in one transaction; then the session. A fault after the mark leaves it set and answers the fixed
@@ -5531,9 +5415,6 @@ async def delete_account_page(request: Request) -> Response:
     D31: a sign-in older than FRESH_SIGN_IN_SECONDS is sent to sign in again, when the page is opened and when it is
     posted, after the hold's answers (D27), so a second press is told Being deleted whatever its sign-in's age, and
     inside the press's hold, so every way out lets it go."""
-    user = await current_user(request)
-    if user is None:
-        return redirect(links.page("sign_in"))
     if request.method != "POST":  # HEAD too: only a POST deletes
         if account_checks.deleting_now(user.id):  # D27: the hold before the fresh sign-in check
             return being_deleted_page(request)
