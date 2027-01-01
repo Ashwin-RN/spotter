@@ -556,7 +556,7 @@ def so_far(target: Target, held: whole.Sum) -> str:
 
 
 def apart(target: Target, one: float, other: float) -> float:
-    """How far one figure is over another, by the two as they are said."""
+    """How far one figure is over another, by the two as they are said. The one reader of a gap, so 0 is said only of 2 that read the same."""
     seen = target.seen(None)
     return whole.together(whole.Sum(seen(one)), whole.Sum(-seen(other))).value
 

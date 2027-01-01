@@ -263,7 +263,8 @@ class _Days:
             now["note"] = cards._capital(", ".join(filter(None, (now.get("note"), why))))
         if aim is None:
             return row | {"now": now}
-        stood = places._row(thing.id, thing.name, thing.unit, thing.say, whole.Sum(), thing.sums[day], aim, not self.targets.least(thing.aim, day), places.THAT_DAY)
+        stood = places._row(thing.id, thing.name, thing.unit, thing.say, whole.Sum(), thing.sums[day], aim, not self.targets.least(thing.aim, day), places.THAT_DAY,
+                             target=self.targets.every[thing.aim])
         return row | {"now": now, **{key: stood.row[key] for key in ("target", "side", "stands")}}
 
     def _graph(self, thing: _Thing) -> dict | None:

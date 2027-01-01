@@ -31,7 +31,7 @@ from itertools import groupby
 from typing import NamedTuple
 
 from app import day_rules, formatting, links, measure_store, pieces, plots, rules, users, whole
-from app.look import FOOD, STANDARD, Look
+from app.look import FOOD, STANDARD, Look, figure_of
 from app.services import amounts, days, food, glance, goals, measure, measurements, subjects, targets, things
 
 NAME, WORDS = 64, 110  # the most letters of a name, and of any other words
@@ -285,7 +285,8 @@ def followed(s, user, on: date, new: list, look: Look, undrawn: frozenset[str], 
             goal = aimed.aim(id_, on, 1) if id_ in aimed.every else None
             rows.append(_row(id_, _capital(thing.name), thing.unit, lambda v, unit=thing.unit: formatting.amount(v, unit), was, now, goal,
                              goal is not None and not aimed.least(id_, on), over,
-                             part=amounts.in_food_on(s, user, thing, today)(on) and said.get(on) == day_rules.PART))
+                             part=amounts.in_food_on(s, user, thing, today)(on) and said.get(on) == day_rules.PART,
+                             target=aimed.every.get(id_)))
     return _in_order(rows, look)
 
 
@@ -331,9 +332,9 @@ def _in_order(rows: list[Followed], look: Look) -> list[Followed]:
 
 
 def _row(id_: str, name: str, unit: str, say: Callable[[float], str], was: whole.Sum, now: whole.Sum, goal, less: bool, over: str,
-         entries: Sequence[dict] = (), part: bool = False) -> Followed:
+         entries: Sequence[dict] = (), part: bool = False, target: targets.Target | None = None) -> Followed:
     """One thing over a day. A sum with nothing before it has no before. over: "" while the day goes on. One that is over has nothing left of
-    it, and over is then how its words name it. part: whether the person said that not all of it is logged."""
+    it, and over is then how its words name it. part: whether the person said that not all of it is logged. target: of a thing of their own, else the one its id has."""
     day = whole.together(was, now)
     row = {"id": id_, "name": name, **({"before": whole.figure(was, unit, say)} if was.of else {}), "this": whole.figure(now, unit, say),
            "day": whole.figure(day, unit, say), **({"entries": list(entries)} if entries else {}), **({"torn": True} if part else {})}
@@ -342,9 +343,10 @@ def _row(id_: str, name: str, unit: str, say: Callable[[float], str], was: whole
     row |= {"target": done(goal, unit, say(goal)), "side": "under" if less else "reach"}
     if day.value is None:
         return Followed(row, None)
-    past, there = day.value > goal, day.value >= goal
+    gap = targets.apart(target or targets.OF[figure_of(id_)], day.value, goal)
+    past, there = gap > 0, gap >= 0
     row["stands"] = ("over" if past else "reached" if over else "left") if less else "reached" if there else "left"
-    apart = 0 if there and not less else rules.keep(abs(goal - day.value), 1)
+    apart = 0 if there and not less else abs(gap)
     left = done(apart, unit, say(apart))
     left = left if day.whole and not part or not apart else whole.about(left)
     if not over:
