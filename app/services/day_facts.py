@@ -21,7 +21,7 @@ from sqlalchemy import or_, select
 
 from app import db, fitness_store, formatting, links, metrics, rules, shape_store, shapes, users
 from app.models import User
-from app.services import common, weight
+from app.services import common, days, trends, weight
 
 KIND = shapes.DAY
 Said = shape_store.MODELS[KIND]
@@ -211,19 +211,22 @@ def _record(s, user: User, data: dict, by: str) -> dict:
         return common.already_there(row.id, view(row), f"{on.isoformat()} is already marked: "
                                     f"{shapes.shown(row.name, row.word)} (id {row.id}).")
     _answers(s, user.id, kind.name)
+    week = ""
     if not duplicate:
+        first_of_week = trends.starts_the_week(s, user, on, today)  # before the write (workout-streak.md)
         now = db.utcnow()
         row = Said(user_id=user.id, name=kind.name, on_date=on, word=state.word, notes=notes, logged_by=by,
                    dedupe_key=_key(on, kind.name, state.word), zone=user.time_zone, created_at=now, updated_at=now)
         s.add(row)
         s.flush()
+        week = trends.first_workout_line(s, user.id, on, today) if first_of_week and days.is_workout(row) else ""
     clash = _clash_of(s, user.id, row, today)
     when = formatting.day(on, today)
     summary = f"Already logged: {when}: {state.shown}." if duplicate else f"{when}: {state.shown}."
     left_out = common.note_left_out([(row.dedupe_key, notes)], [(row.dedupe_key, row.notes)]) if duplicate else ""
     out = {"kind": KIND, "id": row.id, "duplicate": duplicate, "entry": view(row),
            "replaced": None,
-           "summary": " ".join(filter(None, (summary, clash))) + left_out, "links": {"day": links.page("day", date=on)}}
+           "summary": " ".join(filter(None, (summary, clash))) + week + left_out, "links": {"day": links.page("day", date=on)}}
     return {**out, "note": "The day already had that answer, so nothing was written."} if duplicate else out
 
 
