@@ -157,15 +157,16 @@ def _own_amount(s, user, data: dict, by: str, row) -> tuple[dict | None, dict | 
         if thing is None and not _adds_up(s, user.id, name):
             return no(f"'{rules.quote(name)}' does not add up over a day, so it takes no target.", things.WROTE_NOTHING)
     held = every.get(things.id_of(thing)) if thing is not None else None
+    its = row or (targets.row(s, user.id, things.id_of(thing)) if thing is not None else None)
     was = stands.get(held.column) if held else None
     stood = held if was is not None else None
     before = stood and stood.said(was, stands.side(stood.column))
     if status == "dropped":
         if held is None:
             return no(f"There is no target on {rules.quote(name or thing.name)}.", things.WROTE_NOTHING)
-        moved = targets.put_own(s, user, thing, None, by)
+        moved = targets.put_own(s, user, thing, its, None, by)
         said = f"Taken away: {before}. The days it held for keep it." if moved else f"There was no {held.word.lower()}."
-        return _own_answer(s, user, thing, said, was, _own_undo(s, user, thing, stood, was, stands) if moved else None, data), None
+        return _own_answer(its, thing, said, was, _own_undo(its, stood, was, stands) if moved else None, data), None
     if not given:
         if row is None or status != "open":
             return no(f"The amount of {rules.quote(name or thing.name)} is missing.", f"{things.WROTE_NOTHING} Send low for at least, high for at most.",
@@ -192,15 +193,15 @@ def _own_amount(s, user, data: dict, by: str, row) -> tuple[dict | None, dict | 
         if err:
             return None, {**err, "field": asked.field}
         value = float(turned)
-    its = targets.row(s, user.id, things.id_of(thing))
+    its = its or targets.row(s, user.id, things.id_of(thing))  # a thing that was made, or is back
     err = None if its is not None and its.status == "open" else things.no_target(s, thing)
     if err:
         return None, err
     if thing.followed == things.NOT_FOLLOWED:
         things.follow(s, thing, things.IN_FOOD_TOO if thing.sort == things.SUBSTANCE else things.WHEN_TAKEN, by)
     days = asked.days or (stood.days if stood else 1)
-    moved = targets.put_own(s, user, thing, value, by, side, days)
-    now = targets.every(s, user)[things.id_of(thing)]
+    moved = targets.put_own(s, user, thing, its, value, by, side, days)
+    its, now = its or targets.row(s, user.id, things.id_of(thing)), targets.every(s, user)[things.id_of(thing)]
     says, extra = now.said(value, side), ""
     if thing.sort == things.OWN:
         extra = f"Each one they log is kind taken, name {rules.quote(thing.name)}, count."
@@ -214,25 +215,23 @@ def _own_amount(s, user, data: dict, by: str, row) -> tuple[dict | None, dict | 
                  " Counts what you log of it. Food counts once a food or a pill says how much it holds.")
     news, _ = holding.news(s, user.id, had)
     back = f"To take back both: set_goal as undo has it, then delete_entry, kind thing, entry_id {thing.id}." if thing.id not in had else ""
-    out = _own_answer(s, user, thing, said, was, _own_undo(s, user, thing, stood, was, stands) if moved else None, data, says, holding.plain(value))
+    out = _own_answer(its, thing, said, was, _own_undo(its, stood, was, stands) if moved else None, data, says, holding.plain(value))
     return {**out, **holding.said(news, back, extra)}, None
 
 
-def _own_undo(s, user, thing, stood, was, stands) -> dict:
-    """What set_goal takes to put it back as it was. By its row: 2 things of theirs can have 1 name. The number is the one that is kept,
+def _own_undo(its, stood, was, stands) -> dict:
+    """What set_goal takes to put it back as it was. its: the row that was changed: 2 things of theirs can have 1 name. The number is the one that is kept,
     whole, and not as it is read."""
-    row = targets.row(s, user.id, things.id_of(thing))
-    row = {"goal_id": row.id, "revision": row.revision}  # sent after a later change, it is refused as stale
+    row = {"goal_id": its.id, "revision": its.revision}  # sent after a later change, it is refused as stale
     if stood is None:
         return {**row, "status": "dropped"}
     number = " ".join(filter(None, (formatting.whole(was), stood.quantity)))
     return {**row, LIMIT_OF[stands.side(stood.column)]: f"{number} a {'week' if stood.days == 7 else 'day'}"}
 
 
-def _own_answer(s, user, thing, said: str, was, undo: dict | None, data: dict, says: str | None = None, value=None) -> dict:
-    row = targets.row(s, user.id, things.id_of(thing))
-    return {"kind": "goal", "shape": AMOUNT, "id": row.id, "saved": said, "summary": said,
-            "amount": {"of": thing.name, "value": value, "was": was, "says": says, "revision": row.revision, "undo": undo},
+def _own_answer(its, thing, said: str, was, undo: dict | None, data: dict, says: str | None = None, value=None) -> dict:
+    return {"kind": "goal", "shape": AMOUNT, "id": its.id, "saved": said, "summary": said,
+            "amount": {"of": thing.name, "value": value, "was": was, "says": says, "revision": its.revision, "undo": undo},
             "warnings": _ignored(data), "links": {"goals": links.page("goals")}}
 
 

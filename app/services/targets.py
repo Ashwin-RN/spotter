@@ -171,8 +171,8 @@ class _Kept(NamedTuple):
 
 
 def _kept(s, rows: Iterable[PlanGoal]) -> _Kept:
-    """rows: of one person. Of two that are read as one thing the open one holds, else the last."""
-    rows = sorted(rows, key=lambda row: (row.status == "open", row.id))
+    """rows: of one person. Of two that are read as one thing the open one holds, else the one that was ended last."""
+    rows = sorted(rows, key=lambda row: (row.status == "open", str(row.closed_at or ""), row.id))
     own = [row for row in rows if row.thing_id is not None]
     roots = things.roots(s, own[0].user_id) if own else {}
     named = {thing.id: thing for thing in s.scalars(select(Thing).where(Thing.id.in_({roots[row.thing_id] for row in own})))} if own else {}
@@ -275,9 +275,9 @@ def _moved(s, row: PlanGoal, today: date, by: str, **new) -> bool:
     return True
 
 
-def put_own(s, user: User, thing: Thing, value: float | None, by: str, side: str = "", span: int = 1) -> bool:
-    """thing: as it is read now. side and span: what it is from now on, for one that is set."""
-    row, today = _all(s, user.id).rows.get(things.id_of(thing)), users.today_for(user)
+def put_own(s, user: User, thing: Thing, row: PlanGoal | None, value: float | None, by: str, side: str = "", span: int = 1) -> bool:
+    """thing: as it is read now. row: the one that is changed, None for a first target. side and span: what it is from now on, for one that is set."""
+    today = users.today_for(user)
     if value is None:
         return row is not None and _moved(s, row, today, by, status="dropped")
     new = {"target_value": value, "status": "open", "direction": WAY_OF[side], "details": details.dump({SPAN: span} if span != 1 else {})}
