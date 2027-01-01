@@ -189,6 +189,34 @@ SETTING = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempoten
 # Changes, ends, deletes or sends one thing.
 CHANGE = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False)
 
+# Every function's title and marks. One with a row in CARDS has its card's page too.
+TITLES = {
+    "whoami": ("Who am I", READ_ONLY),
+    "list_exercises": ("List exercises", READ_ONLY),
+    "log": ("Log an entry", WRITE),
+    "guide": ("Guide", READ_ONLY),
+    "set_goal": ("Set or change a goal", CHANGE),
+    "get_progress": ("Get progress", READ_ONLY),
+    "update_settings": ("Update settings", SETTING),
+    "get_log": ("Get the log", READ_ONLY),
+    "edit_entry": ("Edit an entry", CHANGE),
+    "restore_entry": ("Restore an entry", CHANGE),
+    "delete_entry": ("Delete an entry", CHANGE),
+    "find_food": ("Find a food", READ_ONLY),
+    "save_food": ("Save a food", SETTING),
+    "get_trends": ("Get trends", READ_ONLY),
+    "get_goals": ("Get goals", READ_ONLY),
+    "import_entries": ("Import entries", WRITE),
+    "set_look": ("Set the look", SETTING),
+    "send_feedback": ("Send feedback", CHANGE),
+    "save_routine": ("Save a routine", SETTING),
+    "save_program": ("Save a program", SETTING),
+    "get_routines": ("Get routines", READ_ONLY),
+    "what_is_logged": ("What is logged", READ_ONLY),
+    "get_data": ("Get data", READ_ONLY),
+    "get_figures": ("Get figures", READ_ONLY),
+}
+
 # What each function needs the person's permission switch (claude_can) to be at least, in order. The switch has two
 # settings, log and log_delete (models.CLAUDE_CAN): read is a need only, of the functions the read limit counts.
 LEVELS = ("read", "log", "log_delete")
@@ -2377,28 +2405,22 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     wrapper = Wrapper(userinfo, admission)
     wrapper.diagnostics = settings.diagnostic_labels
     wrapper.cards = settings.cards
-    # A chat app draws the page at this address each time the function answers. Both spellings: the standard's, and the older one
-    # some apps still read.
-    def card(function: str) -> dict | None:
-        address = CARDS[function][1]
-        return {"ui": {"resourceUri": address}, "ui/resourceUri": address} if settings.cards else None
+    words["get_figures"] = agent_text.FIGURES_DESCRIPTION
+
+    def listed(function: str):
+        """What puts a function on the list. A chat app draws the page at its card's address each time it answers. Both
+        spellings: the standard's, and the older one some apps still read."""
+        (title, marks), address = TITLES[function], CARDS[function][1] if settings.cards and function in CARDS else None
+        return server.tool(name=function, title=title, description=words[function], annotations=marks,
+                           meta=address and {"ui": {"resourceUri": address}, "ui/resourceUri": address})
+
     server.wrapper = wrapper
 
-    @server.tool(
-        name="whoami",
-        title="Who am I",
-        description=words["whoami"],
-        annotations=READ_ONLY,
-    )
+    @listed("whoami")
     async def whoami() -> Annotated[CallToolResult, shaped(whoami_result, False)]:
         return await wrapper.call("whoami", whoami_result, lambda account: bears_on.whoami(account, services.whoami(account)))
 
-    @server.tool(
-        name="list_exercises",
-        title="List exercises",
-        description=words["list_exercises"],
-        annotations=READ_ONLY,
-    )
+    @listed("list_exercises")
     async def list_exercises(
         kind: Annotated[str | None, Field(description="lift or cardio: every exercise of that kind.")] = None,
         category: Annotated[str | None, Field(
@@ -2415,13 +2437,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     # publishes no output schema (N6): its answer is the kind's own, held to that kind's result model by the wrapper.
     # log, guide, edit_entry and restore_entry work from the call as read (_READ), not from the arguments they declare,
     # which are there for the schema: one entry, or items.
-    @server.tool(
-        name="log",
-        title="Log an entry",
-        description=words["log"],
-        annotations=WRITE,
-        meta=card("log"),
-    )
+    @listed("log")
     async def log_entry(
         kind: Annotated[str | None, Field(description=agent_text.LOG_KIND_WORDS)] = None,
         items: Annotated[ItemList, Field(description=agent_text.LOG_ITEMS_WORDS)] = None,
@@ -2452,12 +2468,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         return await wrapper.call(function, model, functools.partial(around, functools.partial(
             several_work, function, step)), after=after)
 
-    @server.tool(
-        name="guide",
-        title="Guide",
-        description=words["guide"],
-        annotations=READ_ONLY,
-    )
+    @listed("guide")
     async def guide(
         topic: Annotated[str | None, Field(description=guides.GUIDE_TOPIC_DESCRIPTION)] = None,
         kind: Annotated[str | None, Field(description=GUIDE_KIND_DESCRIPTION)] = None,
@@ -2465,13 +2476,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         return await wrapper.call("guide", RESULTS["guide"], functools.partial(
             guide_work, dict(_READ.get() or {}), find=server._tool_manager.get_tool))
 
-    @server.tool(
-        name="set_goal",
-        title="Set or change a goal",
-        description=words["set_goal"],
-        annotations=CHANGE,
-        meta=card("set_goal"),
-    )
+    @listed("set_goal")
     async def set_goal(
         kind: Annotated[str | None, Field(
             description=f"{GOAL_KINDS_TEXT} For a target to reach or limits to keep; leave out with goal_id, amount_of, or words "
@@ -2540,12 +2545,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                                   lambda account: exercises_own.keeping(account, goals.named(data),
                                       lambda: services.set_goal(account, data, "claude")))
 
-    @server.tool(
-        name="get_progress",
-        title="Get progress",
-        description=words["get_progress"],
-        annotations=READ_ONLY,
-    )
+    @listed("get_progress")
     async def get_progress(
         exercise: Annotated[str | None, Field(
             description="A lift or a cardio activity, as list_exercises gives it. Leave out for every lift.")] = None,
@@ -2568,12 +2568,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                                 subject="training" if climbing or exercise is None else None)
         return await wrapper.call("get_progress", progress_result, work)
 
-    @server.tool(
-        name="update_settings",
-        title="Update settings",
-        description=words["update_settings"],
-        annotations=SETTING,
-    )
+    @listed("update_settings")
     @with_wants
     async def update_settings(
         time_zone: Annotated[str | None, Field(
@@ -2617,13 +2612,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         return await wrapper.call("update_settings", UpdateSettingsResult,
                                   lambda account: services.update_settings(account, data, "claude"))
 
-    @server.tool(
-        name="get_log",
-        title="Get the log",
-        description=words["get_log"],
-        annotations=READ_ONLY,
-        meta=card("get_log"),
-    )
+    @listed("get_log")
     async def get_log(
         date: Annotated[str | None, Field(
             description="The last day to show, YYYY-MM-DD. Leave out for today.")] = None,
@@ -2641,13 +2630,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             return with_view("get_log", _sent(date=date, days=days), answer)
         return await wrapper.call("get_log", log_result, work)
 
-    @server.tool(
-        name="edit_entry",
-        title="Edit an entry",
-        description=words["edit_entry"],
-        annotations=CHANGE,
-        meta=card("edit_entry"),
-    )
+    @listed("edit_entry")
     async def edit_entry(
         kind: Annotated[str | None, Field(
             description=KIND_DESCRIPTION + more_kinds + WORKS_KIND + agent_text.WITH_ITEMS)] = None,
@@ -2735,12 +2718,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         return await wrapper.call("edit_entry", edit_result,
                                   lambda account, _foods=None: alone(edit_read(tool, account, _READ.get())))
 
-    @server.tool(
-        name="restore_entry",
-        title="Restore an entry",
-        description=words["restore_entry"],
-        annotations=CHANGE,
-    )
+    @listed("restore_entry")
     async def restore_entry(
         kind: Annotated[str | None, Field(
             description=RESTORE_KIND_DESCRIPTION + more_kinds + PLAN_RESTORE_KIND + agent_text.WITH_ITEMS)] = None,
@@ -2759,12 +2737,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         return await wrapper.call("restore_entry", restore_result,
                                   lambda account, _foods=None: restore_read(tool, True, account, _READ.get()))
 
-    @server.tool(
-        name="delete_entry",
-        title="Delete an entry",
-        description=words["delete_entry"],
-        annotations=CHANGE,
-    )
+    @listed("delete_entry")
     async def delete_entry(
         kind: Annotated[str | None, Field(
             description=DELETE_KIND_DESCRIPTION + more_kinds + " With about: context, or leave it out.")] = None,
@@ -2790,12 +2763,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             return as_it_stands(out, account, "delete_entry", kind, entry_id, may_delete=DELETE_CHECK)
         return await wrapper.call("delete_entry", delete_result, work)
 
-    @server.tool(
-        name="find_food",
-        title="Find a food",
-        description=words["find_food"],
-        annotations=READ_ONLY,
-    )
+    @listed("find_food")
     async def find_food(
         query: Annotated[str, Field(description="What the person ate, in their words, such as banana or roti.")],
         limit: Annotated[Whole | None, Field(
@@ -2812,12 +2780,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         return await wrapper.call("find_food", find_result,
                                   lambda account: services.find_food(account, query, **sent))
 
-    @server.tool(
-        name="save_food",
-        title="Save a food",
-        description=words["save_food"],
-        annotations=SETTING,
-    )
+    @listed("save_food")
     async def save_food(
         name: Annotated[str, Field(description="The food's name, as the person says it, such as Roti.")],
         serving_label: Annotated[str | None, Field(
@@ -2860,24 +2823,14 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         return await wrapper.call("save_food", save_result,
                                   lambda account: services.save_food(account, data, "claude"))
 
-    @server.tool(
-        name="get_trends",
-        title="Get trends",
-        description=words["get_trends"],
-        annotations=READ_ONLY,
-    )
+    @listed("get_trends")
     async def get_trends(
         context: Annotated[StrictBool, Field(description=CONTEXT_WORDS)] = False,
     ) -> Annotated[CallToolResult, trends_result]:
         return await wrapper.call("get_trends", trends_result, lambda account: with_fitting(
             with_view("get_trends", {}, review.get_trends(account)), account, context))
 
-    @server.tool(
-        name="get_goals",
-        title="Get goals",
-        description=words["get_goals"],
-        annotations=READ_ONLY,
-    )
+    @listed("get_goals")
     async def get_goals(
         include_closed: Annotated[StrictBool, Field(
             description="true also lists the goals marked hit or dropped. Leave out for open goals only.")] = False,
@@ -2888,12 +2841,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             with_view("get_goals", sent, review.told(account, services.get_goals(account, **sent))), account, context,
             subject="aims"))
 
-    @server.tool(
-        name="import_entries",
-        title="Import entries",
-        description=words["import_entries"],
-        annotations=WRITE,
-    )
+    @listed("import_entries")
     async def import_entries(
         rows: Annotated[list[import_row], Field(
             description="The rows to bring over, oldest first: 1 to 200 a call, holding at most 1,000 sets and food "
@@ -2925,13 +2873,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         return await wrapper.call("import_entries", import_result,
                                   lambda account: services.import_entries(account, data, "claude"))
 
-    @server.tool(
-        name="set_look",
-        title="Set the look",
-        description=words["set_look"],
-        annotations=SETTING,
-        meta=card("set_look"),
-    )
+    @listed("set_look")
     async def set_look(
         colour: Annotated[str | None, Field(
             description="One colour for all of it, as #rrggbb, from their word: #2ec27e for green. standard: Spotter's own.")] = None,
@@ -2955,12 +2897,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         return await wrapper.call("set_look", SetLookResult, lambda account: services.set_look(account, data, "claude"))
 
     # After the others, so everyone's list is those in their order, then this one (SpotterServer.list_tools).
-    @server.tool(
-        name="send_feedback",
-        title="Send feedback",
-        description=words["send_feedback"],
-        annotations=CHANGE,
-    )
+    @listed("send_feedback")
     async def send_feedback(
         text: Annotated[str, Field(
             description="What the person wants to say, in their own words. Up to 10,000 characters.")],
@@ -2982,13 +2919,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
 
     # A routine's two (contract routines.md), after send_feedback, so everyone's list is the ones above, then these;
     # save_program between them (routines-and-programs.md, the note of 2026-11-23), so the two writes stand together.
-    @server.tool(
-        name="save_routine",
-        title="Save a routine",
-        description=words["save_routine"],
-        annotations=SETTING,
-        meta=card("save_routine"),
-    )
+    @listed("save_routine")
     async def save_routine(
         name: Annotated[str, Field(
             description="The routine's name, as the person says it, such as Push day. 1 to 64 characters.")],
@@ -3001,12 +2932,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                                   lambda account: exercises_own.keeping(account, routines.named(data),
                                       lambda: services.save_routine(account, data, "claude")))
 
-    @server.tool(
-        name="save_program",
-        title="Save a program",
-        description=words["save_program"],
-        annotations=SETTING,
-    )
+    @listed("save_program")
     async def save_program(
         name: Annotated[str, Field(description=PROGRAM_NAME)],
         blocks: Annotated[list[ProgramBlockIn], Field(description=PROGRAM_BLOCKS)],
@@ -3018,29 +2944,19 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
         return await wrapper.call("save_program", RESULTS["save_program"],
                                   lambda account: services.save_program(account, data, "claude"))
 
-    @server.tool(
-        name="get_routines",
-        title="Get routines",
-        description=words["get_routines"],
-        annotations=READ_ONLY,
-    )
+    @listed("get_routines")
     async def get_routines() -> Annotated[CallToolResult, RESULTS["get_routines"]]:
         return await wrapper.call("get_routines", RESULTS["get_routines"],
                                   lambda account: services.get_routines(account))
 
     # Data on request's two (contract data-on-request.md), after get_routines, last in the list. Neither
     # description names an area or a field: what_is_logged's answer does.
-    @server.tool(
-        name="what_is_logged",
-        title="What is logged",
-        description=words["what_is_logged"],
-        annotations=READ_ONLY,
-    )
+    @listed("what_is_logged")
     async def what_is_logged() -> Annotated[CallToolResult, WhatIsLoggedResult]:
         return await wrapper.call("what_is_logged", WhatIsLoggedResult,
                                   lambda account: services.what_is_logged(account))
 
-    @server.tool(name="get_data", title="Get data", description=words["get_data"], annotations=READ_ONLY)
+    @listed("get_data")
     async def get_data(
         area: Annotated[str | None, Field(description=agent_text.area_words() + AREA_OR_QUERIES)] = None,
         fields: Annotated[list[str] | None, Field(
@@ -3077,8 +2993,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
             return data_work(as_read(**data), common.listed(asked), account)
         return await wrapper.call("get_data", data_result, work)
 
-    @server.tool(name="get_figures", title="Get figures", description=agent_text.FIGURES_DESCRIPTION,
-                 annotations=READ_ONLY, meta=card("get_figures"))
+    @listed("get_figures")
     async def get_figures(
         show: Annotated[Show, Field(description=agent_text.SHOW_WORDS, min_length=1, max_length=pieces.NAMES_MAX)] = None,
         question: Annotated[str | None, Field(description=agent_text.QUESTION_WORDS)] = None,
