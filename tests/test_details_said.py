@@ -389,10 +389,10 @@ def size(value) -> int:
     return len(json.dumps(value, separators=(",", ":"), ensure_ascii=False))
 
 
-def test_the_functions_grow_by_at_most_3500_characters_and_the_instructions_by_none(site):
+def test_the_functions_grow_by_at_most_14000_characters_and_the_instructions_by_none(site):
     client, token, *_ = site
     tools = [*listed(client, token).values()]  # every function in full: the list an app is given is a short one
-    assert sum(map(size, tools)) - TOOLS_BEFORE <= 3_500
+    assert sum(map(size, tools)) - TOOLS_BEFORE <= 14_000  # the owner's limit of 2027-01-01
     assert len(agent_text.INSTRUCTIONS) == INSTRUCTIONS_BEFORE
     part = next(schema for name, schema in next(t for t in tools if t["name"] == "log")["inputSchema"]["$defs"].items()
                 if "movement" in schema.get("properties", {}))

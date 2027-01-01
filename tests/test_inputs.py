@@ -364,6 +364,8 @@ TAKEN = [
     # Of the surface with every store switched.
     (lambda f, field, v: field in ("items", "parts") and v in ({}, []),
      "An empty items or parts is one not sent: it holds no entry, and the call's own fields are read."),
+    (lambda f, field, v: field == "holds" and v == [],
+     "An empty holds is one not sent: it says nothing of what the food or the thing holds, and the entry is saved as it was said."),
     (lambda f, field, v: f in ("set_goal", "save_program") and field == "revision" and v > 2 ** 31 - 1,
      "A first program, or a goal held already as it was sent, changes nothing a revision could guard."),
     (lambda f, field, v: f == "import_entries" and field == "token" and isinstance(v, str),
