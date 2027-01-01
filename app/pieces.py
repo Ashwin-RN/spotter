@@ -2486,7 +2486,7 @@ def _by_id(value, find: Find):
 # ================================================================ the joining
 
 FAILED = "This could not be read."
-NOTHING = "Nothing logged about this yet. Tell your assistant and it shows here."
+NOTHING = "Nothing logged about this yet. Tell your AI and it shows here."
 NOT_SHOWN = "Something else was asked for that Spotter does not show."
 STATES = ("ready", "empty", "failed")
 

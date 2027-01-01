@@ -19,7 +19,7 @@ from .test_import_own import rows_field
 from .test_import_p5 import table, zip_of
 from .test_import_page import no_file_in_any_post, ok, pick, send, staged_rows, tags
 
-SEES = "Your assistant sees a note with its entry."
+SEES = "Your AI sees a note with its entry."
 CUT = "past 2,000 characters of notes with the columns kept as notes or a day's notes joined"
 BODY = "date,weight_kg,waist_cm,comment\n2026-12-10,80.1,84,slept badly\n2026-12-11,80.2,,\n"
 FOOD = "date,meal,food,calories,comment\n2026-12-10,lunch,Rice,500,too salty\n2026-12-10,lunch,Dal,200,\n"

@@ -297,7 +297,7 @@ def test_keeping_both_is_refused_for_totals_food_and_measurements(person, row):
     imported(person, food("2026-12-14", 400), waist("2026-12-14", 82))
     batch = staged(person, row)
     out = import_file.choose(person, batch, shown(person, batch)["version"], "day", "2026-12-14", row["kind"], "both")
-    assert out["error"] == "invalid_choice" and "never adds two sources' totals" in out["message"]
+    assert out["error"] == "invalid_choice" and "totals for a day, so you pick one" in out["message"]
 
 
 def test_a_choice_against_a_stale_page_is_refused_and_records_nothing(person):

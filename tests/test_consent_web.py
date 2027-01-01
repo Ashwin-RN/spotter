@@ -596,9 +596,9 @@ def test_settings_draws_each_box_and_its_way_back(client, make_user):
     choices = signed_in.panel(page, "What you agreed to")
     assert not choices.find_all("dt")  # the page's dl is the account's own facts (tests/test_consistency.py)
     assert [signed_in.text(p) for p in choices.find_all("p", "note")] == [
-        "Without it, logging is off.", "Without it, your assistant cannot read or log."]
+        "Without it, logging is off.", "Without it, your AI cannot read or log."]
     [form] = [f for f in signed_in.panel(page, "Your account").find_all("form") if f.attrs["action"] == "/sign-out"]
-    assert signed_in.text(form) == "This signs you out on every device. Your assistant keeps working. Sign out"
+    assert signed_in.text(form) == "This signs you out on every device. Your AI keeps working. Sign out"
 
 
 # ---------------------------------------------------------------- an erase that fails after the take-back
@@ -679,7 +679,7 @@ def test_an_account_with_no_box_1_can_export_and_delete_from_the_choices_page(cl
     shown = client.get("/settings").text
     export = signed_in.row(signed_in.panel(shown, "Export"), "Export my data")
     assert [form["to"] for form in map(signed_in.sends, export.find_all("form"))] == ["post /settings/export"]
-    assert "You get a zip of CSV files. It holds everything you logged, deleted entries too." in signed_in.text(export)
+    assert "You get a zip with everything you logged, deleted entries too." in signed_in.text(export)
     account = signed_in.panel(shown, "Your account")
     assert [(a.text().strip(), a.attrs["href"]) for a in account.find_all("a")] == [("Delete my account", "/settings/delete")]
     assert before not in signed_in.text(account)  # the page that opens says it

@@ -978,7 +978,7 @@ def test_what_was_not_kept_or_not_known_is_said_once_and_never_repeated():
 
 def test_nothing_logged_at_all():
     assert joined("body", reads=[]) == (
-        "Body", "Nothing logged about this yet. Tell your assistant and it shows here.", [])
+        "Body", "Nothing logged about this yet. Tell your AI and it shows here.", [])
 
 
 def test_every_sentence_and_every_read_is_on_the_page_once():

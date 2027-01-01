@@ -365,7 +365,7 @@ def test_a_climb_delete_through_mcp_and_its_link_page(site):
     assert preview["links"]["delete"].endswith(path)
     page = page_of(client, path)
     assert "V4 (V), 3 attempts, completed" in page and REVISION.search(page).group(1) == "1"
-    assert "Your assistant can bring it back." in page and "Undo on the next page" not in page
+    assert "Your AI can bring it back." in page and "Undo on the next page" not in page
     done = post(client, path, revision="1")
     assert done.status_code == 303 and done.headers["location"].startswith("/settings/climbing")
     with db.session_scope() as s:

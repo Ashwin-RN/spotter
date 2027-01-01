@@ -36,7 +36,7 @@
 {% endif %}
 
 {% if new_account %}
-{% call rows.hello("lifter", "Your record starts here", "Send this to your AI. " ~ ("It asks you " ~ unasked|show("count") ~ " question" ~ ("" if unasked == 1 else "s") ~ ". " if unasked else "") ~ "Then tell it what you eat, lift or do." if sends else "Sending to your AI is off. You can add things by hand below.", "Hey, can you help me set up Spotter?" if sends else none) %}
+{% call rows.hello("lifter", "Your record starts here", "Send this to your AI. " ~ ("It asks you " ~ unasked|show("count") ~ " question" ~ ("" if unasked == 1 else "s") ~ ". " if unasked else "") ~ "Then tell it what you eat, lift or do." if sends else "Sending to your AI is off. You can add things by hand below.", "Set up Spotter with me, and use it for my diet and exercise in all our chats." if sends else none) %}
   {% if sends %}<a class="first" href="/setup">Add Spotter to your AI first</a>{% endif %}
   {% if unasked and not sends %}<a class="first" href="{{ asked_href }}">{{ asked_words }}: {{ unasked|show("count") }} question{{ "" if unasked == 1 else "s" }}</a>{% endif %}
 {% endcall %}
@@ -107,9 +107,9 @@
     <dl class="facts">{% for s in lift.sets %}{% for part in s.parts %}{% if loop.first %}{{ rows.fact(s.says, part.figure, part.beside) }}{% else %}<dt class="then">then</dt> <dd>{{ part.figure }}{{ rows.beside(part.beside) }}</dd>{% endif %}{% endfor %}{% endfor %}</dl>
   </div></details>
   {% endfor %}
-  {% call rows.row("The whole session" if day.sessions|length == 1 else "All of session " ~ loop.index|show("count")) %}
+  {% call rows.row("The whole workout" if day.sessions|length == 1 else "All of workout " ~ loop.index|show("count")) %}
     {{ said_of(session.details) }}{{ parts.entry_note(session.notes) }}
-    <p class="note">This changes every lift in the session.</p>{{ acts("lift_session", session) }}
+    <p class="note">This changes every lift in the workout.</p>{{ acts("lift_session", session) }}
   {% endcall %}
 </div>
 {% endfor %}

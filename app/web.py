@@ -450,7 +450,7 @@ FOOD_FIELDS = ("name", "serving_label", "kcal_per_serving", "grams_per_serving")
 # An entry's note, on its edit form: the words beside a refused one, then the line under every such field and its most
 # characters.
 NOTES_HELP = "Keep the notes to 2,000 characters or fewer."
-NOTES_BOX = {"hint": "Your assistant sees this note with the entry.", "most": rules.TEXT_MAX}
+NOTES_BOX = {"hint": "Your AI sees this note with the entry.", "most": rules.TEXT_MAX}
 
 # What a page says beside a field the service refused, in its own words: (kind, field) -> text.
 FIELD_HELP = {
@@ -505,8 +505,8 @@ FIELDS_OF = {**EDIT_FIELDS, "saved_food": FOOD_FIELDS}
 # away, deleting: tests/test_web_account.py holds the two side by side. The stored values never change. No
 # text a connected model reads comes from these tables.
 CLAUDE_CAN_LINES = {
-    "log_delete": "Your assistant can add, change and delete what is in your record, and change settings such as your "
-                  "time zone, units and targets. Most deletes need your yes first. Undo brings a deleted entry back.",
+    "log_delete": "Your AI can add, change and delete entries, and change settings such as your time zone, units and "
+                  "targets. Most deletes need your yes first. You can bring back a deleted entry.",
     "log": "Everything above except deleting.",
 }
 CLAUDE_CAN_LABELS = {"log_delete": "Read, log and delete", "log": "Read and log"}
@@ -528,8 +528,8 @@ SETTINGS_CARDS = {"time_zone": "zone", "claude_can": "assistant", "units": "unit
 ZONE_CARD_FIELD = "card"
 # Each card's saved line, by the mark's kind: one at most on a page, in its own card.
 SETTINGS_SAVED = {"time_zone": "Time zone saved.",
-                  "claude_can": "Your assistant's access saved.", "units": "Units saved.",
-                  "delete_in_chat": "Where you confirm a delete saved.",
+                  "claude_can": "Saved. This is what your AI may do now.", "units": "Units saved.",
+                  "delete_in_chat": "Saved. This is where you confirm a delete.",
                   "questions": "Your choice about questions saved.",
                   "answers": "Your answers saved.", "look": "Your look saved.",
                   "stop_assistant": "Sending to your assistant stopped. It can no longer read or log for you.",
@@ -577,17 +577,17 @@ ZONE_ERROR_WORDS = {code: "That time zone was not recognised, so nothing was cha
 ZONE_ERROR_EMPTY = "Choose your time zone from the list."
 ZONE_ERROR_GENERAL = "The time zone was not saved. Choose yours from the list and try again."
 SWITCH_ERROR_WORDS = {"invalid_field": "Choose one of the two settings below."}
-SWITCH_ERROR_GENERAL = "What your assistant may do was not saved. Choose one of the two and try again."
+SWITCH_ERROR_GENERAL = "What your AI may do was not saved. Choose one of the two and try again."
 # Where a delete through the assistant is confirmed (BACKLOG DELETE-LINK): the choice's legend, its two choices as
 # (the form's value, its label, its line), the page first as the default, and the warning beside the chat choice.
 # Most entries: a note of theirs or an event goes at the first call (memory.delete, entries.delete_entry).
 # set_delete_in_chat takes the two values. No text a connected model reads comes from these.
 DELETE_CONFIRM_LEGEND = "Where you confirm a delete"
 DELETE_CONFIRM_CHOICES = (
-    ("page", "On a Spotter page", "For most entries, your assistant gives you a link. You press Delete there."),
-    ("chat", "In the chat", "For most entries, your assistant asks, then deletes when you say yes."),
+    ("page", "On a Spotter page", "For most entries, your AI gives you a link. You press Delete there."),
+    ("chat", "In the chat", "For most entries, your AI asks, then deletes when you say yes."),
 )
-DELETE_CONFIRM_WARNING = ('With "In the chat", an assistant running on its own could delete with nobody watching.')
+DELETE_CONFIRM_WARNING = ('With "In the chat", an AI that runs by itself could delete while you are not watching.')
 DELETE_CONFIRM_ERROR = "Where you confirm a delete was not saved. Choose one of the two and try again."
 
 
@@ -4697,7 +4697,7 @@ async def program_restore_page(request: Request) -> Response:
 # that of what a person tracks.
 CLIMB = "climb"
 CLIMBING_PAGE = "/settings/climbing"
-NO_STRIP_NOTE = "Delete hides it. Your assistant can bring it back."
+NO_STRIP_NOTE = "Delete hides it. Your AI can bring it back."
 # The page a delete through the assistant links to (links.delete_page): one entry, saved food, routine or program,
 # and a Delete button. Its form posts to that kind's own Delete, so the delete, its token, its key, its redirect and the
 # Undo strip after it are the ones the day page, Foods and Routines already have. Each kind by its table word: (its
@@ -5502,12 +5502,12 @@ async def export_page(request: Request) -> Response:
 
 
 EXTRA_DELETE_LABELS = {
-    "weight_revision": "Weigh-in revisions", "measurement_revision": "Measurement revisions",
-    "weight_proposal": "Pending approvals", "fitness_receipt": "Write receipts",
+    "weight_revision": "Earlier versions of weigh-ins", "measurement_revision": "Earlier versions of measurements",
+    "weight_proposal": "Entries waiting for your yes", "fitness_receipt": "Marks that stop double entries",
     "activity_climb": "Climbs", "day_fact": "What you said of a day, events and numbers",
     # The activity, food and plan stores: what is no kind of its own.
-    "fitness_revision": "Activity, food and plan revisions", "plan_change": "Goal and program changes",
-    "memory_note": "Saved notes", "memory_revision": "Note revisions", "memory_choice": "Memory choices",
+    "fitness_revision": "Earlier versions of your other entries", "plan_change": "Goal and program changes",
+    "memory_note": "Saved notes", "memory_revision": "Earlier versions of notes", "memory_choice": "Your choices about notes",
     "person_order": "The order of your goals and notes",
     "thing": "What you take and track", "thing_name": "Its names", "amount": "Amounts in food and in what you take",
 }
@@ -5656,7 +5656,7 @@ async def placeholder(request: Request) -> Response:
     if await current_user(request) is None:
         return redirect(links.page("sign_in"))
     return message(request, "Not built yet", "This page is not built yet. What you logged is saved.",
-                   "Meanwhile, ask your assistant to read your numbers back.")
+                   "For now, ask your AI for your numbers.")
 
 
 # ---------------------------------------------------------------- the owner's accounts (contract owner-accounts.md)

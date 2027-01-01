@@ -106,7 +106,7 @@ def test_undo_is_a_preview_then_a_yes_bound_by_the_code_and_then_says_what_happe
     assert done.status_code == 303 and done.headers["location"] == f"{PAGE}?batch={batch}"
     after = flat(client.get(done.headers["location"]).text)
     assert '<h2 id="status-title">Undone</h2>' in after and "3 entries were taken back" in after
-    assert "0 kept as they were, 0 past what an undo can reach, 0 already gone" in after
+    assert "0 kept as they were, 0 too late to undo, 0 already gone" in after
     assert live(store.Weight, uid) == 0
     with db.new_session() as s:
         record = s.scalar(select(import_store.Undo).where(import_store.Undo.user_id == uid))
@@ -133,7 +133,7 @@ def test_what_the_import_took_the_place_of_comes_back(site):
     ok(import_file.choose(uid, batch, shown(uid, batch)["version"], "day", "2026-12-14", "bodyweight", "file"))
     ok(yes(uid, batch))
     view = flat(client.get(f"{PAGE}?batch={batch}").text)
-    assert "By your choice it took the place of 1 of your entry on days Spotter already had." in view
+    assert "By your choice it replaced 1 of your entry on days Spotter already had." in view
     asked = client.get(f"{PAGE}?batch={batch}&undo=1").text
     assert re.search(r'Comes back</th>\s*<td class="num">1</td>', asked) and "80 kg" in asked
     client.get(undo_post(client, batch, code_of(asked)).headers["location"])
@@ -148,7 +148,7 @@ def test_an_undone_import_cannot_be_undone_twice(site):
     code = code_of(client.get(f"{PAGE}?batch={batch}&undo=1").text)
     assert undo_post(client, batch, code).status_code == 303
     again = client.get(f"{PAGE}?batch={batch}&undo=1").text
-    assert 'value="undo"' not in again and "Undo this import" not in again and "undone once" in again
+    assert 'value="undo"' not in again and "Undo this import" not in again and "undo an import once" in again
     second = undo_post(client, batch, code)
     assert second.status_code == 400 and "nothing to undo" in second.text
     assert count(import_store.Undo, uid) == 1

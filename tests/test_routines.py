@@ -1100,10 +1100,10 @@ def test_settings_links_to_the_page_and_says_what_each_setting_lets_the_assistan
     record = signed_in.panel(page, "Your record")
     assert {name: signed_in.row(record, name).attrs["href"] for name in ("Saved foods", "Saved routines")} == {
         "Saved foods": "/foods", "Saved routines": "/routines"}
-    switch = signed_in.row(signed_in.panel(page, "Your assistant"), "Allowed to")
+    switch = signed_in.row(signed_in.panel(page, "Your AI"), "Allowed to")
     assert [signed_in.text(one) for one in switch.find_all("label")] == [
-        "Read, log and delete Your assistant can add, change and delete what is in your record, and change settings such as your "
-        "time zone, units and targets. Most deletes need your yes first. Undo brings a deleted entry back.",
+        "Read, log and delete Your AI can add, change and delete entries, and change settings such as your "
+        "time zone, units and targets. Most deletes need your yes first. You can bring back a deleted entry.",
         "Read and log Everything above except deleting."]
     assert links.page("routines").endswith("/routines") and ("/routines", web.routines_page, ["GET"]) in web.PAGES
 

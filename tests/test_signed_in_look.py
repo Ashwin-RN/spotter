@@ -382,7 +382,7 @@ def test_saving_one_unit_leaves_the_other_as_it_is(full):
 def test_a_new_account_gets_one_line_to_send_and_no_empty_figure(client):
     sign_in(client)
     today, progress, goals, _ = (main_of(client.get(path).text) for path in pages())
-    assert "Hey, can you help me set up Spotter?" in today.text() and "Hey, help me set a goal in Spotter." in goals.text()
+    assert "Set up Spotter with me, and use it for my diet and exercise in all our chats." in today.text() and "Hey, help me set a goal in Spotter." in goals.text()
     for main in (today, progress, goals):
         assert not main.find_all("p", "big") and not [s for s in main.find_all("svg") if s.attrs.get("role") == "img"]
 
@@ -419,7 +419,7 @@ def test_a_read_that_fails_leaves_out_its_own_part_and_the_page_answers(full, mo
 def test_a_failed_empty_read_is_not_a_new_account(client, monkeypatch):
     sign_in(client)
     [today, *_] = pages()
-    first = "Hey, can you help me set up Spotter?"
+    first = "Set up Spotter with me, and use it for my diet and exercise in all our chats."
     assert first in client.get(today).text
     monkeypatch.setattr(services, "account_empty", lambda *a: NO_ACCOUNT)
     r = client.get(today)

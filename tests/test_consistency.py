@@ -423,7 +423,7 @@ DELETE_LINES = (("Lift sessions", LiftSession), ("Weigh-ins", Bodyweight), ("Mea
                 ("Routines", Routine), ("Programs", Program),  # routines.md R14: Routines after Saved foods
                 ("Goals", Goal))  # routines-and-programs.md R12: Programs after Routines, as web.DELETE_COUNTS
 # Then what the stores keep beside the entries, each only when it holds a row (rebirth.md, What a switched entry has).
-KEPT_LINES = (("Activity, food and plan revisions", fitness_store.revisions),
+KEPT_LINES = (("Earlier versions of your other entries", fitness_store.revisions),
               ("Goal and program changes", fitness_store.changes))
 
 

@@ -32,7 +32,7 @@
   {% endif %}
   {% if view.many %}
   <p class="warn-line"><strong>{{ view.clash_days|show("count") }} of the file's {{ view.file_days|show("count") }} days already have entries in
-    Spotter: more than a third.</strong> Spotter's entries were kept on those days. Review them before you say yes.</p>
+    Spotter: more than a third.</strong> Spotter kept your entries on those days. Look at them before you say yes.</p>
   {% endif %}
   {% if view.clash_days %}
   <p>{{ view.clash_days|show("count") }} {{ "day" if view.clash_days == 1 else "days" }} already had entries in Spotter, and yours
@@ -116,14 +116,14 @@
     <button class="secondary" name="action" value="cancel">Cancel</button>
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
-  {% if view.promise %}<p class="small">{{ view.promise }}</p>{% else %}<p class="small">This preview lasts 30 minutes. Your yes writes exactly what it shows, or nothing if anything in
-    Spotter changed since.</p>{% endif %}
+  {% if view.promise %}<p class="small">{{ view.promise }}</p>{% else %}<p class="small">This preview lasts 30 minutes. If you say yes, Spotter adds exactly what you see here. If your log
+    changed in the meantime, it adds nothing and shows you a new preview.</p>{% endif %}
 </section>
 {% if review and view.review and view.review.days %}
 <section class="panel" id="review" aria-labelledby="review-title">
   <h2 id="review-title">Days Spotter already holds</h2>
-  <p>On each of these days Spotter's entries were kept. You may take the file's in their place, or, for weigh-ins,
-    lift sessions and cardio, keep both. Food and measurements are totals: Spotter never adds two sources' totals.</p>
+  <p>Spotter kept your entries on these days. You can use the file's instead. For weigh-ins, workouts and cardio you
+    can also keep both. Food and measurements are totals for a day, so you pick one.</p>
   {% if view.review.more %}{% set listed = view.review.days | length %}
   <p class="warn-line">{{ listed }} {{ "day is" if listed == 1 else "days are" }} listed below, each with its own choice.
     {{ view.review.more }} more {{ "day is" if view.review.more == 1 else "days are" }} not listed: only the choice for
@@ -224,8 +224,8 @@
   {%- endif %}
   {% if record %}
   {%- set replaced = record.replaced - filled %}
-  <p>{{ record.when }}{% if record.app %}, from {{ record.app }}{% endif %}{% if record.written or not filled %}: {{ record.kinds }}{% endif %}.{% if replaced %} By your choice it took
-    the place of {{ replaced }} of your {{ "entry" if replaced == 1 else "entries" }} on days Spotter
+  <p>{{ record.when }}{% if record.app %}, from {{ record.app }}{% endif %}{% if record.written or not filled %}: {{ record.kinds }}{% endif %}.{% if replaced %} By your choice it
+    replaced {{ replaced }} of your {{ "entry" if replaced == 1 else "entries" }} on days Spotter
     already had.{% endif %}{% if filled %} It filled in what nobody had said on {{ filled|show("count") }} of your entries that {{ "was" if filled == 1 else "were" }} already there.{% endif %}</p>
   {% if not undo %}<p><a class="action" href="{{ batch_link }}&amp;undo=1#undo">Undo this import</a></p>
   <p class="small">You see what an undo would do before anything changes.</p>{% endif %}
@@ -234,17 +234,17 @@
   <h2 id="status-title">{{ record.state if record else "Undone" }}</h2>
   {% if record and record.undo %}{% set u = record.undo %}
   <p>{{ u.when }}: {{ u.reverted|show("count") }} {{ "entry was" if u.reverted == 1 else "entries were" }} taken back.
-    {{ u.kept|show("count") }} kept as {{ "it was" if u.kept == 1 else "they were" }}, {{ u.expired|show("count") }} past what an undo can reach,
+    {{ u.kept|show("count") }} kept as {{ "it was" if u.kept == 1 else "they were" }}, {{ u.expired|show("count") }} too late to undo,
     {{ u.gone|show("count") }} already gone.</p>
   {# The undo's sentences in the past, kept with the batch (import_history.RECORD_SAID): the same after a reload. #}
   {% for line in record.said %}<p class="small">{{ line }}</p>{% endfor %}
-  {% if u.kept or u.expired %}<p class="small">An undo never takes back a change you made after the import, and
-    never reaches an import older than 90 days. Those entries stay. Change or delete them on their own pages.</p>{% endif %}
+  {% if u.kept or u.expired %}<p class="small">An undo keeps what you changed after the import, and it works for
+    90 days. You can still change or delete the entries that stay.</p>{% endif %}
   {% else %}
   <p>This import was undone.</p>
   {% endif %}
-  {% if record %}<p class="small">The import: {{ record.when }}{% if record.app %}, from {{ record.app }}{% endif %}{% if record.written or not filled %}: {{ record.kinds }}{% endif %}.{% if filled %} It had filled in {{ filled|show("count") }} of your entries.{% endif %} An
-    import is undone once.</p>{% endif %}
+  {% if record %}<p class="small">The import: {{ record.when }}{% if record.app %}, from {{ record.app }}{% endif %}{% if record.written or not filled %}: {{ record.kinds }}{% endif %}.{% if filled %} It had filled in {{ filled|show("count") }} of your entries.{% endif %} You
+    can undo an import once.</p>{% endif %}
   {% elif view.status == "cancelled" %}
   <h2 id="status-title">Cancelled</h2>
   <p>Nothing was saved.</p>
@@ -278,12 +278,12 @@
     <thead><tr><th scope="col">What happens</th><th scope="col" class="num">Count</th><th scope="col">Which</th></tr></thead>
     <tbody>
     {% for key, name, why in [
-      ("goes", "Goes", "Entries the import wrote" ~ (", each food its own entry" if undo.food else "") ~ ". Each is deleted as a delete deletes it."),
-      ("back", "Goes back as it was" if filled else "Comes back", "Your entries the import filled in: what it added is taken out. And any it took the place of, on days you chose the file's: each comes back." if filled else "Your entries the import took the place of, on days you chose the file's."),
-      ("changed", "Stays", "Changed since the import. An undo never takes back a change you made after it."),
-      ("replaced", "Not brought back", "Your entries the import took the place of, where what took their place was changed or deleted since. These stay deleted: an undo never brings one back beside an entry that stands, or where that entry was deleted since."),
-      ("held", "Stays", "Taking it out would leave its day's value outside what Spotter takes."),
-      ("expired", "Stays", "Past what an undo can reach: older than 90 days, or changed again since.")] %}
+      ("goes", "Goes", "Entries the import wrote" ~ (", each food its own entry" if undo.food else "") ~ ". Each is deleted, and you can bring it back."),
+      ("back", "Goes back as it was" if filled else "Comes back", "Your entries that the import added to: what it added is taken out. Your entries it replaced, on days where you chose the file, come back." if filled else "Your entries that the import replaced, on days where you chose the file."),
+      ("changed", "Stays", "Changed since the import. An undo keeps what you changed."),
+      ("replaced", "Not brought back", "Your entries that the import replaced, where the new entry was changed or deleted since. These stay deleted."),
+      ("held", "Stays", "Without it, that day's total would be a number Spotter cannot keep."),
+      ("expired", "Stays", "Too late to undo: older than 90 days, or changed again since.")] %}
     {% set g = undo[key] %}
     {% if g.count or key == "goes" %}
     <tr>
@@ -316,7 +316,7 @@
     <a class="secondary" href="{{ batch_link }}">Keep it</a>
     <input type="hidden" name="key" value="{{ form_key() }}">
   </form>
-  <p class="small">A deleted entry can be brought back on its own, as any delete can. An import is undone once.</p>
+  <p class="small">You can bring back any deleted entry by itself. You can undo an import once.</p>
   {% else %}
   <p>Nothing here can be undone now. <a href="{{ batch_link }}">Back to the import</a></p>
   {% endif %}
@@ -327,10 +327,10 @@
 {% else %}
 <section class="panel" aria-labelledby="intro-title">
   <h2 id="intro-title">Bring your history over</h2>
-  <p>Your file is read on this device, by this page. Spotter never receives the file: only the rows you approve are
-    sent, and you see what they would do before anything is saved.</p>
-  <p class="small">Recognised: Hevy, MyFitnessPal, Cronometer and Spotter's own export. Strava is recognised too: check
-    its columns. Any other CSV file, JSON file or zip of CSV files: you say what each column is.</p>
+  <p>Your file is read on this device and is never sent. Only the rows you choose go to Spotter. You see what they
+    would do before anything is saved.</p>
+  <p class="small">Spotter knows files from Hevy, MyFitnessPal, Cronometer and Strava, and its own export. For
+    Strava, check the columns. For any other CSV or JSON file, or a zip of CSV files, you say what each column is.</p>
 </section>
 <section class="panel" id="import-file" aria-labelledby="file-title" hidden>
   <h2 id="file-title">Choose a file</h2>

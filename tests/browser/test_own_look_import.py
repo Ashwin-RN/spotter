@@ -25,6 +25,6 @@ def test_the_look_of_an_export_is_named_as_not_imported_and_nobody_is_asked_what
         pick(page, "spotter-export.zip", zip_of(files), "application/zip")
     assert set(tags(page)) == {"Spotter: recognised"}
     shown = page.page.inner_text("#import-map")
-    assert "Not imported: the look your assistant made for you" in shown and "another file" not in shown
+    assert "Not imported: the look your AI made for you" in shown and "another file" not in shown
     with db.new_session() as s:
         assert s.query(PersonLook).filter_by(user_id=served.user_id).count() == 0

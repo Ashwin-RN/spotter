@@ -376,7 +376,7 @@ def test_the_delete_account_page_counts_the_new_store(site):
     assert r.status_code == 200
     text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", r.text))
     assert re.search(r"Measurements 2\b", text), text[:2000]
-    assert re.search(r"Measurement revisions 1\b", text)
+    assert re.search(r"Earlier versions of measurements 1\b", text)
     assert "measurement_event" not in r.text
 
 

@@ -16,7 +16,7 @@
   <p>{{ w.message }}</p>
   <p class="note">Nothing is imported yet. This preview waits here for 24 hours, with the file's rows and your choices.</p>
   {% if not w.fits %}
-  <h3>The ways on</h3>
+  <h3>What you can do</h3>
   <ul class="ways">
     <li>Use an exercise you already have for some of the names below: the file's name becomes your name for it.</li>
     <li>Leave some out below: their rows are not imported.</li>
@@ -39,7 +39,7 @@
             <option value="leave">Leave its rows out</option>
           </select></div>
         {# Labelled on the page: it is read only with "Use one I have". #}
-        <div class="field"><label for="use-{{ n.at }}">With Use one I have: which of yours<span class="sr"> for {{ n.name }}</span></label>
+        <div class="field"><label for="use-{{ n.at }}">If you use one you have, which one<span class="sr"> for {{ n.name }}</span></label>
           <input id="use-{{ n.at }}" name="use_{{ n.at }}" list="names-{{ n.kind }}" maxlength="120" autocomplete="off"></div></li>
       {% endfor %}
     </ul>

@@ -78,7 +78,7 @@ def test_an_empty_today_says_what_to_do_first_and_holds_no_form(signed):
     [hello] = signed_in.main(page).find_all("section", "hello")
     assert hello.find_all("h2")[0].text() == "Your record starts here"
     assert [signed_in.text(p) for p in hello.find_all("p", "lead")] == [FIRST_STEP]
-    assert [c.text() for c in hello.find_all("code")] == ["Hey, can you help me set up Spotter?"]
+    assert [c.text() for c in hello.find_all("code")] == ["Set up Spotter with me, and use it for my diet and exercise in all our chats."]
     assert not hello.find_all("form") and [b.attrs.get("type") for b in hello.find_all("button")] == ["button"]  # Copy alone
     assert "sample" not in page.casefold()
 
@@ -124,7 +124,7 @@ def test_no_row_carries_a_tag_beyond_its_own_even_with_a_stray_mark(signed, monk
     page = drawn()
     assert len(marks) >= 7 and page == plain_page and "sample" not in page.casefold()
     assert signed_in.rows(signed_in.panel(page, "Lifts")) == {
-        "Back Squat": "Sets of 5 60 kg", "The whole session": ""}
+        "Back Squat": "Sets of 5 60 kg", "The whole workout": ""}
     assert signed_in.rows(signed_in.panel(page, "Cardio")) == {"Treadmill Run": "30:00"}
     assert "Estimated calories" in signed_in.facts(signed_in.panel(page, "Cardio"))
     assert signed_in.rows(signed_in.panel(page, "Body weight")) == {"Weigh-in today": "80 kg"}
@@ -927,7 +927,7 @@ def test_the_confirm_page_says_what_goes_by_count(signed, make_user):
     assert counts == {"Lift sessions": "2", "Weigh-ins": "2", "Measurements": "3", "Food entries": "3",
                       "Cardio sessions": "1", "Saved foods": "1", "Routines": "0", "Programs": "0",
                       "Goals": "1",  # routines.md R14; routines-and-programs.md R12
-                      "Weigh-in revisions": "1"}  # the deleted weigh-in as it was before (rebirth.md, a switched entry)
+                      "Earlier versions of weigh-ins": "1"}  # the deleted weigh-in as it was before (rebirth.md, a switched entry)
     assert "so does your sign-in" in page and "This cannot be undone." in page
     form = re.search(r'<form method="post" action="/settings/delete">(.*?)</form>', page, re.S).group(1)
     assert f'value="{session_of(signed)["csrf"]}"' in form and "Delete my account" in form
@@ -1071,7 +1071,7 @@ def test_delete_needs_the_csrf_token_and_a_post(signed, provider_delete, monkeyp
 
 # ---------------------------------------------------------------- Settings, rebuilt (pass B16)
 
-SETTINGS_PANELS = [("Your assistant", "assistant-title", ["panel"]),  # what it may do, how it answers, its questions
+SETTINGS_PANELS = [("Your AI", "assistant-title", ["panel"]),  # what it may do, how it answers, its questions
                    ("Your record", "record-title", ["panel"]), ("Your look", "look-title", ["panel", "whole"]),  # own-look.md
                    ("Import and export", "data-title", ["panel", "whole"]),
                    ("Units and time", "units-title", ["panel", "third"]),
@@ -1079,7 +1079,7 @@ SETTINGS_PANELS = [("Your assistant", "assistant-title", ["panel"]),  # what it 
                    ("Your account", "account-title", ["panel", "third"])]
 AMOUNTS = ("Targets", "Daily targets")  # their panel and row on Goals with none set
 SETTINGS_LINES = {"zone": "Time zone saved.", "targets": "Targets saved.",
-                  "assistant": "Your assistant's access saved.", "units": "Units saved."}
+                  "assistant": "Saved. This is what your AI may do now.", "units": "Units saved."}
 SETTINGS_MARKS = {"zone": "time_zone", "targets": "targets", "assistant": "claude_can", "units": "units"}
 
 
@@ -1113,7 +1113,7 @@ def test_settings_in_the_contracts_order(signed):
         == [("section", *panel) for panel in SETTINGS_PANELS]
     assert all(h.attrs["id"] == p.attrs["aria-labelledby"] for p in board.elements() for h in p.find_all("h2"))
     assert {name: list(signed_in.rows(signed_in.panel(page, name))) for name in signed_in.panels(page)} == {
-        "Your assistant": ["Allowed to", "Confirm a delete", *(web.answer_row(q)[0] for q in web.QUESTIONS), "Ask me questions"],
+        "Your AI": ["Allowed to", "Confirm a delete", *(web.answer_row(q)[0] for q in web.QUESTIONS), "Ask me questions"],
         "Your record": ["Daily targets", "Private notes", "Saved foods", "Saved routines", "Your exercises",
                         "Log a climb"],
         "Your look": ["Colour", "On a meal", *(name for _, name, _ in web.LOOK_ROWS)],
@@ -1153,7 +1153,6 @@ def test_the_account_facts_are_the_user_row_value_by_value(signed, name, email):
     assert f"<code>{user.id}</code>" in page and f"<code>{user.subject}</code>" in page
     if name:
         assert "<b>Asha</b>" not in page and html.escape(name, quote=True) in page and "a<i>" not in page
-    assert [shown(p) for p in ids.find_all("p")] == ['Ask your assistant "who am I" to see the same 2 ids.']
     zone = setting(page, "Units and time", "Time zone")
     assert signed_in.rows(signed_in.panel(page, "Units and time"))["Time zone"] == "Not chosen yet"
     assert [label.text() for label in zone.find_all("label")] == ["Until you choose, days are counted in UTC"]
@@ -1414,7 +1413,7 @@ def test_each_switch_refusal_says_the_pages_line_in_its_row(signed, data):
     r = post(signed, "/settings/claude-can", **data)
     assert r.status_code == 400 and only_user().claude_can == "log_delete"  # switch decision 2
     assert calls(only_user().id)[-1] == ("set_claude_can", False, "invalid_field")
-    row = setting(r.text, "Your assistant", "Allowed to")
+    row = setting(r.text, "Your AI", "Allowed to")
     assert refusal_of(row) == [("claude-can-error", SWITCH_LINE)]
     radios = [i for i in row.find_all("input") if i.attrs.get("type") == "radio"]
     assert [(i.attrs["name"], i.attrs.get("aria-invalid"), i.attrs.get("aria-describedby")) for i in radios] == \
@@ -1434,7 +1433,7 @@ def test_a_switch_refusal_with_another_code_says_the_rows_general_line(signed, m
     r = post(signed, "/settings/claude-can", claude_can="log")  # switch decision 1: was read
     result = services.set_claude_can(only_user().id + 10**6, "log")
     assert r.status_code == 400 and result["error"] == "no_account" and only_user().claude_can == "log_delete"
-    assert refusal_of(setting(r.text, "Your assistant", "Allowed to")) == [("claude-can-error", web.SWITCH_ERROR_GENERAL)]
+    assert refusal_of(setting(r.text, "Your AI", "Allowed to")) == [("claude-can-error", web.SWITCH_ERROR_GENERAL)]
     for text in service_messages(result):
         assert text not in r.text, text
 
@@ -1446,9 +1445,9 @@ def test_the_switch_shows_two_labelled_radios_and_checks_the_stored_one(signed, 
     the label in bold, its line after it, saying your assistant. The current one is checked, and named on the closed row."""
     services.set_claude_can(only_user().id, value)
     page = signed.get("/settings").text
-    row = setting(page, "Your assistant", "Allowed to")
+    row = setting(page, "Your AI", "Allowed to")
     [fieldset] = row.find_all("fieldset", "choices")
-    assert [lg.text() for lg in fieldset.find_all("legend")] == ["What your assistant may do"]
+    assert [lg.text() for lg in fieldset.find_all("legend")] == ["What your AI may do"]
     got = []
     for choice in fieldset.find_all("label", "choice"):
         [radio] = choice.find_all("input")
@@ -1459,12 +1458,12 @@ def test_the_switch_shows_two_labelled_radios_and_checks_the_stored_one(signed, 
         ("log_delete", "Read, log and delete", SWITCH_ALLOWS["log_delete"][1]),
         ("log", "Read and log", SWITCH_ALLOWS["log"][1])]]
     assert all(not line.startswith(label) for _, _, _, _, label, line in got)  # no line repeats its label
-    assert [shown(p) for p in row.find_all("p", "note")] == ["Only you can change this, not your assistant."]
+    assert [shown(p) for p in row.find_all("p", "note")] == ["Only you can change this. Your AI cannot."]
     assert [b.text() for b in row.find_all("button")] == ["Save"]
     # What a delete in the chat can come to is said beside the choice that allows it, in the row under this one.
-    confirm = setting(page, "Your assistant", "Confirm a delete")
+    confirm = setting(page, "Your AI", "Confirm a delete")
     assert [(p.attrs.get("id"), shown(p)) for p in confirm.find_all("p", "note")] == [
-        ("delete-confirm-warning", 'With "In the chat", an assistant running on its own could delete with nobody watching.')]
+        ("delete-confirm-warning", 'With "In the chat", an AI that runs by itself could delete while you are not watching.')]
     assert [i.attrs.get("value") for i in confirm.find_all("input") if i.attrs.get("aria-describedby")] == ["chat"]
 
 
@@ -1515,7 +1514,7 @@ def test_settings_offers_export_and_the_delete_link(signed):
         export = setting(page, "Import and export", "Export my data")
         assert [b.text() for b in export.find_all("button")] == ["Export"]
         assert [shown(p) for p in export.find_all("p")] == [
-            "You get a zip of CSV files. It holds everything you logged, deleted entries too."]
+            "You get a zip with everything you logged, deleted entries too."]
         account = signed_in.panel(page, "Your account")
         [link] = account.find_all("a")
         assert (link.attrs["href"], shown(link), [s.classes for s in link.find_all("span")]) == (
@@ -1557,8 +1556,8 @@ SWITCH_EVERYTHING = {"whoami", "list_exercises", "get_progress", "get_log", "fin
                      "get_figures"}  # rebirth.md, Stage 10, the page a link opens
 SWITCH_ALLOWS = {
     "log_delete": (SWITCH_EVERYTHING | {"delete_entry"},
-                   "Your assistant can add, change and delete what is in your record, and change settings such as your time "
-                   "zone, units and targets. Most deletes need your yes first. Undo brings a deleted entry back."),
+                   "Your AI can add, change and delete entries, and change settings such as your time "
+                   "zone, units and targets. Most deletes need your yes first. You can bring back a deleted entry."),
     # 2026-12-28, the owner asked for far fewer words: the whole record and the settings, with no list of each.
     "log": (SWITCH_EVERYTHING,
             "Everything above except deleting."),

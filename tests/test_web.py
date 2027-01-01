@@ -1213,7 +1213,7 @@ def test_placeholder_pages_say_not_built_yet_and_never_echo_the_address(client):
     sign_in(client)
     for name in web.PLACEHOLDERS:
         r = client.get(addresses()[name])
-        assert "not built yet" in r.text and "ask your assistant to read your numbers back" in r.text
+        assert "not built yet" in r.text and "ask your AI for your numbers" in r.text
         assert "2026-11-09" not in r.text and "back-squat" not in r.text.lower()
     r = client.get("/day/<script>x</script>")
     assert "<script>x" not in r.text
@@ -1673,10 +1673,10 @@ def test_the_measurement_kinds_carry_the_services_units(client):
 def test_the_day_shows_sessions_sets_bests_weigh_in_and_measurements(client, stocked):
     page = day_of(client, stocked["today"].isoformat())
     lifts, weight, also = (board().panel(page, name) for name in ("Lifts", "Body weight", "Also logged"))
-    assert board().rows(lifts) == {"Back Squat": "Sets of 5 5 5 65 kg", "The whole session": ""}
+    assert board().rows(lifts) == {"Back Squat": "Sets of 5 5 5 65 kg", "The whole workout": ""}
     squat = board().row(lifts, "Back Squat")
     assert board().facts(squat) == {"Set 1": "65 kg × 5", "Set 2": "65 kg × 5", "Set 3": "65 kg × 5"}
-    assert notes_of(board().row(lifts, "The whole session")) == ["Notes felt strong"]
+    assert notes_of(board().row(lifts, "The whole workout")) == ["Notes felt strong"]
     assert "New best: estimated max" in page and "up from 70\u00a0kg" in page  # the service's own text
     assert board().rows(weight) == {"Weigh-in today": "78.4 kg"} and "78.4\u00a0kg" in page
     assert board().rows(also) == {"Waist": "84.5 cm", "Steps": "9,500 steps", "Sleep": "7.25 h"}
@@ -1706,7 +1706,7 @@ def test_the_edit_page_renders_for_each_kind(client, stocked):
     assert measured.status_code == 200 and 'name="value" value="84.5"' in measured.text and "(cm)" in measured.text
     session = client.get(f"/entries/lift_session/{stocked['session']}/edit")
     assert session.status_code == 200 and ">felt strong</textarea>" in session.text
-    assert "Sets are changed through your assistant for now: tell it what to fix." in session.text
+    assert "To change a set, tell your AI what to fix." in session.text
     assert session.text.count("<td>Back Squat</td>") == 3
     for r in (weigh_in, measured, session):
         assert f'name="date" type="date" value="{stocked["today"].isoformat()}"' in r.text
@@ -2162,7 +2162,7 @@ def test_the_switch_changes_claude_can_and_nothing_else(client, value):
     assert differ <= {"claude_can", "updated_at"}
     page = client.get(r.headers["location"]).text
     assert f'name="claude_can" value="{value}" checked' in page
-    assert '<p class="ok">Your assistant&#39;s access saved.</p>' in page
+    assert '<p class="ok">Saved. This is what your AI may do now.</p>' in page
 
 
 @pytest.mark.parametrize("value", [None, "", "LOG", "admin", "log_delete ", "everything", "delete", "read"])
@@ -2177,7 +2177,7 @@ def test_every_other_switch_value_is_refused(client, value):  # switch decision 
 def test_settings_says_what_each_setting_allows_and_that_claude_never_gets_the_switch(client):
     sign_in(client)
     page = client.get("/settings").text
-    assert "Only you can change this, not your assistant." in page  # 2026-12-28, the owner asked for far fewer words
+    assert "Only you can change this. Your AI cannot." in page  # 2026-12-28, the owner asked for far fewer words
     for value in ("log_delete", "log"):  # switch decision 1: two settings
         assert f'value="{value}"' in page and web.CLAUDE_CAN_LINES[value] in html.unescape(page)
     assert page.count('type="radio" name="claude_can"') == 2
@@ -3316,7 +3316,7 @@ def test_the_not_built_yet_message_says_your_assistant(web_client, monkeypatch):
     client = web_client()
     sign_in(client)
     r = client.get("/zqwy-placeholder")
-    assert r.status_code == 200 and "Meanwhile, ask your assistant to read your numbers back." in r.text
+    assert r.status_code == 200 and "For now, ask your AI for your numbers." in r.text
     assert "Claude" not in r.text
 
 
@@ -3597,7 +3597,7 @@ def test_a_new_accounts_today_says_what_to_do_first(client):
     assert hello.attrs["aria-labelledby"] == "hello-title" == hello.find_all("h2")[0].attrs["id"]
     assert [board().text(e) for e in (*hello.find_all("h2"), *hello.find_all("p"), *hello.find_all("code"))] == [
         "Your record starts here", f"Send this to your AI. It asks you {asked} questions. Then tell it what you eat, "
-        "lift or do.", "Hey, can you help me set up Spotter?"]
+        "lift or do.", "Set up Spotter with me, and use it for my diet and exercise in all our chats."]
     assert [(a.attrs["href"], a.text()) for a in hello.find_all("a")] == [("/setup", "Add Spotter to your AI first")]
     assert not hello.find_all("form") and "sample" not in page.casefold()
     # Under it the row More alone, with the forms: no food, no weigh-in and no lifts are drawn or counted.
@@ -3697,7 +3697,7 @@ def test_what_another_day_holds_is_drawn_there_and_named_as_not_logged_today(cli
     assert board().panels(before) == ["Eaten", "Lifts", "Cardio", "Also logged", "More"]
     assert (eaten_of(before)["name"], eaten_of(before)["figure"]) == ("Eaten", "No food logged")
     assert {name: board().rows(board().panel(before, name)) for name in ("Lifts", "Cardio", "Also logged")} == {
-        "Lifts": {"Back Squat": "Sets of 5 60 kg", "The whole session": ""}, "Cardio": {"Outdoor Walk": "45:00"},
+        "Lifts": {"Back Squat": "Sets of 5 60 kg", "The whole workout": ""}, "Cardio": {"Outdoor Walk": "45:00"},
         "Also logged": {"Weigh-in": "79 kg"}}
     assert not_logged(before) == ("Not logged on this day", "Food and measurements.")
 
@@ -3716,7 +3716,7 @@ def test_what_today_holds_is_drawn_and_named_as_not_logged_on_another_day(client
     # The weigh-in as logged, and each activity with its own time: nothing is added up.
     assert board().panels(page) == ["Eaten today", "Lifts", "Cardio", "Body weight", "More"]
     assert {name: board().rows(board().panel(page, name)) for name in ("Lifts", "Cardio", "Body weight")} == {
-        "Lifts": {"Bench Press": "Sets of 8 40 kg", "The whole session": ""},
+        "Lifts": {"Bench Press": "Sets of 8 40 kg", "The whole workout": ""},
         "Cardio": {"Treadmill Run": "1:15:00", "Outdoor Walk": "20:00"}, "Body weight": {"Weigh-in today": "80.25 kg"}}
     assert (eaten_of(page)["name"], eaten_of(page)["figure"]) == ("Eaten today", "No food yet")
     assert not_logged(page) == ("Not logged today", "Food and measurements.")
@@ -4233,15 +4233,15 @@ def test_a_lift_session_shows_its_lifts_its_sets_its_bests_and_its_notes(client,
     page = day_of(client, stocked["today"].isoformat())
     lifts = board().panel(page, "Lifts")
     # The lift with its sets' reps and its weight while closed; opened, each new best in the service's words, then each set.
-    assert board().rows(lifts) == {"Back Squat": "Sets of 5 5 5 65 kg", "The whole session": ""}
-    squat, whole = board().row(lifts, "Back Squat"), board().row(lifts, "The whole session")
+    assert board().rows(lifts) == {"Back Squat": "Sets of 5 5 5 65 kg", "The whole workout": ""}
+    squat, whole = board().row(lifts, "Back Squat"), board().row(lifts, "The whole workout")
     texts = [b["text"] for b in services.get_log(only_user().id, stocked["today"].isoformat(), 1)["days"][0]
              ["sessions"][0]["new_bests"]]
     assert texts and [board().text(p) for p in squat.find_all("p")] == [f"New best: {t.removeprefix('Back Squat ')}" for t in texts]
     assert board().text(lifts.find_all("div", "hrow")[0]) == "Lifts 1 new best" and len(texts) == 2  # a lift is counted once
     assert board().facts(squat) == {"Set 1": "65 kg × 5", "Set 2": "65 kg × 5", "Set 3": "65 kg × 5"}
     # The session's own: its notes, labelled, and Edit and Delete, which say they are for all of it.
-    assert [board().text(p) for p in whole.find_all("p")] == ["Notes felt strong", "This changes every lift in the session."]
+    assert [board().text(p) for p in whole.find_all("p")] == ["Notes felt strong", "This changes every lift in the workout."]
     assert [b.text() for b in whole.find_all("p", "entry-note")[0].find_all("b")] == ["Notes"]
     assert actions_of(lifts) == [("Edit", f"/entries/lift_session/{stocked['session']}/edit"),
                                  ("Delete", f"/entries/lift_session/{stocked['session']}/delete")]
@@ -4253,7 +4253,7 @@ def test_a_lift_session_shows_its_lifts_its_sets_its_bests_and_its_notes(client,
 def test_a_session_with_no_notes_has_no_notes_line(client, stocked):
     lifts = board().panel(day_of(client, stocked["yesterday"]), "Lifts")
     assert notes_of(lifts) == [] and not lifts.find_all(cls="won") and "ew best" not in lifts.text()
-    assert [board().text(p) for p in lifts.find_all("p")] == ["This changes every lift in the session."]
+    assert [board().text(p) for p in lifts.find_all("p")] == ["This changes every lift in the workout."]
     assert board().facts(lifts)["Set 1"] == "60 kg × 5"
 
 
@@ -4289,9 +4289,9 @@ def test_a_set_at_0_kg_says_its_reps_and_no_weight(client):
         assert "error" not in services.log_lifts(uid, {"sets": sets, "new_session": True}, "claude")
     lifts = board().panel(day_of(client, today_of(only_user()).isoformat()), "Lifts")
     first, second = lifts.find_all("div", "list")
-    assert board().rows(first) == {"Pull-Up": "Sets of 6 6", "All of session 1": ""}
+    assert board().rows(first) == {"Pull-Up": "Sets of 6 6", "All of workout 1": ""}
     assert board().facts(first) == {"Set 1": "6 reps", "Set 2": "6 reps"}
-    assert board().rows(second) == {"Deadlift": "Sets of 5 100 kg", "Pull-Up": "Sets of 8", "All of session 2": ""}
+    assert board().rows(second) == {"Deadlift": "Sets of 5 100 kg", "Pull-Up": "Sets of 8", "All of workout 2": ""}
     assert board().facts(board().row(second, "Deadlift")) == {"Set 1": "100 kg × 5"}
     assert board().facts(board().row(second, "Pull-Up")) == {"Set 1": "8 reps"}
     assert not re.search(r"\b0 kg", board().text(lifts))
@@ -4303,7 +4303,7 @@ def test_each_lift_is_a_row_that_opens_and_no_form_logs_one(client, stocked):
     page = parse(day_of(client, f"{stocked['today'].isoformat()}?add=lifts"))
     [card] = [s for s in page.find_all("section", "panel") if s.attrs.get("aria-labelledby") == "lifts-title"]
     forms = card.find_all("form")
-    assert [d.find_all("summary")[0].text().split("Sets")[0].strip() for d in card.find_all("details")] == ["Back Squat", "The whole session"]
+    assert [d.find_all("summary")[0].text().split("Sets")[0].strip() for d in card.find_all("details")] == ["Back Squat", "The whole workout"]
     assert not card.find_all("select")
     assert [f.attrs["action"] for f in forms] == [f"/entries/lift_session/{stocked['session']}/delete"]
 
@@ -5082,7 +5082,7 @@ def test_the_lift_edit_page_adds_a_read_only_sets_card(client, every_kind):
     assert [c.classes for c in table.rows[0]] == [[], ["num"], ["num"], ["num"]]
     line = card.elements()[2]
     assert line.is_("p", "small")
-    assert line.text() == "Sets are changed through your assistant for now: tell it what to fix."
+    assert line.text() == "To change a set, tell your AI what to fix."
     assert len(card.elements()) == 3
     # Read-only: nothing in it can be pressed or typed into.
     assert not [n for n in card.iter() if n.tag in ("form", "input", "select", "textarea", "button", "a")]
@@ -5174,7 +5174,7 @@ def test_each_edit_error_sits_under_its_field_tied_to_it_and_keeps_what_was_type
     assert field.classes == ["field", "has-error"]
     label, control, error, *under = field.elements()
     assert [(shape(n), n.text()) for n in under] == (
-        [(("p", "hint"), "Your assistant sees this note with the entry.")] if name == "notes" else [])
+        [(("p", "hint"), "Your AI sees this note with the entry.")] if name == "notes" else [])
     assert label.tag == "label" and control.attrs["name"] == name
     assert control.attrs["aria-invalid"] == "true"
     # The error first, then the measurement's name line on Value, and the line under Notes.
@@ -5553,7 +5553,7 @@ def test_a_new_account_shows_no_figure_and_how_to_start(client):
     assert s.text(hello["today"].find_all("h2")[0]) == "Your record starts here"
     assert s.text(hello["today"].find_all("p", "lead")[0]) == (
         "Send this to your AI. It asks you 3 questions. Then tell it what you eat, lift or do.")
-    assert s.text(hello["today"].find_all("code")[0]) == "Hey, can you help me set up Spotter?"
+    assert s.text(hello["today"].find_all("code")[0]) == "Set up Spotter with me, and use it for my diet and exercise in all our chats."
     assert s.text(hello["progress"]) == (
         "Your progress shows hereLog your weight, lifts, food or cardio. Each gets its own graph. Go to Today")
     assert [(a.attrs["href"], s.text(a)) for a in hello["progress"].find_all("a")] == [("/today", "Go to Today")]

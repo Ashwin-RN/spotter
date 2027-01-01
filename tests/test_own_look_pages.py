@@ -274,6 +274,6 @@ def test_a_look_that_cannot_be_drawn_still_has_both_ways_back(site, broken, asks
     with db.new_session() as s:
         s.execute(PersonLook.__table__.update().values(look=broken))
         s.commit()
-    assert rows_of(client)["Your own look"] == "Cannot be drawn"
+    assert rows_of(client)["Your own look"] == "Needs fixing"
     assert "saved=look" in send(client, asks).headers["location"]
     assert "Your own look" not in rows_of(client) and OURS.findall(page(client)) == []

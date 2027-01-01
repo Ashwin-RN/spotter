@@ -443,8 +443,8 @@ def test_deleting_the_account_takes_every_memory_row_and_the_page_counts_them(sw
     mine, theirs = held(one), held(other)
     counts = dict(web._delete_counts(one))
     assert counts["Saved notes"] == mine["memory_note"]
-    assert counts["Note revisions"] == mine["memory_revision"]
-    assert counts["Memory choices"] == mine["memory_choice"]
+    assert counts["Earlier versions of notes"] == mine["memory_revision"]
+    assert counts["Your choices about notes"] == mine["memory_choice"]
     assert not set(MEMORY_TABLES) & set(counts)
     done = account.delete_account(one)
     assert done["deleted"] and {t: done["rows"][t] for t in MEMORY_TABLES} == mine
@@ -457,7 +457,7 @@ def test_the_registries_name_the_three_tables():
     assert erased.index("memory_revision") < erased.index("memory_note")  # a version before its note
     assert {m.__tablename__ for m in account.NOT_HEALTH} & set(MEMORY_TABLES) == {"memory_choice"}
     assert set(MEMORY_TABLES) <= set(fields.OTHER_TABLES)
-    assert {web.EXTRA_DELETE_LABELS[t] for t in MEMORY_TABLES} == {"Saved notes", "Note revisions", "Memory choices"}
+    assert {web.EXTRA_DELETE_LABELS[t] for t in MEMORY_TABLES} == {"Saved notes", "Earlier versions of notes", "Your choices about notes"}
 
 
 def test_a_choice_alone_is_no_health_data_and_a_note_is(person):

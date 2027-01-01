@@ -1627,10 +1627,9 @@ def filled_count(s, user_id: int, batch_id: int) -> int:
 # The page's promise for a yes written in parts (P6): the plan path's preview, and a small one whose yes would pass the
 # 24-hour window or wait behind an unfinished run. A small yes that fits keeps today's line. An undo counts entries
 # more than 90 days old as past its reach (import_undo), so the promise is bounded by that, never "at any time".
-PROMISE = ("Your yes writes what this preview shows, in parts, by itself. You can leave this page. If you change a day "
-           "this import writes, Spotter leaves that day for you to look at and writes the rest. A day you do not look "
-           "at keeps your entries after 30 days. You can undo the whole import while it is written and for 90 days "
-           "after.")
+PROMISE = ("If you say yes, Spotter adds what you see here, in parts. You can leave this page. If you change a day the "
+           "import is adding to, Spotter leaves that day for you to look at and adds the rest. A day you do not look at "
+           "keeps your entries after 30 days. You can undo the whole import while it runs and for 90 days after.")
 
 
 def _again_offered(batch, now) -> dict:
@@ -2323,8 +2322,8 @@ def _parsed(scope, on, kind, choice, part) -> dict:
         if day is None or kind not in imports.ORDER:
             return _fail("invalid_choice", "That day could not be read. Open the review again.")
         if choice == "both" and kind not in imports.BOTH_KINDS:
-            return _fail("invalid_choice", "Food and measurements are totals: Spotter never adds two sources' totals "
-                                           "for a day. Keep Spotter's or take the file's.")
+            return _fail("invalid_choice", "Food and measurements are totals for a day, so you pick one. Keep "
+                                           "Spotter's or use the file's.")
         start, end = day, day
         if part not in (None, ""):  # one activity of the day, or one measurement's kind: never the day's others
             part = _part(kind, part)

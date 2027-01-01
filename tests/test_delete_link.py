@@ -45,7 +45,7 @@ RULE = ("Delete only the entry the person named. Several fit: ask which first, n
         "where they delete it. No link: ask, and delete only on a yes. Say what was deleted and that "
         "restore_entry brings it back. If the person did not want it deleted, restore it, and say they can turn "
         "deleting off on Settings.")
-WARNING = 'With "In the chat", an assistant running on its own could delete with nobody watching.'
+WARNING = 'With "In the chat", an AI that runs by itself could delete while you are not watching.'
 # Where each kind's Delete button posts: the kind's own delete, which the day page, Foods and Routines draw.
 ACTIONS = {"saved_food": "/foods/{}/delete", "routine": "/routines/{}/delete",
            "program": "/routines/program/{}/delete"}
@@ -418,7 +418,7 @@ def test_the_delete_without_the_form_token_is_refused_and_deletes_nothing(client
 # ---------------------------------------------------------------- Settings
 
 def assistant_panel(page: str):
-    return signed_in.panel(page, "Your assistant")
+    return signed_in.panel(page, "Your AI")
 
 
 def confirms(page: str):
@@ -451,7 +451,7 @@ def test_settings_saves_the_chat_and_the_page_back_on_the_card(client):
     assert landed == SITE + "/settings?saved=delete_in_chat#assistant"
     assert only_user().delete_in_chat is True
     page = client.get(landed).text
-    assert "Where you confirm a delete saved." in signed_in.text(assistant_panel(page))
+    assert "Saved. This is where you confirm a delete." in signed_in.text(assistant_panel(page))
     assert confirms(page) == ("In the chat", "chat")
     again = location(post(client, "/settings/delete-confirm", delete_in_chat="chat"))
     assert "saved=unchanged" in again

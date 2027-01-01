@@ -642,7 +642,7 @@
     // own_look.csv (migration 0045): the looks the person's assistant made, 1 a row. This account keeps its own.
     { id: "spotter_look", app: "Spotter", source: "spotter", verified: true, kind: "none",
       test: function (h) { return h.length === 2 && all(h, ["which", "look"]); },
-      reason: "The look your assistant made for you, not imported", said: "Not imported: the look your assistant made for you" },
+      reason: "The look your assistant made for you, not imported", said: "Not imported: the look your AI made for you" },
     // measurement_events.csv with its notes column: each measurement as logged. measurements.csv has one row a day and no
     // note, so a day's notes are read here and go back on its one entry (dayNotes, in build). An older export's file
     // has no such column, and is spotter_kept's.
@@ -2192,7 +2192,7 @@
     mapCard.textContent = "";
     mapCard.hidden = false;
     mapCard.appendChild(el("h2", { id: "map-title", text: "Say what each column is" }));
-    mapCard.appendChild(el("p", { class: "small", text: "Only the columns you give a Spotter field are sent, and only as rows. Of a column left out, no value ever leaves this device: only its name is sent, so that Spotter knows these columns again." }));
+    mapCard.appendChild(el("p", { class: "small", text: "Only the columns you match are sent. For a column you leave out, only its name is sent, never its values. That way Spotter knows this kind of file next time." }));
     state.notImported.forEach(function (x) { mapCard.appendChild(el("p", { class: "warn-line", text: "Not imported: " + x.why })); });
     if (state.passed.length) {
       var shown = state.passed.slice(0, 3).join(", ") + (state.passed.length > 3 ? " and others" : "");
@@ -2410,7 +2410,7 @@
       el("thead", {}, [el("tr", {}, [el("th", { scope: "col", text: "Column" }), el("th", { scope: "col", text: "First values" }), el("th", { scope: "col", text: "Spotter field" })])]),
       rows])]));
     if (entry.fields.indexOf("notes") >= 0 || entry.fields.indexOf("keep_note") >= 0) {
-      box.appendChild(el("p", { class: "small", text: "Your assistant sees a note with its entry." }));
+      box.appendChild(el("p", { class: "small", text: "Your AI sees a note with its entry." }));
     }
     if (entry.options.warmups !== undefined) box.appendChild(option(entry, "warmups", "Leave out warm-up sets"));
     if (entry.options.adjustment !== undefined) box.appendChild(option(entry, "adjustment", "Leave out the app's calorie adjustment rows: they are not exercise"));

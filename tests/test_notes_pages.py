@@ -20,7 +20,7 @@ from tests.test_web import post, seam, web_client  # noqa: F401 - fixtures
 
 NOTE, OTHER = "slept badly\nleft knee stiff", "felt strong"
 TODAY = DAY.isoformat()
-LABEL = "Your assistant sees this note with the entry."
+LABEL = "Your AI sees this note with the entry."
 HELP = "Keep the notes to 2,000 characters or fewer."
 SESSION_HELP = "Those notes were not saved: keep them to 2,000 characters or fewer."
 TOO_LONG = "x" * (rules.TEXT_MAX + 1)

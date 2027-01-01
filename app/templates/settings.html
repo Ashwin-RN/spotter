@@ -17,14 +17,14 @@
 {% if not restricted %}
 {# What the assistant may do and how it answers. The switch's words are web.CLAUDE_CAN_LABELS and CLAUDE_CAN_LINES, the
    person's only: the assistant is never offered it. The br at a label's end says in the markup that its line is another. #}
-<section class="panel" aria-labelledby="assistant-title"><h2 id="assistant-title">Your assistant</h2>
+<section class="panel" aria-labelledby="assistant-title"><h2 id="assistant-title">Your AI</h2>
 {{ saved_at(cards.claude_can) }}
 <div class="list" id="{{ cards.claude_can }}">
   {% call rows.row("Allowed to", words=allowed_words, open=switch_error) %}
     <form class="stack" method="post" action="/settings/claude-can#{{ cards.claude_can }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">{{ refusal("claude-can-error", switch_error) }}
       <fieldset class="choices">
-        <legend class="sr">What your assistant may do</legend>
+        <legend class="sr">What your AI may do</legend>
         {% for value, label, line in choices %}
         <label class="choice">
           <input type="radio" name="claude_can" value="{{ value }}"{% if user.claude_can == value %} checked{% endif %}{% if switch_error %} aria-invalid="true" aria-describedby="claude-can-error"{% endif %}>
@@ -32,7 +32,7 @@
         </label>
         {% endfor %}
       </fieldset>
-      <p class="note">Only you can change this, not your assistant.</p>
+      <p class="note">Only you can change this. Your AI cannot.</p>
       <div class="form-actions"><button class="primary">Save</button></div>
       <input type="hidden" name="key" value="{{ form_key() }}">
     </form>
@@ -94,7 +94,7 @@
       {{ refusal("questions-error", questions_error) }}
       <label class="choice">
         <input type="checkbox" name="suggest_questions" value="on"{% if questions_on %} checked{% endif %}{% if questions_error %} aria-invalid="true" aria-describedby="questions-error"{% endif %}>
-        <span><strong>Let Spotter suggest a question<br></strong> Your assistant may ask after you log, at most 1 a day.</span>
+        <span><strong>Let Spotter suggest a question<br></strong> Your AI may ask after you log, at most 1 a day.</span>
       </label>
       <div class="form-actions"><button class="primary">Save</button></div>
       <input type="hidden" name="key" value="{{ form_key() }}">
@@ -133,8 +133,8 @@
 {% macro won(field) %}{% if field in won_over %}<p class="note">Your own look decides this. What you pick here shows once that look is off.</p>{% endif %}{% endmacro %}
 <div class="list in-columns" id="{{ cards.look }}">
   {% if own_is %}
-  {% call rows.row("Your own look", words={"on": "On", "lost": "Cannot be drawn", "off": "Off for now"}[own_is]) %}
-    <p class="note">{% if own_is == "on" %}Your AI made it with you. This page never wears it, so you can always read it. To change it, tell your AI.{% elif own_is == "lost" %}You see Spotter's own look for now. Ask your AI to mend yours, or take it off.{% else %}Spotter has switched off every look that an AI made, for now. Yours is kept.{% endif %}</p>
+  {% call rows.row("Your own look", words={"on": "On", "lost": "Needs fixing", "off": "Off for now"}[own_is]) %}
+    <p class="note">{% if own_is == "on" %}Your AI made it with you. This page keeps the plain look, so you can always read it. To change it, tell your AI.{% elif own_is == "lost" %}You see Spotter's own look for now. Ask your AI to fix yours, or take it off.{% else %}Spotter has switched off every look that an AI made, for now. Yours is kept.{% endif %}</p>
     {% call look_form(look_off) %}<div class="form-actions"><button class="primary">Take it off</button></div>{% endcall %}
   {% endcall %}
   {% endif %}
@@ -188,7 +188,7 @@
   {% call rows.row("Export my data") %}
     <form class="stack" method="post" action="/settings/export">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <p class="note">You get a zip of CSV files. It holds everything you logged, deleted entries too.</p>
+      <p class="note">You get a zip with everything you logged, deleted entries too.</p>
       <label class="choice"><input type="checkbox" name="include_notes" value="yes">
         <span>Include my private notes</span></label>
       <div class="form-actions"><button class="primary">Export</button></div>
@@ -217,7 +217,7 @@
         </label>
         {% endfor %}
       </fieldset>
-      <p class="note">Spotter and your assistant show {{ label|lower }} this way. Your entries do not change.</p>
+      <p class="note">Spotter and your AI show {{ label|lower }} this way. Your entries do not change.</p>
       <div class="form-actions"><button class="primary">Save</button></div>
       <input type="hidden" name="key" value="{{ form_key() }}">
     </form>
@@ -258,7 +258,7 @@
 <div class="list" id="{{ cards.stop_assistant }}">
   {% for box, label, at in consent_rows %}
   {% call rows.row(label, words=at|on_day_utc(user.time_zone, today) if at else "Not given", open=not at or (choices_error and box == "health")) %}
-    {% if box != "terms" %}<p class="note">{{ "Without it, logging is off." if box == "health" else "Without it, your assistant cannot read or log." }}</p>{% endif %}
+    {% if box != "terms" %}<p class="note">{{ "Without it, logging is off." if box == "health" else "Without it, your AI cannot read or log." }}</p>{% endif %}
     <span class="entry-actions">{% if box == "terms" %}<a class="action" href="/terms">Read them</a> {% endif %}{% if not at %}<a class="action" href="{{ consent_href }}">Give it</a>{% endif %}
     {#- The erase while box 2 is given, and after its take-back while anything it erases is still there. #}
     {%- if box == "health" and health_held %}<a class="action" href="{{ stop_health_href }}">Stop keeping my health data</a>
@@ -272,13 +272,12 @@
   {% if not restricted %}
   {% call rows.row("Account ids") %}
     <dl class="facts"><dt>Sign-in id</dt><dd><code>{{ user.subject }}</code></dd><dt>Account id</dt><dd><code>{{ user.id }}</code></dd></dl>
-    <p class="note">Ask your assistant "who am I" to see the same 2 ids.</p>
   {% endcall %}
   {% endif %}
   {% call rows.row("Sign out") %}
     <form class="stack" method="post" action="/sign-out">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <p class="note">This signs you out on every device. Your assistant keeps working.</p>
+      <p class="note">This signs you out on every device. Your AI keeps working.</p>
       <div class="form-actions"><button class="primary">Sign out</button></div>
     </form>
   {% endcall %}

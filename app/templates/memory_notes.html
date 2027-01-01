@@ -120,7 +120,7 @@
                      hint="In your own words, up to 1,024 characters.") }}
       {{ parts.field("new-kind", "kind", "Kind", choices=kinds, empty="No kind") }}
       {{ parts.field("new-about", "about", "About", required=true,
-                     hint="Names with commas between them, such as shoulder, bench or Dubai.") }}
+                     hint="Put commas between them, such as shoulder, bench or Dubai.") }}
       {{ parts.field("new-lasts", "lasts", "Lasts", choices=lasting) }}
       {{ parts.field("new-until", "until", "Its last day, if it has one", type="date") }}
       {{ parts.field("new-date", "date", "True since", type="date", hint="Empty for today.") }}

@@ -329,8 +329,8 @@ def test_preview_from_plan_draws_as_inline(site, engine, monkeypatch):
     plan = batch_of(post(client, action="stage", rows=rows))
     assert plan != inline and engine.check() == 1
     second = _page(client.get(f"{PAGE}?batch={plan}").text)
-    old = ("This preview lasts 30 minutes. Your yes writes exactly what it shows, or nothing if anything in\n"
-           "    Spotter changed since.")
+    old = ("This preview lasts 30 minutes. If you say yes, Spotter adds exactly what you see here. If your log\n"
+           "    changed in the meantime, it adds nothing and shows you a new preview.")
     assert old in first and import_file.PROMISE in second
     def same(html, batch):
         return html.replace(f"batch={batch}", "batch=N").replace(f'name="batch" value="{batch}"', "batch")
@@ -528,9 +528,9 @@ def test_every_state_draws_its_words(site, engine, monkeypatch):
     assert line == ("Spotter imports up to 50,000 entries in any 24 hours. 38,500 are written in the next few minutes, "
                     "the other 23,000 by themselves from about 22 Dec, 2:05 pm. You do not need to come back.")
     assert import_file.PROMISE == (
-        "Your yes writes what this preview shows, in parts, by itself. You can leave this page. If you change a day "
-        "this import writes, Spotter leaves that day for you to look at and writes the rest. A day you do not look at "
-        "keeps your entries after 30 days. You can undo the whole import while it is written and for 90 days after.")
+        "If you say yes, Spotter adds what you see here, in parts. You can leave this page. If you change a day "
+        "the import is adding to, Spotter leaves that day for you to look at and adds the rest. A day you do not look at "
+        "keeps your entries after 30 days. You can undo the whole import while it runs and for 90 days after.")
     # accepted, run by run state: the first of its 3 parts written by the runner, 1,000 entries
     batch = other
     assert import_parts.run_once() and run_of(uid, batch).entries_written == 1000
@@ -669,7 +669,7 @@ GOLDEN = {'choose': [303, '/settings/import?batch=2&review=1'],
          '  \n'
          '  \n'
          '  <p class="warn-line"><strong>1 of the file\'s 2 days already have entries in\n'
-         "    Spotter: more than a third.</strong> Spotter's entries were kept on those days. Review them before "
+         "    Spotter: more than a third.</strong> Spotter kept your entries on those days. Look at them before "
          'you say yes.</p>\n'
          '  \n'
          '  \n'
@@ -768,9 +768,9 @@ GOLDEN = {'choose': [303, '/settings/import?batch=2&review=1'],
          '    <button class="secondary" name="action" value="cancel">Cancel</button>\n'
          '    <input type="hidden" name="key" value="*">\n'
          '  </form>\n'
-         '  <p class="small">This preview lasts 30 minutes. Your yes writes exactly what it shows, or nothing if '
-         'anything in\n'
-         '    Spotter changed since.</p>\n'
+         '  <p class="small">This preview lasts 30 minutes. If you say yes, Spotter adds exactly what you see here. '
+         'If your log\n'
+         '    changed in the meantime, it adds nothing and shows you a new preview.</p>\n'
          '</section>\n'
          '\n'
          '\n'
@@ -797,8 +797,8 @@ GOLDEN = {'choose': [303, '/settings/import?batch=2&review=1'],
                    '    0 changed, 0 refused, 2 left out.</p>\n'
                    '  \n'
                    '  <p>Thu 17 Dec: 2 weigh-ins, 1 measurement, 1 lift session, 1 cardio entry, 1 food entry from '
-                   '1 row of food. By your choice it took\n'
-                   '    the place of 1 of your entry on days Spotter\n'
+                   '1 row of food. By your choice it\n'
+                   '    replaced 1 of your entry on days Spotter\n'
                    '    already had.</p>\n'
                    '  <p><a class="action" href="/settings/import?batch=2&amp;undo=1#undo">Undo this '
                    'import</a></p>\n'
@@ -836,7 +836,7 @@ GOLDEN = {'choose': [303, '/settings/import?batch=2&review=1'],
                 '  \n'
                 '  \n'
                 '  <p class="warn-line"><strong>1 of the file\'s 2 days already have entries in\n'
-                "    Spotter: more than a third.</strong> Spotter's entries were kept on those days. Review them "
+                "    Spotter: more than a third.</strong> Spotter kept your entries on those days. Look at them "
                 'before you say yes.</p>\n'
                 '  \n'
                 '  \n'
@@ -936,17 +936,17 @@ GOLDEN = {'choose': [303, '/settings/import?batch=2&review=1'],
                 '    <button class="secondary" name="action" value="cancel">Cancel</button>\n'
                 '    <input type="hidden" name="key" value="*">\n'
                 '  </form>\n'
-                '  <p class="small">This preview lasts 30 minutes. Your yes writes exactly what it shows, or '
-                'nothing if anything in\n'
-                '    Spotter changed since.</p>\n'
+                '  <p class="small">This preview lasts 30 minutes. If you say yes, Spotter adds exactly what '
+                'you see here. If your log\n'
+                '    changed in the meantime, it adds nothing and shows you a new preview.</p>\n'
                 '</section>\n'
                 '\n'
                 '<section class="panel" id="review" aria-labelledby="review-title">\n'
                 '  <h2 id="review-title">Days Spotter already holds</h2>\n'
-                "  <p>On each of these days Spotter's entries were kept. You may take the file's in their place, "
-                'or, for weigh-ins,\n'
-                '    lift sessions and cardio, keep both. Food and measurements are totals: Spotter never adds two '
-                "sources' totals.</p>\n"
+                "  <p>Spotter kept your entries on these days. You can use the file's instead. "
+                'For weigh-ins, workouts and cardio you\n'
+                '    can also keep both. Food and measurements are totals for a day, '
+                "so you pick one.</p>\n"
                 '  \n'
                 '  <form method="post" action="/settings/import" class="form-actions">\n'
                 '    <input type="hidden" name="csrf_token" value="*">\n'

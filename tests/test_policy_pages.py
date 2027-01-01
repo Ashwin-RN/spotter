@@ -318,7 +318,7 @@ def test_the_export_readme_starts_with_its_line():
 
 
 def test_a_deleted_entry_is_hidden_in_the_page_lines():
-    assert web.CLAUDE_CAN_LINES["log_delete"].endswith("Undo brings a deleted entry back.")
+    assert web.CLAUDE_CAN_LINES["log_delete"].endswith("You can bring back a deleted entry.")
     for path in ("templates/home.html", "templates/hi.html", "web.py"):
         assert "Nothing is erased" not in (web.HERE / path).read_text(encoding="utf-8")
 

@@ -138,7 +138,7 @@ def test_settings_goes_on_saying_it_once_a_card_has(site):  # noqa: F811
     ok(person, own=PAPER, keep=True)
     spoil(person, look=OLD)
     own_looks.was_told(person)
-    assert rows_of(client)["Your own look"] == "Cannot be drawn" and OURS.findall(page(client)) == []
+    assert rows_of(client)["Your own look"] == "Needs fixing" and OURS.findall(page(client)) == []
 
 
 def test_that_it_was_told_can_not_be_kept_breaks_no_answer(chat, monkeypatch):  # noqa: F811

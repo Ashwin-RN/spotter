@@ -13,7 +13,7 @@
 {% block main %}
 {{ rows.title("Account suspended") }}
 <div class="board one">
-<section class="panel" aria-labelledby="line-title"><h2 id="line-title">This account is suspended, so its pages and your assistant cannot use it.</h2>
+<section class="panel" aria-labelledby="line-title"><h2 id="line-title">This account is suspended. Its pages are closed, and your AI cannot use it.</h2>
   <p class="note">{% if stop_assistant or health_held %}You can still export your data, take back your choices and delete your account.{% else %}You can still export your data and delete your account.{% endif %}</p>
   <form method="post" action="/settings/export">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

@@ -40,7 +40,7 @@ def answer(**values) -> int:
 
 def form_at(page: str, name: str):
     """The form of one question on Settings: the one that says it asks it."""
-    [form] = [f for f in signed_in.panel(page, "Your assistant").find_all("form") if signed_in.sends(f).get("asks") == name]
+    [form] = [f for f in signed_in.panel(page, "Your AI").find_all("form") if signed_in.sends(f).get("asks") == name]
     return form
 
 
@@ -131,7 +131,7 @@ def test_nothing_is_chosen_for_someone_not_asked_and_an_answer_or_a_skip_is_for_
     choices = {q.name: [c.value for c in q.choices] for q in QUESTIONS}
     page = client.get("/settings").text
     assert drawn(page) == {name: (values, []) for name, values in choices.items()}
-    rows = lambda page: signed_in.rows(signed_in.panel(page, "Your assistant"))  # noqa: E731
+    rows = lambda page: signed_in.rows(signed_in.panel(page, "Your AI"))  # noqa: E731
     names = {q.name: web.answer_row(q)[0] for q in QUESTIONS}
     assert {name: rows(page)[said] for name, said in names.items()} == dict.fromkeys(NAMES, "Not set")
     answer(next_step="always", detail=None)
@@ -164,7 +164,7 @@ def test_a_value_no_choice_gives_keeps_nothing_and_leaves_what_was_chosen(client
         """{a question's name: (what is chosen, whether its row is open, whether every choice is tied to the error)}"""
         out = {}
         for question in QUESTIONS:
-            row = signed_in.row(signed_in.panel(page, "Your assistant"), web.answer_row(question)[0])
+            row = signed_in.row(signed_in.panel(page, "Your AI"), web.answer_row(question)[0])
             radios = [i for i in row.find_all("input") if i.attrs.get("type") == "radio"]
             tied = {(i.attrs.get("aria-invalid"), i.attrs.get("aria-describedby")) for i in radios}
             assert tied in ({("true", "answers-error")}, {(None, None)})

@@ -263,7 +263,7 @@ Your Spotter log, one CSV file per kind of record. Some records Spotter holds ar
                       machine's own number
   entry_versions.csv  empty: fitness_revisions.csv has what it had. It stays for a program that opens
                       it by name
-  feedback.csv        each note sent to Spotter's maker through the assistant and still kept: text
+  feedback.csv        each note sent to Spotter's maker through your AI and still kept: text
                       is the note, doing, expected and happened its three parts, and topic what it
                       is about
   lift_session_metadata.csv
@@ -302,7 +302,7 @@ cardio_entries.csv, bodyweight.csv, food_entries.csv, and climb_metadata.csv for
 measurement's note is in measurement_events.csv: measurements.csv has one row a day and gives none.
 Deleted rows are included: deleted_at says when.
 logged_by, in lift_sessions, bodyweight, measurements, food_entries and cardio_entries, says how a row
-came in: web (on Spotter's own pages), claude (through the assistant) or import (brought over from
+came in: web (on Spotter's own pages), claude (through your AI) or import (brought over from
 another app's export with import_entries).
 Times are UTC (ISO 8601, with +00:00). Dates are the account's own local dates.
 Weights are in kg, distances in km and a lift set's distance_m in metres, in every file, whatever
@@ -426,7 +426,7 @@ ANSWERS_FILE = """  your_answers.csv    what you want of Spotter: each question 
 # A look in the person's own words (migration 0045), only when they have one.
 OWN_LOOK_FILE_NAME = "own_look.csv"
 OWN_LOOK_COLUMNS = ("which", "look")
-OWN_LOOK_FILE = """  own_look.csv        the look your assistant made for you: the one you have now, the one before it, and
+OWN_LOOK_FILE = """  own_look.csv        the look your AI made for you: the one you have now, the one before it, and
                       the example last shown, each as it was sent. {} is Spotter's own look
 """
 # README.txt's words for the files after README's own, in their order: a file's are there when the archive holds it.

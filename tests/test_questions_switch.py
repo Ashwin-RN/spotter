@@ -21,7 +21,7 @@ from tests.test_web import post, seam, web_client  # noqa: F401 - fixtures
 
 FIELD = "suggest_questions"
 LABEL = "Let Spotter suggest a question"
-LINE = "Your assistant may ask after you log, at most 1 a day."
+LINE = "Your AI may ask after you log, at most 1 a day."
 
 
 def turn(send, on: bool) -> dict:
@@ -250,7 +250,7 @@ def test_one_person_s_switch_is_no_other_one_s(send, make_user):
 def switch(page: str) -> dict:
     """The row of the questions as Settings draws it: what it is set to, whether it is open, the box and whether it is
     ticked, the words beside it, what the form sends unseen, and the line of a refusal or None."""
-    panel = signed_in.panel(page, "Your assistant")
+    panel = signed_in.panel(page, "Your AI")
     row = signed_in.row(panel, "Ask me questions")
     [form], [box] = row.find_all("form"), [i for i in row.find_all("input") if i.attrs.get("type") == "checkbox"]
     said = [signed_in.text(p) for p in row.find_all("p", "error")]
@@ -281,8 +281,8 @@ def test_settings_draws_the_box_as_it_is_with_one_line_and_saves_both_ways(send)
 def test_the_card_of_what_an_assistant_may_do_says_it_can_change_settings(send):
     """2026-12-28, the owner asked for far fewer words: turning the questions off is one of the settings it can change."""
     now = web.CLAUDE_CAN_LINES["log_delete"]
-    assert now == ("Your assistant can add, change and delete what is in your record, and change settings such as "
-                   "your time zone, units and targets. Most deletes need your yes first. Undo brings a deleted entry back.")
+    assert now == ("Your AI can add, change and delete entries, and change settings such as "
+                   "your time zone, units and targets. Most deletes need your yes first. You can bring back a deleted entry.")
     assert now.replace("'", "&#39;") in send.client.get("/settings").text
 
 
