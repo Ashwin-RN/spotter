@@ -413,7 +413,7 @@ class _Read(_Days):
 
     def _kinds(self, said: set[str]) -> list[dict]:
         """A line for each other thing of the days, by its kind. said: the names of what is on the card already."""
-        out, single = [], []
+        out, single, counted = [], [], False  # counted: whether a line has every workout, those with no details too (_done)
         over = {kind: thing for kind, name in ENTRY_OF.items() if (thing := pieces.piece(name)).daily in _OVER}
         for kind in sorted(self.entries, key=lambda kind: [*_OVER].index(over[kind].daily) if kind in over else len(_OVER)):
             some = [e for e in self._of(kind) if self.log._id_of(kind, [e]) not in said]
@@ -425,10 +425,12 @@ class _Read(_Days):
                 continue
             if kind in over:
                 out.append(_OVER[over[kind].daily](self, over[kind], some))
+                counted |= over[kind].daily == "happens" and not pieces.narrower(over[kind].name)
                 continue
             by: dict[str, list] = {}
             for e in some:
-                by.setdefault(self.log._id_of(kind, [e]), []).append(e)
+                if not (counted and days.is_workout(e)):
+                    by.setdefault(self.log._id_of(kind, [e]), []).append(e)
             for id_, held in by.items():
                 if self.log._figure_of(kind, held):  # read off, and not done: where it is now, and where it was
                     first, last = (self.log._figure_of(kind, [e]) for e in (held[0], held[-1]))

@@ -333,7 +333,9 @@ class _Card:
         said = [(text, run[-1]) for run in runs for text in (
             [formatting.days(run[0], run[-1], self.today)] if len(run) > 2 else [self._day(d) for d in run])]
         months = {f" {formatting.days(day, day, self.today).partition(' ')[2]}" for _, day in said}
-        month = months.pop() if len(months) == 1 else ""  # said once, at the end, when it is the same for all
+        month = months.pop() if len(months) == 1 else ""  # said once, at the end, when each of them ends with it
+        if not all(text.endswith(month) for text, _ in said):
+            month = ""
         return formatting.joined([text.removesuffix(month) for text, _ in said]) + month
 
     def _few(self, lines: list[dict], most: int) -> list[dict]:

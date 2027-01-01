@@ -18,6 +18,8 @@ growing(s, user_id, first, last, today=None) -> Counted
 trained(s, user_id, first=None, last=None, today=None) -> {day: kinds}
     The days of training, in order, each with the kinds logged on it, of lift, cardio and climb. A day said to be trained
     with none of them logged is a workout of no known kind, and has none here.
+is_workout(row) -> bool
+    Whether a row makes its day one of these: a lift, a cardio or a climb session, or what was said of it, trained.
 unsure(trained) -> {day}
     Those of no known kind. They are in the count of workouts, and what is narrower may have been done on each: its figure is
     not known there, and is never 0.
@@ -108,6 +110,11 @@ def trained(s, user_id: int, first: date | None = None, last: date | None = None
             *([model.date <= last] if last < today else [])) for kind, model in RECORDS.items()))):
         found.setdefault(metrics.on_or_before(on, today), set()).add(kind)
     return {day: frozenset(found[day]) for day in sorted(found)}
+
+
+def is_workout(row) -> bool:
+    fact = shape_store.MODELS[shapes.DAY]
+    return isinstance(row, tuple(RECORDS.values())) or isinstance(row, fact) and (row.name, row.word) == (TRAINING, TRAINED)
 
 
 def unsure(trained: Mapping[date, Collection[str]]) -> set[date]:
