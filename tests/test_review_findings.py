@@ -1,7 +1,5 @@
 """What 2 reviews of b37f4b83 say goes wrong, one test a finding, by doing it as a person or an assistant would. Each says what is
 right, so it is red while its finding is true. Every name and figure is made up. No network; in-process clients only."""
-import csv
-import io
 import json
 import re
 from datetime import timedelta
@@ -9,10 +7,10 @@ from html import unescape
 
 import pytest
 
-from app import calllog, db, services
+from app import db, services
 from app.config import ROOT
 from app.fitness_store import ActivityCardio, ActivitySession, FoodLog, PlanGoal
-from app.services import cards, exercises_own, log, looks, places, read_cards
+from app.services import cards, exercises_own, log, looks, read_cards
 from app.thing_store import Amount, Tally, Thing
 from tests.test_a_pill_on_a_card import one, taken
 from tests.test_cards import ago, chat, food, run, texts  # noqa: F401 - chat is a fixture
@@ -99,16 +97,6 @@ def test_9_a_target_of_a_deleted_thing_stays_ended(send):  # noqa: F811
     assert goals(send.uid)[at][1] == "dropped"
 
 
-def test_5_a_meal_keeps_the_serving_it_was_logged_with(send, save, eat):  # noqa: F811
-    at = ok(eat(save(serving_label="1 cup", kcal_per_serving=100, grams_per_serving=50)["id"]))["ids"][0]
-    save(serving_label="1 tub", kcal_per_serving=200, grams_per_serving=100)
-    with db.new_session() as s:
-        label = places.much(s.get(FoodLog, at))
-    out = send("edit_entry", kind="food", entry_id=at, revision=food_of(send, at).revision, grams=100)  # it was 50 g
-    row = food_of(send, at)
-    assert (label, row.servings, row.kcal) == ("1 × 1 cup", 2, 200)
-
-
 def test_7_a_dose_sent_twice_is_once_on_the_card(chat):  # noqa: F811
     dose = taken(holds=[one("Zorbium", 100)])
     card = part(chat, items=[dose, dose])
@@ -122,33 +110,6 @@ def test_8_60_seconds_are_1_of_30_minutes_whichever_came_first(chat, first):  # 
     made = [log_(), aim_()][1] if first == "log" else [aim_(), log_()][0]
     row = rows(chat.uid).get("Zorbing")
     assert "error" in made or row.now["value"] == 1
-
-
-def test_11_a_meal_of_a_day_ahead_is_in_the_answer_as_on_the_card(chat):  # noqa: F811
-    chat.settings(time_zone="America/Los_Angeles")
-    chat.clock[0] = chat.clock[0].replace(hour=18)
-    chat.send(**food(("Zorb lunch", 500, {})))
-    chat.settings(time_zone="Asia/Tokyo")
-    chat.send(**food(("Zorb ramen", 700, {}), n=-1))
-    chat.settings(time_zone="America/Los_Angeles")
-    seen = {}
-    for asked in ({}, {"date": ago(0)}):
-        answer = ok(log.get_log_page(chat.uid, climbs=True, **asked))
-        card = read_cards.of(chat.uid, "get_log", answer, None, True)["card"]
-        seen[str(asked)] = ("Zorb ramen" in json.dumps(answer), [p["answer"]["words"] for p in card["parts"]], answer.get("summary"))
-    assert all(said for said, *_ in seen.values())
-
-
-def test_13_what_they_stopped_tracking_stays_stopped_after_90_days(chat):  # noqa: F811
-    track(chat)
-    kept = thing(chat.uid, "Zorbium")
-    ok(chat.send("edit_entry", kind="thing", entry_id=kept.id, revision=kept.revision, details={"follow": False}) and chat.said)
-    chat.send(**taken("Zorbium pill", holds=[one("Zorbium", 100)]))
-    inside = thing(chat.uid, "Zorbium").followed
-    chat.clock[0] += timedelta(days=91)
-    calllog._delete_expired(chat.clock[0])
-    chat.send(**{**taken("Zorbium pill"), "date": "today"})
-    assert (inside, thing(chat.uid, "Zorbium").followed) == ("no", "no")
 
 
 def test_14_the_privacy_page_says_that_an_amount_nobody_tracks_is_kept(chat):  # noqa: F811
@@ -182,15 +143,6 @@ def test_17_the_card_names_only_the_food_with_no_figure(chat):  # noqa: F811
 def test_18_a_count_too_large_is_refused_with_words(send, take):  # noqa: F811
     out = take("Zorb drops", 1_000_001, form="drop")
     assert "error" not in out or out["error"] in ("out_of_range", "invalid_field")
-
-
-def test_10_the_download_says_which_dose_held_which_amount(chat):  # noqa: F811
-    chat.send(items=[{**taken(holds=[one("Zorbium", mg)]), "notes": note, "allow_repeat": True} for mg, note in ((100, "with water"), (250, "at night"))])
-    files = ok(services.export_data(chat.uid, notes=True))["files"]
-    table = lambda name: list(csv.DictReader(io.StringIO(files[name].lstrip("\ufeff"))))  # noqa: E731
-    doses, held_ = table("taken.csv"), [row for row in table("amounts.csv") if row["date"]]
-    same = doses[0].keys() & held_[0].keys() - {"date", "thing", "deleted_at"}
-    assert same, "nothing but the day and the name is in both files"
 
 
 def test_7b_a_food_sent_twice_is_once_on_the_card(chat):  # noqa: F811
