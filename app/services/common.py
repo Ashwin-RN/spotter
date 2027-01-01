@@ -98,7 +98,7 @@ from datetime import date, datetime, timedelta
 from functools import partial
 from typing import NamedTuple
 
-from sqlalchemy import Date, case, delete, func, insert, or_, select, tuple_, update
+from sqlalchemy import Date, and_, case, delete, func, insert, or_, select, tuple_, update
 from sqlalchemy.orm import Session
 
 from app import db, details, fitness_store, formatting, measure_store, rules, short_list, thing_store, users, weight_store
@@ -998,17 +998,17 @@ def exercises(s: Session, kind: str | None = None, user_id: int | None = None) -
     With an account, the person's own exercises too (own), but those they hid, and their own names are loaded for the
     matcher (rules.OWN). A shared row that took the name of one of their own is left out of their list: theirs is used
     until they merge it. With no account, the shared list alone, and rules.OWN is no one."""
-    mine = own(s, user_id)
-    query = select(Exercise).where(Exercise.retired.is_(False)).order_by(Exercise.id)
-    if mine.user_id is None:
-        query = query.where(Exercise.user_id.is_(None))
-    else:
-        query = query.where(or_(Exercise.user_id.is_(None), Exercise.user_id == mine.user_id))
-    if kind is not None:
-        query = query.where(Exercise.kind == kind)
-    rows = list(s.scalars(query))
-    taken = {name for name, r in mine.rows.items() if not r.hidden}
-    return [e for e in rows if e.user_id is not None or e.name not in taken]
+    own(s, user_id)
+    return offered(s, kind, user_id)
+
+
+def offered(s: Session, kind: str | None = None, user_id: int | None = None) -> list[Exercise]:
+    """The rows of exercises, in 1 question: for a list of names that matches nothing, so it loads no rules.OWN."""
+    of_kind = Exercise.user_id.is_(None) if kind is None else and_(Exercise.user_id.is_(None), Exercise.kind == kind)
+    whose = of_kind if user_id is None else or_(of_kind, Exercise.user_id == user_id)  # theirs of each kind: a name is taken in all
+    rows = list(s.scalars(select(Exercise).where(Exercise.retired.is_(False), whose).order_by(Exercise.id)))
+    taken = {e.name for e in rows if e.user_id is not None}
+    return [e for e in rows if kind in (None, e.kind) and (e.user_id is not None or e.name not in taken)]
 
 
 def worked(row: Exercise) -> tuple[dict[str, float], str | None]:

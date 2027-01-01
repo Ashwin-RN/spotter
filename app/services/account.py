@@ -1106,7 +1106,9 @@ def names_offered(kind: str, user_id: int | None = None, fits: Callable[[str], b
     """The names of a kind that a form offers a person: Spotter's list in its order, then their own but those they hid. fits: which
     of them the form can take, asked while their own are loaded (rules.OWN)."""
     with db.new_session() as s:
-        return [e.name for e in _listed(common_exercises(s, kind, user_id)) if fits is None or fits(e.name)]
+        if fits is None:
+            return [e.name for e in _listed(common.offered(s, kind, user_id))]
+        return [e.name for e in _listed(common_exercises(s, kind, user_id)) if fits(e.name)]
 
 
 def _search(rows: list[Exercise], search: str, key: str, mine: rules.Own = rules.NO_ONE) -> list[Exercise]:
