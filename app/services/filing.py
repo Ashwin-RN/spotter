@@ -108,8 +108,9 @@ def _counted(name: str, unit: str) -> bool:
 
 
 def _meant(s, user_id: int, name: str, unit: str):
-    """The thing of theirs a name is of. What a food or a pill holds comes first. A mass is of nothing else, and a count is of the thing itself."""
-    sorts = ((things.SUBSTANCE,) if things.one_unit(unit) in things.IN_MCG else (things.OWN,) if _counted(name, unit)
+    """The thing of theirs a name is of. What a food or a pill holds comes first. What a unit measures, a mass or a time, is
+    of nothing else, so that it is the same target whether it or a time of the thing came first. A count is of the thing itself."""
+    sorts = ((things.SUBSTANCE,) if things.one_unit(unit) in things.MEASURED else (things.OWN,) if _counted(name, unit)
              else (things.SUBSTANCE, things.OWN))
     return next(filter(None, (things.find(s, user_id, name, sort) for sort in sorts)), None)
 
@@ -186,8 +187,9 @@ def _own_amount(s, user, data: dict, by: str, row) -> tuple[dict | None, dict | 
         if err:
             return None, err
         thing = holding.read_as(s, thing)
-    if thing.sort == things.SUBSTANCE:
-        turned, err = things.in_unit(value, asked.unit or thing.unit, thing.unit)
+    if thing.sort == things.SUBSTANCE or things.one_unit(asked.unit) in things.MEASURED:  # a count takes no number of a unit
+        kept = thing.unit if thing.sort == things.SUBSTANCE else "times"
+        turned, err = things.in_unit(value, asked.unit or kept, kept)
         if err:
             return None, {**err, "field": asked.field}
         value = float(turned)
