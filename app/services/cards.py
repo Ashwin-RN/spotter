@@ -910,7 +910,10 @@ class _Card:
     def _not_known(self, row: dict, on: date, mine: list) -> str:
         """Which foods of a day a thing is not known for."""
         eaten = food._day_rows(self.s, self.user.id, on, self.today)[0] or mine
-        names = [e.description for e in eaten if getattr(e, COLUMN_OF.get(row["id"], ""), None) is None]
+        column = COLUMN_OF.get(row["id"])
+        thing = None if column else next((one for one in things.tracked(self.s, self.user.id) if things.id_of(one) == row["id"]), None)
+        names = ([e.description for e in eaten if getattr(e, column) is None] if column else
+                 amounts.lacking(self.s, self.user, thing, on, eaten, self.today) if thing else [])
         said = f"{row['name']} is not known for {formatting.show(row['day']['without'], 'count')} food{'' if row['day']['without'] == 1 else 's'}"
         return f"{said}: {places.listed(names, places.WORDS - len(said) - 2)}".removesuffix(": ")
 

@@ -846,6 +846,15 @@ def added(s, user, thing: Thing, on: date, new: list, today: date, together: tup
     return was, now
 
 
+def lacking(s, user, thing: Thing, on: date, eaten: Iterable[FoodLog], today: date) -> list[str]:
+    """The names of those entries of a day that added counts as without: what says that it does not know the figure, then each food that
+    says nothing of the thing. eaten: the foods of the day."""
+    food, day, kind = in_food_on(s, user, thing, today)(on), metrics.on_or_before(on, today), fitness_store.kind_of(FoodLog)
+    rows = [row for row in _asked(s, user, thing, on, on, today, food)[1] if metrics.on_or_before(row["date"], today) == day]
+    says = {row["id"] for row in rows if row["kind"] == kind}
+    return [row["name"] for row in rows if row["value"] is None] + [e.description for e in eaten if food and e.id not in says]
+
+
 def by_day(s, user, thing: Thing, first_: date, last: date, today: date | None = None, *, food: bool) -> ByDay:
     """food: whether it is added up from food too. A day counts when each entry the thing is asked of has a figure for it: of what was
     taken those that hold it, of food every one. With food asked, the day's food has to be whole as well."""
