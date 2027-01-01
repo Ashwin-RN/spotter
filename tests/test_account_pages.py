@@ -601,7 +601,7 @@ def test_a_suspended_person_can_take_back_the_assistant_box(suspended_web):
     r = post(client, "/settings/stop-assistant", key="c" * 32)
     assert r.status_code == 303 and consent.state(user.id)["assistant"] is None
     landed = client.get(r.headers["location"])
-    assert is_suspended_page(landed) and "Sending to your assistant stopped." in landed.text
+    assert is_suspended_page(landed) and "Stopped. Your AI can no longer read your log" in landed.text
     assert 'action="/settings/stop-assistant#"' not in landed.text  # nothing left to stop
 
 

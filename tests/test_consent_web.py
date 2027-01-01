@@ -108,7 +108,7 @@ def agreed(page: str) -> dict:
         forms = [signed_in.sends(form) for form in row.find_all("form")]
         out[label] = (said, "open" in row.attrs, [(a.text(), a.attrs["href"]) for a in row.find_all("a")]
                       + [(form["button"], form["to"]) for form in forms])
-    assert list(out) == ["Terms", "Your health data", "Sending to your assistant"]
+    assert list(out) == ["Terms", "Your health data", "Sending to your AI"]
     return out
 
 
@@ -525,9 +525,9 @@ def test_stop_sending_to_the_assistant_takes_back_box_3_once(client):
     assert first.headers["location"] == SITE + "/settings?saved=stop_assistant#choices"
     assert given(user.id)["assistant"] is None and given(user.id)["health"] is not None
     shown = client.get(first.headers["location"]).text
-    assert saved_over_choices(shown).startswith("Sending to your assistant stopped.")
+    assert saved_over_choices(shown).startswith("Stopped. Your AI can no longer read your log")
     assert 'action="/settings/stop-assistant#choices"' not in shown
-    assert agreed(shown)["Sending to your assistant"] == ("Not given", True, [("Give it", "/consent")])
+    assert agreed(shown)["Sending to your AI"] == ("Not given", True, [("Give it", "/consent")])
     again = post(client, "/settings/stop-assistant", key=key)
     assert again.headers["location"] == SITE + "/settings?saved=unchanged#choices"
     assert events()[-1] == ("assistant", "take_back") and len(events()) == 4
@@ -592,7 +592,7 @@ def test_settings_draws_each_box_and_its_way_back(client, make_user):
     assert agreed(page) == {  # box 3 is not given: its row is open on the way to give it, and there is nothing to stop
         "Terms": (terms, False, [("Read them", "/terms")]),
         "Your health data": (health, False, [("Stop keeping my health data", "/settings/stop-health")]),
-        "Sending to your assistant": ("Not given", True, [("Give it", "/consent")])}
+        "Sending to your AI": ("Not given", True, [("Give it", "/consent")])}
     choices = signed_in.panel(page, "What you agreed to")
     assert not choices.find_all("dt")  # the page's dl is the account's own facts (tests/test_consistency.py)
     assert [signed_in.text(p) for p in choices.find_all("p", "note")] == [
@@ -668,7 +668,7 @@ def test_an_account_with_no_box_1_can_export_and_delete_from_the_choices_page(cl
     [token] = EXPORT_FORM.findall(page)
     assert page.index('action="/consent"') < page.index('action="/settings/export"') < page.index(DELETE_LINK)
     before = "You see what goes before anything is deleted."  # the same words on both pages
-    for words in ("A zip of CSV files: everything you have logged, deleted entries included.", before):
+    for words in ("You get a zip with everything you logged, deleted entries too.", before):
         assert f'<p class="small">{words}</p>' in page, words
     assert to_consent(client.get("/settings"))  # Settings itself waits for box 1
     zipped = client.post("/settings/export", data={"csrf_token": token})
@@ -744,7 +744,7 @@ def test_the_stop_assistant_saved_line_says_the_assistant_can_no_longer_read_or_
     page = client.get("/settings").text
     r = post(client, "/settings/stop-assistant", key=form_key(page, "/settings/stop-assistant#choices"))
     shown = client.get(r.headers["location"]).text
-    assert saved_over_choices(shown) == "Sending to your assistant stopped. It can no longer read or log for you."
+    assert saved_over_choices(shown) == "Stopped. Your AI can no longer read your log or add to it."
 
 
 # ---------------------------------------------------------------- the fix pass of the final reviews (2026-12-05)

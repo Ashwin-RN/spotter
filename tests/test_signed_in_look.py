@@ -543,7 +543,7 @@ def test_what_was_agreed_to_has_its_day_and_its_way_back(client, make_user, boxe
     page = client.get("/settings").text
     main = main_of(page)
     rows = {n: [d for d in main.find_all("details") if d.elements()[0].elements()[0].text() == n]
-            for n in ("Terms", "Your health data", "Sending to your assistant")}
+            for n in ("Terms", "Your health data", "Sending to your AI")}
     day = formatting.on_day(today_of(only_user()), today_of(only_user()))
     assert all(len(held) == 1 for held in rows.values())
     assert sum(day in held[0].elements()[0].text() for held in rows.values()) == given
@@ -563,7 +563,7 @@ def test_taking_back_the_third_box_says_so_in_its_own_row(client):
     [key] = [i.attrs["value"] for i in form.find_all("input") if i.attrs["name"] == "key"]
     r = post(client, "/settings/stop-assistant", key=key)
     shown = main_of(client.get(r.headers["location"]).text).text()
-    assert "Sending to your assistant stopped. It can no longer read or log for you." in shown
+    assert "Stopped. Your AI can no longer read your log or add to it." in shown
 
 
 @pytest.mark.parametrize("lift, one, said", [

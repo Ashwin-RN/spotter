@@ -286,7 +286,7 @@ def test_the_attribution_stays_a_second_footer_after_the_site_footer():
 
 def test_the_homepage_line_sits_above_sign_in_to_start_only_where_it_shows(web_client):
     line = ("Spotter uses your Google name, email and sign-in id to make and protect your account. It shows them to "
-            "you and to the assistant you connect. Privacy policy.")
+            "you, and your name and email to the AI you connect. Privacy policy.")
     out = web_client().get("/").text
     said = line.replace("the assistant you connect", "the AI you connect")  # Home's words, 2026-12-27: your AI
     hello = out[out.index('aria-labelledby="h-hello"'):]
@@ -304,7 +304,7 @@ def test_the_sign_in_page_and_its_box(web_client):
     words = plain_words(main_of(r.text))
     assert words == ("Sign in Keep me signed in on this device. Sign in with Google "
                      "Spotter uses your Google name, email and sign-in id to make and protect your account. It shows "
-                     "them to you and to the assistant you connect. Privacy policy.")
+                     "them to you, and your name and email to the AI you connect. Privacy policy.")
     form = re.search(r"<form\b[^>]*>.*?</form>", r.text, re.S).group(0)
     assert 'method="get" action="/sign-in/go"' in form and 'name="keep" value="on"' in form
     assert "checked" not in form and "csrf_token" not in form and 'name="key"' not in form
@@ -458,8 +458,8 @@ def test_the_round_4_lines_are_the_contracts():
     assert web.CONSENT_ABOVE == ("Only the first box is needed for an account. Without the second, logging is off. "
                                  "The third works only with the second.")
     assert web.CONSENT_KEPT == "A box you already agreed to stays agreed here. Settings takes back the second and third."
-    assert web.SETTINGS_SAVED["stop_assistant"] == ("Sending to your assistant stopped. "
-                                                   "It can no longer read or log for you.")
+    assert web.SETTINGS_SAVED["stop_assistant"] == ("Stopped. Your AI can no longer read "
+                                                   "your log or add to it.")
     for line in (web.CONSENT_ABOVE, web.CONSENT_KEPT, web.LOGGING_OFF, web.CONSENT_REFUSED,
                  web.SETTINGS_SAVED["stop_assistant"]):
         assert tr.check(line, tr.PAGE) == [], line

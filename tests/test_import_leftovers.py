@@ -453,7 +453,7 @@ def test_each_kind_of_batch_says_what_its_counts_count(site):
     said = " ".join(files["README.txt"].split())
     assert ("counted_in says what they count: rows of the file (marked not exact where Spotter cannot be sure), or "
             "rows as sent where the file's rows were not kept. An import from chat has no file: its rows are the ones "
-            "your assistant sent. left_out always counts the rows the import page left out.") in said
+            "your AI sent. left_out always counts the rows the import page left out.") in said
     assert {m["format_version"] for m in read_csv(files["manifest.csv"])} == {"2"}
 
 

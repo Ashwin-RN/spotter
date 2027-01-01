@@ -532,14 +532,14 @@ SETTINGS_SAVED = {"time_zone": "Time zone saved.",
                   "delete_in_chat": "Saved. This is where you confirm a delete.",
                   "questions": "Your choice about questions saved.",
                   "answers": "Your answers saved.", "look": "Your look saved.",
-                  "stop_assistant": "Sending to your assistant stopped. It can no longer read or log for you.",
+                  "stop_assistant": "Stopped. Your AI can no longer read your log or add to it.",
                   "stop_health": "Your health log is erased."}
 # Settings restricted (box 1, not box 2): the choices card says so once (appendix D, changed 2026-12-05).
 LOGGING_OFF = "Logging is off until you agree to keeping your health data."
 # Stop keeping my health data when its erase failed after the take-back: the choices card says so (K4).
 NOT_ERASED = "Your health log was not erased. Press Stop keeping my health data again."
 # The Your choices card: each box by its label, in consent.BOXES' order (consent-and-policy.md, K4 Settings).
-CHOICE_LABELS = {"terms": "Terms", "health": "Your health data", "assistant": "Sending to your assistant"}
+CHOICE_LABELS = {"terms": "Terms", "health": "Your health data", "assistant": "Sending to your AI"}
 # The Units card (contract units.md R16): its two choices, each (the setting, its label, [(value, words)]), the values
 # update_settings' own. It posts to /settings with ZONE_CARD_FIELD set to its card's id, so the one Settings route
 # that stores a zone stores the units too (units_post).
@@ -2196,7 +2196,7 @@ README_TABLE = links.REPOSITORY + "#your-assistant"
 # The homepage's line above Sign in to start (consent-and-policy.md, appendix D): (words, address or None), the last
 # two words a link to /privacy. Drawn only where that button is.
 PRIVACY_LINE = (("Spotter uses your Google name, email and sign-in id to make and protect your account. It shows them "
-                 "to you and to the assistant you connect. ", None), ("Privacy policy", "/privacy"), (".", None))
+                 "to you, and your name and email to the AI you connect. ", None), ("Privacy policy", "/privacy"), (".", None))
 
 
 def site_foot() -> dict[str, list[tuple[str, str]]]:
@@ -2886,16 +2886,16 @@ CONSENT_BOXES = (
      "line": (("I agree that Spotter keeps and uses the health data I log, and what I tell it about myself: aims and notes. With "
                "them it keeps my fitness log, shows it to me, works out my progress, makes answers fit me, stops double entries "
                "and fixes faults.", None),),
-     "under": "This covers weight, measurements, steps, sleep, water, heart rate, food, lifts, cardio and climbs. It covers "
+     "under": "This covers weight, measurements, steps, sleep, water, heart rate, food, lifts, cardio and climbs. It covers what I say I take or do, such as vitamins or supplements, and other amounts in my food, such as iron. It covers "
               "what I say of a day, of a workout and of what happened, and goals, targets, routines and a program. It also covers the results Spotter works out from "
               "them, and health details in my notes, imports and feedback. Spotter's hosting provider stores it for "
               "Spotter. Settings turns notes off. I can take this back on Settings, which erases my log.",
      "link": ("/health-data", "Consumer health data privacy policy")},
     {"name": "assistant",
      "line": (("I agree that Spotter sends my entries, goals, aims, notes, settings and what it works out to the AI "
-               "assistant I connect, when it asks. I agree to this so the assistant can log, change and hide entries "
+               "I connect, when it asks. I agree to this so it can log, change and hide entries "
                "for me and answer me.", None),),
-     "under": "When it asks who I am, it also gets my name, my email and my account's ids. Its maker handles what it "
+     "under": "When it asks who I am, it also gets my name and my email. Its maker handles what it "
               "receives under my own terms and settings with it. Some makers use chats to improve their AI unless I "
               "turn that off in their settings. I can take this back on Settings. The pages still show my log.",
      "link": ("/health-data", "Consumer health data privacy policy")},

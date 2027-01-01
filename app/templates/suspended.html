@@ -19,7 +19,7 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button class="secondary">Export my data</button>
   </form>
-  <p class="note">A zip of CSV files: everything you have logged, deleted entries included.</p>
+  <p class="note">You get a zip with everything you logged, deleted entries too.</p>
   {% if saved_words %}{{ parts.saved_line(saved_words) }}{% endif %}
   {% if choices_error %}<p class="error" id="choices-error">{{ choices_error }}</p>{% endif %}
   {% if stop_assistant %}{{ parts.stop_assistant_form(csrf_token) }}{% endif %}

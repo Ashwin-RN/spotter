@@ -1119,7 +1119,7 @@ def test_settings_in_the_contracts_order(signed):
         "Your look": ["Colour", "On a meal", *(name for _, name, _ in web.LOOK_ROWS)],
         "Import and export": ["Import a file", "Export my data"],
         "Units and time": [*(label for _, label, _ in web.UNIT_CHOICES), "Time zone"],
-        "What you agreed to": ["Terms", "Your health data", "Sending to your assistant"],
+        "What you agreed to": ["Terms", "Your health data", "Sending to your AI"],
         "Your account": ["Account ids", "Sign out", "Delete my account"]}
     ids = {n.attrs.get("id") for n in signed_in.main(page).iter()}
     assert {"account", "zone", "units", "assistant", "answers", "questions", "choices"} <= ids  # where an address leads

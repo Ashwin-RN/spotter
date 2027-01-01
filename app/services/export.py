@@ -244,7 +244,7 @@ Your Spotter log, one CSV file per kind of record. Some records Spotter holds ar
   saved_foods.csv     each saved food; protein_g_per_serving, carbs_g_per_serving and
                       fat_g_per_serving are grams a serving, and items holds a saved meal's foods
                       as JSON, each with its numbers in the meal (blank for a plain food).
-                      estimated is true when the kcal is your assistant's estimate, or a part of a
+                      estimated is true when the kcal is your AI's estimate, or a part of a
                       meal's is, and macros_estimated the same of the protein, carbs and fat
   routines.csv        each routine: lifts holds its items as JSON, in the order done. A lift has
                       exercise, sets, reps and weight_kg (null when none was given); a hold has
@@ -255,10 +255,10 @@ Your Spotter log, one CSV file per kind of record. Some records Spotter holds ar
                       a weekday and a routine's name. start_on is the day week 1 starts
   food_entries.csv    each food entry; source says who supplied the number: you_said (the person),
                       saved_food (worked out from a saved food), usda (the USDA table) or
-                      claude_estimate (your assistant's estimate). estimated is true when the number is
+                      claude_estimate (your AI's estimate). estimated is true when the number is
                       an estimate, a saved food's too. protein_g, carbs_g and fat_g are
                       grams, blank when not logged; macros_estimated is true when they are
-                      your assistant's estimate; portion is how much was eaten, in the person's words
+                      your AI's estimate; portion is how much was eaten, in the person's words
   cardio_entries.csv  each cardio session; estimated_kcal is the app's estimate, machine_kcal the
                       machine's own number
   entry_versions.csv  empty: fitness_revisions.csv has what it had. It stays for a program that opens
@@ -321,7 +321,7 @@ OWN_FILE = """  own_exercises.csv   your own exercises and your own names for ex
                       exercise they stand for in alias_for. lift_sets.csv, cardio_entries.csv and
                       goals.csv name your own exercises as they name the others. primary_muscles
                       and secondary_muscles are what it works, and muscle_source says whether you
-                      said it or your assistant estimated it
+                      said it or your AI estimated it
 """
 # The record of imports, and the archive's own list of its files.
 BATCHES_FILE_NAME = "import_batches.csv"
@@ -336,7 +336,7 @@ BATCHES_FILE = """  import_batches.csv  each import: a batch row has its batch_i
                       and its counts: ready, duplicate, changed, held, left_out and invalid.
                       counted_in says what they count: rows of the file (marked not exact where
                       Spotter cannot be sure), or rows as sent where the file's rows were not kept.
-                      An import from chat has no file: its rows are the ones your assistant sent.
+                      An import from chat has no file: its rows are the ones your AI sent.
                       left_out always counts the rows the import page left out. An item row names
                       one entry the batch wrote (outcome written), or replaced or filled in (outcome
                       updated): its kind and entry_id, the id in that kind's file
@@ -364,7 +364,7 @@ BATCHES_FILE_RUNS = """  import_batches.csv  each import: a batch row has its ba
                       changed, held, left_out and invalid. counted_in says what they count: rows of
                       the file (marked not exact where Spotter cannot be sure), or rows as sent where
                       the file's rows were not kept. An import from chat has no file: its rows are the
-                      ones your assistant sent. left_out always counts the rows the import page left
+                      ones your AI sent. left_out always counts the rows the import page left
                       out. An item row names one entry the batch wrote (outcome written), or
                       replaced or filled in (outcome updated): its kind and entry_id, the id in that
                       kind's file

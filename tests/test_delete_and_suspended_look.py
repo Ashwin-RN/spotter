@@ -54,7 +54,7 @@ def test_what_a_suspended_person_can_do_is_a_button_here_and_a_row_where_it_has_
     client, *_ = suspended_web
     [panel] = main_of(client.get("/today").text).find_all("section", "panel")
     assert [(f.attrs["action"], [b.text() for b in f.find_all("button")]) for f in panel.find_all("form")] == [
-        ("/settings/export", ["Export my data"]), ("/settings/stop-assistant#", ["Stop sending to my assistant"]), ("/sign-out", ["Sign out"])]
+        ("/settings/export", ["Export my data"]), ("/settings/stop-assistant#", ["Stop sending to my AI"]), ("/sign-out", ["Sign out"])]
     assert [(a.attrs["href"], a.classes, a.text()) for a in panel.find_all("a")] == [
         ("/settings/stop-health", ["go"], "Stop keeping my health data"), ("/settings/delete", ["go"], "Delete my account")]
 

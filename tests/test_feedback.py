@@ -887,7 +887,7 @@ def privacy_card(web_client, path: str = "/privacy") -> str:
 def test_the_privacy_page_says_what_a_note_holds_who_reads_it_and_how_long_it_is_kept(web_client):
     page = privacy_card(web_client)
     for said in ("They read the log of calls and the feedback you send on a page in their own browser, not through "
-                 "an AI assistant.",  # who reads
+                 "an AI.",  # who reads
                  "They can reach the database to keep it running.",
                  f"Feedback you send: until it is dealt with, and at most until the first clean-up after "
                  f"{calllog.FEEDBACK_DAYS} days.",

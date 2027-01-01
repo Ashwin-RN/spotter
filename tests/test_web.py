@@ -231,7 +231,7 @@ def test_home_shows_no_address_and_no_command_when_the_address_is_unset(provider
 
 # Appendix D's homepage line, above Sign in to start: signed out only, where that button shows.
 PRIVACY_LINE = ("Spotter uses your Google name, email and sign-in id to make and protect your account. It shows them to "
-                "you and to the assistant you connect. Privacy policy.")
+                "you, and your name and email to the AI you connect. Privacy policy.")
 YOUR_PAGES = ("Your pages", "Today", "Everything you logged, by day.", "Progress",
               "Your bests, the weight trend, and how you are doing against your targets.", "Goals",
               "Each goal with the pace it needs and the pace so far.", "Foods", "Your saved foods.", "Routines",

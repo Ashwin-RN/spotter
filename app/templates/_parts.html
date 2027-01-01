@@ -4,12 +4,12 @@
 {# The saved line after a write: its words, after a green dot. #}
 {% macro saved_line(words) %}<p class="ok">{{ words }}</p>{% endmacro %}
 
-{# Stop sending to my assistant: one form, keyed, on Settings' choices card (card: its anchor) and on the suspended
+{# Stop sending to my AI: one form, keyed, on Settings' choices card (card: its anchor) and on the suspended
    page (security part 2, D28: no anchor there, so a bare #). The action is one plain address with the card at its
    end, as tests/test_inputs.py reads every template's form actions. #}
 {% macro stop_assistant_form(csrf_token, card="") %}<form method="post" action="/settings/stop-assistant#{{ card }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <button class="secondary">Stop sending to my assistant</button>
+        <button class="secondary">Stop sending to my AI</button>
         <input type="hidden" name="key" value="{{ form_key() }}">
       </form>{% endmacro %}
 

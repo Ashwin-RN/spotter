@@ -14,8 +14,9 @@
   </form>
   <h2 id="stop-title">Then erase your health log?</h2>
   <p>This cannot be undone. It erases every entry, goal, target, saved food and routine,
-    your program, what you want of Spotter, your edit history and your feedback. Logging stops, on these pages and through your AI, until
-    you agree again. Your sign-in, time zone, units and the record of your choices stay.</p>
+    your program and your private notes. It also erases your own exercises, what you take or do, the record of
+    your imports and how Spotter looks for you. What you want of Spotter, your edit history and your feedback go too.
+    Logging stops, on these pages and through your AI, until you agree again. Your sign-in, time zone, units and the record of your choices stay.</p>
   <form method="post" action="/settings/stop-health">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div class="form-actions"><a class="secondary" href="{{ settings_href }}">Keep my health data</a> <button class="danger">Erase my health log</button></div>
