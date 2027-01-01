@@ -108,6 +108,8 @@ A review holds the parts its row names, in that order. A part with nothing to sa
 
 Three rules over all of them. A week or a day that is not over is never a miss. A stretch is judged only when one target held through all of it, so that a target set or changed inside it calls nothing missed; and with no target now, nothing is. The sentence says what was logged: "workouts last week, 3 of 4 logged". That is true whatever was not logged.
 
+1 January 2027, on the owner's yes of that day: a weekly limit that the last week went over is missed, however little there is of it in this one, and the sentence says what is left: "This week: 1 so far, 0 left." A number to reach stays as it was: not missed once this week has met it.
+
 | `missed` | In a review |
 |---|---|
 | `when_asked` | It is left out, with the goal it is about, its line on a chart, and the target beside a figure on the wrong side of it, in the sentence and in its field |

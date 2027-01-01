@@ -333,9 +333,9 @@ def test_a_week_in_which_the_side_turned_is_not_judged(chat, later):
     assert review._aim_through(held(chat), "workouts", whole[0], whole[-1]) is None
 
 
-@pytest.mark.parametrize("now, ahead", [(1, None), (3, "This week: 3 so far, 2 over.")])
+@pytest.mark.parametrize("now, ahead", [(1, "This week: 1 so far, 0 left."), (3, "This week: 3 so far, 2 over.")])
 def test_the_review_of_a_limit_passed_last_week_and_this_one_says_how_far_over(chat, later, now, ahead):
-    """A week that is still inside the limit is not brought up."""
+    """A week that is still inside the limit does not hide the last one: it is said with what is left."""
     goal(chat, "workouts", high=1)
     later(14)
     with db.new_session() as s:
