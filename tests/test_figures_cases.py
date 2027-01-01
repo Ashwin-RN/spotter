@@ -347,8 +347,8 @@ def replies(today: dt.date) -> dict[str, tuple[list[str], list[str]]]:
 def test_the_quads_get_the_most_sets_however_a_set_is_counted():
     """On every day of a year: a set for its main muscle alone, or a half for each helping one too, by muscle or by the
     whole back. A set counts once for an area."""
-    from app.exercise_rows import ROWS
-    works = {r["name"]: (r["primary_muscles"], r["secondary_muscles"]) for r in ROWS if r["name"] in figures.MUSCLE}
+    from app.exercises import MOVEMENTS
+    works = {m.name: (m.primary_muscles, m.secondary_muscles) for m in MOVEMENTS if m.name in figures.MUSCLE}
     whole_back = {"lower back": "back", "middle back": "back", "lats": "back", "traps": "back"}
     for today in (dt.date(2026, 8, 1) + dt.timedelta(days=n) for n in range(366)):
         if today.day == 1:

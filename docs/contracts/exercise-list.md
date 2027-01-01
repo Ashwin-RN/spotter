@@ -871,3 +871,10 @@ in all.
 - Sets that are all alike read as before: "3 × 5 at 80 kg". Sets that differ say a weight once for the sets that follow at it, and its unit once: "60 kg × 5, 4, 70 × 3", in place of "60 kg × 5, 60 kg × 4, 70 kg × 3".
 - What was said of a set is in brackets after it, and a drop follows its set by "then": "70 kg × 5, 5, 5, then 60 × 6". Two drop sets that are the same are both said. Before, they were said as one.
 - No words that Spotter sends to be said on hold a ";". `tests/test_no_semicolon.py` holds the rule and names what is not such words.
+
+## Note of 2027-01-01: a row is one line of text
+
+R1's rows file held each movement as a table of its own over several lines. A row is now one line: its kind, then the columns
+`COLUMNS` in `app/exercises.py` names, a "|" between them and a comma in a list. The 494 movements, the comments above them, the
+plain words and their order are what they were, compared one by one. The five lines exempted from T1 for the gym name "leverage"
+are these whole lines now.

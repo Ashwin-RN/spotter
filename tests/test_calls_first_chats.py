@@ -147,8 +147,8 @@ def test_each_plain_word_is_its_activity_and_the_answer_names_it(send, word, act
 
 
 def test_the_words_are_no_name_or_alias_and_every_activity_is_on_the_list():
-    names = {row["name"]: row for row in exercises.ROWS if row["kind"] == "cardio"}
-    listed_names = {rules.name_key(n) for row in names.values() for n in (row["name"], *row["aliases"])}
+    names = {row.name: row for row in exercises.MOVEMENTS if row.kind == "cardio"}
+    listed_names = {rules.name_key(n) for row in names.values() for n in (row.name, *row.aliases)}
     for word, activity in exercises.ACTIVITY_WORDS.items():
         assert activity in names and rules.name_key(word) not in listed_names, word
 

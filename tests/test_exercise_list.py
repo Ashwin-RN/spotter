@@ -382,7 +382,7 @@ def test_the_region_is_the_primary_muscle_s_save_every_carry_and_sled_full_body(
 # ---------------------------------------------------------------- cardio: MET and Compendium
 
 def _comments_above_rows() -> dict[str, list[str]]:
-    """Each row's comment lines straight above its opening brace in app/exercise_rows.py, by key."""
+    """Each row's comment lines straight above its line in app/exercise_rows.py, by key."""
     text = ROWS_FILE.read_text(encoding="utf-8")
     with ROWS_FILE.open(encoding="utf-8") as f:
         comments = {t.start[0]: t.string for t in tokenize.generate_tokens(f.readline)
@@ -390,7 +390,7 @@ def _comments_above_rows() -> dict[str, list[str]]:
     rows = next(n.value for n in ast.parse(text).body if isinstance(n, ast.AnnAssign) and n.target.id == "ROWS")
     out = {}
     for elt in rows.elts:
-        key = ast.literal_eval(elt)["key"]
+        key = elt.value.split(" | ")[1]
         line, block = elt.lineno - 1, []
         while line in comments:
             block.insert(0, comments[line])
@@ -497,9 +497,12 @@ def test_equipment_said_before_a_plain_word_reaches_the_one_lift_true_of_it_and_
 # ---------------------------------------------------------------- the views and the rows
 
 def test_each_movement_is_its_row_and_the_views_keep_their_shapes():
-    fields = {f.name for f in dataclasses.fields(exercises.Movement)}
+    default = {f.name: f.default for f in dataclasses.fields(exercises.Movement)}
     for row, m in zip(exercise_rows.ROWS, MOVEMENTS, strict=True):
-        assert set(row) <= fields and {k: getattr(m, k) for k in row} == row, row["key"]
+        held = {name: getattr(m, name) for name in default}
+        cells = [held.pop("kind"), *(held.pop(name) for name in exercises.COLUMNS[m.kind])]
+        assert " | ".join("" if c is None else ", ".join(c) if isinstance(c, tuple) else str(c) for c in cells) == row, m.key
+        assert all(value == default[name] for name, value in held.items()), m.key  # what the line does not say
     assert exercises.BY_KEY == {m.key: m for m in MOVEMENTS} and exercises.BY_NAME == BY_NAME
     assert exercises.LIFTS == [(m.name, m.category) for m in LIFT_ROWS]
     assert exercises.CARDIO == [(m.name, m.category, m.met, m.compendium_code) for m in CARDIO_ROWS]

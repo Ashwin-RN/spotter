@@ -16,7 +16,8 @@ twice changes nothing. The deploy runs it after the migrations:
 
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
+from typing import get_origin
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -110,7 +111,21 @@ class Movement:
     works: tuple[str, ...] = ()
 
 
-MOVEMENTS: tuple[Movement, ...] = tuple(Movement(**row) for row in ROWS)  # in the list's order
+# What a line of ROWS says after its kind, in its order.
+COLUMNS = {
+    "lift": ("key", "name", "category", "family", "equipment", "load_type", "sides", "measures", "primary_muscles",
+             "secondary_muscles", "muscle_source", "source_entry", "compare_with", "aliases"),
+    "cardio": ("key", "name", "category", "measures", "met", "compendium_code", "works", "aliases")}
+_READ = {f.name: (lambda cell: tuple(cell.split(", "))) if get_origin(f.type) is tuple else float if f.name == "met" else str
+         for f in fields(Movement)}
+
+
+def _movement(row: str) -> Movement:
+    kind, *cells = (cell.strip() for cell in row.split("|"))
+    return Movement(kind=kind, **{name: _READ[name](cell) for name, cell in zip(COLUMNS[kind], cells, strict=True) if cell})
+
+
+MOVEMENTS: tuple[Movement, ...] = tuple(map(_movement, ROWS))  # in the list's order
 BY_KEY: dict[str, Movement] = {m.key: m for m in MOVEMENTS}
 BY_NAME: dict[str, Movement] = {m.name: m for m in MOVEMENTS}
 # An alias as written: its row's name.

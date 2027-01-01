@@ -938,12 +938,16 @@ EXEMPT_LINES = (
               "The dedupe key: a format spec that never reaches a person."),
     Exemption("app/exercise_rows.py", "HEARD_AS = {\"ez\": \"easy\"}",
               "EZ bar as dictation writes it down. It is matcher input and is never shown."),
-    # "Leverage" is a plate-loaded machine's own name in five aliases of the owner's reviewed exercise list
-    # (contract exercise-list.md, R16a). Each such alias sits on a line of its own. An alias is matcher input and is
-    # never shown.
-    *(Exemption("app/exercise_rows.py", f'"{alias}",', "A machine's own name in a lift's aliases. No one reads it.")
-      for alias in ("leverage chest press", "incline leverage chest press", "decline leverage chest press",
-                    "leverage shoulder press", "leverage iso row")),
+    # "Leverage" is a plate-loaded machine's own name in an alias of five lifts of the owner's reviewed exercise list
+    # (contract exercise-list.md, R16a). Each is that lift's whole line, so a change to any word of it ends the exemption.
+    # An alias is matcher input and is never shown.
+    *(Exemption("app/exercise_rows.py", line, "A machine's own name in a lift's aliases. No one reads it.") for line in (
+        '"lift | plate_loaded_chest_press | Plate-Loaded Chest Press | push | bench_press | plate_loaded | single | both | weight, reps | chest | shoulders, triceps | fedb | Leverage_Chest_Press |  | hammer strength chest press, iso-lateral chest press, leverage chest press, plate loaded bench, plate loaded bench press",',
+        '"lift | incline_plate_loaded_press | Incline Plate-Loaded Press | push | incline_bench_press | plate_loaded | single | both | weight, reps | chest | shoulders, triceps | fedb | Leverage_Incline_Chest_Press |  | hammer strength incline press, incline plate-loaded chest press, incline leverage chest press, plate loaded incline bench, plate loaded incline press, plate loaded incline bench press, plate loaded incline chest press, hammer strength incline",',
+        '"lift | decline_plate_loaded_press | Decline Plate-Loaded Press | push | decline_bench_press | plate_loaded | single | both | weight, reps | chest | shoulders, triceps | fedb | Leverage_Decline_Chest_Press |  | hammer strength decline press, decline leverage chest press, plate loaded decline bench, plate loaded decline press, plate loaded decline bench press, hammer strength decline",',
+        '"lift | plate_loaded_shoulder_press | Plate-Loaded Shoulder Press | push | overhead_press | plate_loaded | single | both | weight, reps | shoulders | triceps | fedb | Leverage_Shoulder_Press |  | hammer strength shoulder press, iso-lateral shoulder press, leverage shoulder press, plate loaded overhead press, machine plates shoulder press",',
+        '"lift | plate_loaded_row | Plate-Loaded Row | pull | chest_supported_dumbbell_row | plate_loaded | single | both | weight, reps | lats | biceps, middle back | fedb | Leverage_Iso_Row | barbell_row | hammer strength row, iso-lateral row, plate loaded seated row, leverage iso row, plate loaded chest supported row, dy row",',
+    )),
 )
 
 # A character allowed in one file's string constants: the byte-order mark export.py writes (D16).
