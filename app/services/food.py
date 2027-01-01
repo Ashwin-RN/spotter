@@ -204,11 +204,9 @@ def entry_tuple(e) -> tuple:
 
 
 def times(per: float | None, amount: float) -> float | None:
-    """A macro a serving or a 100 g, times the amount, at 1 dp, worked in decimals so 0.3 x 1.5 is 0.45, kept as 0.5;
-    null stays null."""
-    if per is None:
-        return None
-    return rules.keep(float(Decimal(repr(float(per))) * Decimal(repr(float(amount)))), 1)
+    """What an amount of a food comes to, of its kcal and its macros alike: a serving's or a 100 g's, times the amount, worked in decimals
+    so 0.3 x 1.5 is 0.45. It is not rounded here: the field it goes into rounds it once (rules.bounded). Null stays null."""
+    return None if per is None else float(Decimal(repr(float(per))) * Decimal(repr(float(amount))))
 
 
 def day_sums(food_rows: list) -> dict[str, whole.Sum]:
@@ -353,7 +351,7 @@ def _check_entry(s, user_id: int, raw, where: str, default_meal: str,
         if err:
             return None, [err]
         what = f"{formatting.show(servings, 'servings')} servings of {food.name}"
-        kcal, err = _worked(food.kcal_per_serving * servings, where, what, "Give fewer servings")
+        kcal, err = _worked(times(food.kcal_per_serving, servings), where, what, "Give fewer servings")
         worked, errs = _worked_macros({m: times(getattr(food, f"{m}_per_serving"), servings) for m in rules.MACROS},
                                       where, what, "Give fewer servings", food.macros_estimated)
         if err or errs:
@@ -372,7 +370,7 @@ def _check_entry(s, user_id: int, raw, where: str, default_meal: str,
         if err:
             return None, [err]
         what = f"{formatting.show(grams, 'grams')} of {found['description']}"
-        kcal, err = _worked(found["kcal_per_100g"] * grams / 100, where, what, "Give fewer grams")
+        kcal, err = _worked(times(found["kcal_per_100g"], grams / 100), where, what, "Give fewer grams")
         worked, errs = _worked_macros({m: times(found.get(f"{m}_per_100g"), grams / 100) for m in rules.MACROS},
                                       where, what, "Give fewer grams")
         if err or errs:
@@ -505,7 +503,7 @@ def measured(row, told: list[Told], new: dict | None = None) -> tuple[float, dic
 def _for_it(found, of: tuple, field: str, much: float) -> float | None:
     """What this much of a food comes to. of: its row of AMOUNTS."""
     each = found and getattr(found, f"{field}_{of[3]}")
-    return times(each, much / of[4]) if field != "kcal" or each is None else each * much / of[4]
+    return times(each, much / of[4])
 
 
 def _as_its_food(row, found, of: tuple, field: str) -> bool:
