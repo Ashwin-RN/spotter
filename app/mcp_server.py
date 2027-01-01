@@ -1351,13 +1351,16 @@ class Wrapper:
             await anyio.to_thread.run_sync(calllog.finish, row_id, ms, not is_error, code, size, *trace)
         except Exception as exc:  # noqa: BLE001 - a lost log row never costs the person their answer
             log.warning("MCP %s: the call log could not be written: %s", function, type(exc).__name__)
+        answer = CallToolResult(content=[TextContent(type="text", text=text)], structured_content=result,
+                                is_error=is_error, _meta=await self._card(function, account_id, result, started_at))
+        if not answer.meta and found is not None:
+            answer = await self._undrawn(function, found.id, answer)
+        # Last of all: the card reads the record too, so nothing that was read leaves after a yes was taken back.
         if authority is not None and account_id is not None:
             closed = await _closed(function, subject, account_id, authority)
             if closed is not None:
                 return withheld(closed, done if function not in ALL_READS else None)
-        answer = CallToolResult(content=[TextContent(type="text", text=text)], structured_content=result,
-                                is_error=is_error, _meta=await self._card(function, account_id, result, started_at))
-        return answer if answer.meta or found is None else await self._undrawn(function, found.id, answer)
+        return answer
 
     async def _card(self, function: str, account_id: int | None, result: dict, started_at) -> dict | None:
         """What the app's card draws, beside the answer and never in it (CARDS): the assistant's words get no
