@@ -57,6 +57,29 @@ def test_after_a_change_of_the_food_an_older_meal_is_in_servings_alone(send, sav
 FOOD = {"serving_label": "1 cup", "kcal_per_serving": 100, "grams_per_serving": 50}
 
 
+def test_a_copy_of_a_meal_from_before_a_change_says_nothing_new(send, save, eat, switched):  # noqa: F811
+    """It is no entry of the food as it is now: in servings alone, which it can still be given more or less of by its own numbers."""
+    first = ok(eat(save(**FOOD)["id"], servings=2))["ids"][0]
+    switched[1][0] += timedelta(minutes=1)
+    save(serving_label="1 tub", kcal_per_serving=200, grams_per_serving=100)
+    switched[1][0] += timedelta(minutes=1)
+    [at] = ok(send(kind="food", date="yesterday", details={"entries": [{"like": first, "times": 0.5}]}))["ids"]
+    copy = food_of(send, at)
+    assert (copy.kcal, copy.servings, copy.saved_food_id, copy.source, copy.description) == (100, 1, None, "saved_food", food_of(send, first).description)
+    with db.new_session() as s:
+        assert places.much(s.get(FoodLog, at)) == "1 × serving"
+    out = send("edit_entry", kind="food", entry_id=at, revision=copy.revision, grams=100)
+    assert out["error"] == "invalid_field" and out["fix"].endswith("Send servings. It has 1 now.")
+    ok(send("edit_entry", kind="food", entry_id=at, revision=copy.revision, servings=3))
+    assert (food_of(send, at).servings, food_of(send, at).kcal) == (3, 300)
+
+
+def test_a_copy_of_a_meal_whose_food_is_the_same_keeps_it(send, save, eat):  # noqa: F811
+    saved = save(**FOOD)["id"]
+    [at] = ok(send(kind="food", date="yesterday", details={"entries": [{"like": ok(eat(saved))["ids"][0]}]}))["ids"]
+    assert food_of(send, at).saved_food_id == saved
+
+
 def gone(send, save, at):  # noqa: F811
     ok(services.delete_entry(send.uid, "saved_food", at))
     assert every(FoodSaved, send.uid)[0].deleted_at is not None

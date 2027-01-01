@@ -441,6 +441,8 @@ def _like(s, user_id: int, raw: dict, where: str) -> tuple[dict | None, list[dic
     much = times(1, *part)
     out = {k: getattr(was, k) for k in ("saved_food_id", "usda_fdc_id", "estimated", "source", "macros_estimated", "description",
                                         "meal", "portion", "kcal", *rules.MACROS, "servings", "grams")} | {"like": (was, much)}
+    if serving_of(was) is None:
+        out["saved_food_id"] = None  # what 1 serving was is not known any more, so nothing new is said or worked out by it
     if much != 1:
         from app.services import places  # here, not above: places reads the food
         what = f"{formatting.show(much, 'servings')} × {was.description}"
@@ -497,8 +499,14 @@ AMOUNTS = (("servings", "saved_food_id", SavedFood, "per_serving", 1), ("grams",
 
 
 def amount_of(row) -> tuple | None:
-    """The row of AMOUNTS an entry's numbers were worked out by, or None for one whose numbers were said or estimated."""
-    return next((of for of in AMOUNTS if getattr(row, of[1]) is not None and getattr(row, of[0])), None)
+    """The row of AMOUNTS an entry's numbers were worked out by, whether or not it still names the food, or None for one whose numbers were
+    said or estimated."""
+    return next((of for of in AMOUNTS if getattr(row, of[0])), None)
+
+
+def _its_food(s, row, of: tuple):
+    at = getattr(row, of[1])
+    return None if at is None else s.get(of[2], at)
 
 
 def measured(row, told: list[Told], new: dict | None = None) -> tuple[float, dict | None]:
@@ -528,7 +536,7 @@ def _as_its_food(row, found, of: tuple, field: str) -> bool:
 def by_its_food(s, row) -> bool:
     """Whether the food an entry is of is still the one it was logged from, by its kcal."""
     of = amount_of(row)
-    found = s.get(of[2], getattr(row, of[1]))
+    found = _its_food(s, row, of)
     return found is not None and _as_its_food(row, found, of, "kcal")
 
 
@@ -537,8 +545,8 @@ def reworked(s, row, amount: float) -> tuple[dict, list[str], list[dict]]:
     errors). No network: from the food as it is held here, as a log works them out. Where that is not the food the entry was
     logged from, as it was changed or is gone since, from the entry's own numbers, by how much the amount moved. So is a number
     whose mark is not the food's: the person confirmed it here, or the food's became a guess, or a stated one, later."""
-    of = was, food_id, table, *_ = amount_of(row)
-    held, found = getattr(row, was), s.get(table, getattr(row, food_id))
+    of = was, *_ = amount_of(row)
+    held, found = getattr(row, was), _its_food(s, row, of)
     fields = ("kcal", *rules.MACROS)
 
     def alike(field: str) -> bool:
