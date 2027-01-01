@@ -1,5 +1,7 @@
 # Gym logging contract: a day's sets go into that day's session
 
+Note, 2027-01-01: the rule still holds. A day's sets go into the last session started that day, and `new_session` starts another (`log_lifts` and `session_of` in `app/services/lifts.py`). The day page now says "workout" in place of "Lift session", and `signed-in-look.md` says how it is drawn.
+
 Note, 2026-12-28: a drop set or a rest-pause is one set with parts: one number, counted once. How a log works today is on one page, `docs/logging.md`.
 
 Note, 2026-12-28: `log_lifts`, named throughout, has left. Sets go through `write_log`, by the same rule.

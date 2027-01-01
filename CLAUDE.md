@@ -9,6 +9,13 @@ A fitness record kept by talking to an AI assistant over MCP, plus a small web a
 - Put a co-author or tool line in a commit.
 - Add a commit hook.
 
+## Spare the SSD
+
+- Build and try a change in a test folder (a worktree or the scratchpad), never in the main folder. Make all the changes there, then write the finished result to its real place once.
+- Plan the edits to a file and write it once, not line by line. No second copy of the repo where 1 does.
+- A script reads and prints. It writes a file only when the file is needed after.
+- A test run cleans up after itself: `-p no:cacheprovider -o tmp_path_retention_policy=none`, with `--basetemp` in the scratchpad, deleted after the run.
+
 ## Tests before a push
 
 - No push on a red run, unless the owner okays it for that push.
@@ -25,7 +32,7 @@ A fitness record kept by talking to an AI assistant over MCP, plus a small web a
 
 - Who reads what I changed: a person on a page, an assistant (`python -m evals.need main` says), or a client still holding the old function list? What breaks for each of them?
 - What is the smallest run that proves this works, and which tests open the files I touched?
-- Where does each number in this change come from? Spotter's numbers are worked out and quoted, never estimated. Only a food's kcal may be an estimate, and it is marked as one.
+- Where does each number in this change come from? Spotter's numbers are worked out by the code and quoted. The assistant never estimates what a person did. It may estimate what a food or a pill holds, such as kcal, protein or magnesium, and that is marked as an estimate.
 - What would make this test pass today and fail next week: the date, the hour, the network, another test's leftovers?
 - What does this commit hold besides what I meant to change?
 
