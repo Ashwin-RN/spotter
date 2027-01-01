@@ -179,12 +179,8 @@ def _log(s, user: User, data: dict, by: str) -> tuple[dict | None, dict | None]:
         return None, rules.error("missing_field", f"No count was sent for {rules.quote(name)}.",
                                  f"{things.WROTE_NOTHING} Send count if they said how many they took. Otherwise ask.", field="count")
     word = things.one_unit(form) if form else thing.unit if thing is not None and _for_one(told, thing.unit) else None
-    if thing is not None and not form and word != thing.unit and not amounts.figures_of_one(s, user.id, thing).get(thing.id):
-        thing = things.no_word_for_one(s, thing, by)  # it was counted in a unit, and this is no figure of 1 mg
-    if count is None:
-        return _kept(s, thing, told, before, by, today, word)
     out = {"kind": KIND, "links": {"day": links.page("day", date=on)}}
-    if thing is not None and not common.truthy(data.get("allow_repeat")):
+    if count is not None and thing is not None and not common.truthy(data.get("allow_repeat")):
         again = key(on, things.named(s, user.id, name, things.OWN).id, count, word)
         was = next((one for one in common.logged_under(s, Tally, user.id, on, again) if key_of(one) == again and not amounts.beside(s, one, told).others), None)
         if was is not None:
@@ -193,6 +189,10 @@ def _log(s, user: User, data: dict, by: str) -> tuple[dict | None, dict | None]:
                     "summary": f"Already logged: {sentence(was, today)}{left_out}",
                     **holding.said(common.duplicate_note("entry"),
                                    holding.unsaved(amounts.beside(s, was, told).lacks) or holding.asks(s, was, thing, False))}, None
+    if thing is not None and not form and word != thing.unit and not amounts.figures_of_one(s, user.id, thing).get(thing.id):
+        thing = things.no_word_for_one(s, thing, by)  # it was counted in a unit, and this is no figure of 1 mg
+    if count is None:
+        return _kept(s, thing, told, before, by, today, word)
     thing, err = (thing, None) if thing is not None else things.make(s, user.id, name, things.OWN, word if _for_one(told, word) else None)
     if not err and word and _for_one(told, word) and amounts.takes_word(s, thing, word):
         thing, err = things.word_for_one(s, thing, word, by)

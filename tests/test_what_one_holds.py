@@ -107,3 +107,14 @@ def test_an_own_figure_of_an_entry_stays_when_its_word_changes(send, take, table
 def test_sent_again_it_is_the_same_one(take, tablet):  # noqa: F811
     first = ok(take("Zorbium", 200, form="mg"))
     assert ok(take("Zorbium", 200, form="mg"))["duplicate"] is True and ok(take("Zorbium", 1))["id"] == tablet["id"] != first["id"]
+
+
+def test_a_call_that_was_logged_already_leaves_the_thing_as_it_is(send, take):  # noqa: F811
+    """Its word for 1 is a unit, and the same time came before with no word."""
+    ok(take("Zorbium", 200))
+    thing = every(Thing, send.uid)[0]
+    ok(send("edit_entry", kind="thing", entry_id=thing.id, revision=thing.revision, details={"form": "mg"}))
+    was = next(one for one in every(Thing, send.uid) if one.id == thing.id)
+    out = ok(take("Zorbium", 200, holds=holds(200)))
+    now = next(one for one in every(Thing, send.uid) if one.id == thing.id)
+    assert out["duplicate"] is True and (now.unit, now.revision) == (was.unit, was.revision) == ("mg", was.revision)
