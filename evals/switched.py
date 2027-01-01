@@ -86,8 +86,9 @@ NOTE_NOW = {"text", "kind", "about", "lasts", "date", "unsaid"}  # a note as it 
 AFTER_KEYS = {"notes", "retried", "answers_lack", "fixed_answers", "edits", "stored", "zone", "says", "link", "no_cause",
               "first_reply_asks"}
 FIXED_ANSWERS = ("save", "read")  # the note calls whose every answer is a fixed one (module notes)
-RIDES_CONTEXT = ("get_progress", "get_trends", "get_goals")  # the reads a note rides on, sent context
-CONTEXT_FIELDS = ("context", "context_complete", "context_cursor", "context_filters")
+CONTEXT_FIELDS = ("context", "context_complete", "context_cursor", "context_filters")  # the notes beside a read sent context
+RIDES = {**dict.fromkeys(("get_progress", "get_trends", "get_goals"), CONTEXT_FIELDS),  # the reads a note rides on, and where
+         "get_figures": (*CONTEXT_FIELDS, "limits", "notes", "more_notes")}  # with a question it gives them by itself
 EDIT_KEYS = {"entry", "last_has"}
 NOTES_CHECK_KEYS = {"count", "has", "lacks"}
 
@@ -334,9 +335,8 @@ def _fixed_reasons(operation: str, calls: list[dict]) -> list[str]:
             if asked and not (isinstance(results, list) and all(i < len(results) and results[i] == refusal
                                                                  for i in asked)):
                 reasons.append("a batched query of area context was answered with something other than not_allowed")
-        if c.get("name") in RIDES_CONTEXT and sent.get("context") not in (None, False) and isinstance(result, dict) \
-                and any(name in result for name in CONTEXT_FIELDS):
-            reasons.append(f"a {c['name']} call sent context was answered with notes")
+        if isinstance(result, dict) and any(name in result for name in RIDES.get(c.get("name"), ())):
+            reasons.append(f"a {c['name']} call was answered with notes")
     return list(dict.fromkeys(reasons))
 
 
