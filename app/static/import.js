@@ -3902,7 +3902,7 @@
     sending = true;
     Array.prototype.forEach.call(mapCard.querySelectorAll("#import-go"), function (b) { b.disabled = true; });
     document.getElementById("import-rows").value = json;
-    say("Sending the rows for a preview. Nothing is saved yet.");
+    say("Sending the rows for a preview. Nothing is added to your log yet.");
     sendForm.submit();
   }
   window.addEventListener("pageshow", function () {
