@@ -891,6 +891,8 @@ def _choices(s, user_id: int, batch_id: int) -> list[dict]:
 
 
 def _batch(s, user_id: int, batch_id, lock: bool = False):
+    """The person's own batch by its id, or None: another person's, an erased one and a malformed id alike. lock: its
+    row held (FOR UPDATE) to the end of the transaction."""
     found = common.entry_id(batch_id)
     if found is None:
         return None
@@ -1851,7 +1853,11 @@ def set_lines(row: dict, runs: list, made: list | None = None) -> list[int] | No
     when the two numbers agree. None when nothing says it: never a guess."""
     if not runs or not isinstance(row, dict) or not isinstance(row.get("sets"), list):
         return None
-    total = _sets_in(row)
+    return _line_of_each(runs, made, _sets_in(row))
+
+
+def _line_of_each(runs: list, made: list | None, total: int) -> list[int] | None:
+    """set_lines' rule, for total sets."""
     if made is None:
         return list(range(total)) if total == _lines_in(runs) else None
     return [at for at, count in enumerate(made) for _ in range(count)] if sum(made) == total else None
@@ -1903,10 +1909,7 @@ def _lines_of_sets(runs: list, made: list | None, places: tuple, total: int) -> 
     """The lines that made some of a session's sets, once each, None for one past the runs the page kept: places, the
     sets' among the total it was sent with. None when nothing says which line made each (set_lines' rule): then all
     the session's lines count, and the counts are not exact (_exact)."""
-    if made is None:
-        at = list(range(total)) if total == _lines_in(runs) else None
-    else:
-        at = [k for k, count in enumerate(made) for _ in range(count)] if sum(made) == total else None
+    at = _line_of_each(runs, made, total)
     return None if at is None else [_line_at(runs, place) for place in sorted({at[k] for k in places})]
 
 

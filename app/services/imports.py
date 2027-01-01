@@ -152,7 +152,7 @@ from sqlalchemy.orm import selectinload
 
 from app import (db, details, fitness_store, formatting, import_store, links, measure_store, metrics, rules, shapes, users,
                  weight_store)
-from app.models import FOOD_SOURCES, IMPORTED, User
+from app.models import FOOD_SOURCES, IMPORTED
 from app.services import body, cardio, common, food, lifts, measure, measurements, weight
 from app.services.common import check_by, check_data, exercises, is_key
 from app.services.entries import SESSION_NOTE
@@ -1656,15 +1656,10 @@ def _ledger(s, user, decided: list[dict], failed: list[dict], batch, now: dateti
     for r in decided:
         if r["outcome"] != "written":
             continue
-        source = r.get("origin") or {}
-        food = r["kind"] == "food_entry"
-        for part, row in enumerate(r["rows"] if food else [r["row"]]):
-            written.append(dict(user_id=user.id, batch_id=batch.id, namespace=source.get("namespace"),
-                                source_id=source.get("id"), part=part, occurrence=r["occurrence"],
-                                content=r["content"], outcome="written", kind=r["kind"], entry_id=row.id,
-                                revision=row.revision, position=r["n"],
-                                ordinal=r["unmatched_ordinals"][part] if food else 0, grp=numbered.get(day_key(r)),
-                                moment=r["instant"], zone=user.time_zone, said=said_digest([_told_by(r)])))
+        for part, row in enumerate(r["rows"]):
+            written.append({"batch_id": batch.id, **_written(
+                user.id, r, row.id, row.revision, part, r["unmatched_ordinals"][part] if r["kind"] == "food_entry" else 0,
+                position=r["n"], grp=numbered.get(day_key(r)), moment=r["instant"], zone=user.time_zone, said=_told_by(r))})
     for kind, entry_id, prior, revision, key in removed:
         written.append(updated_item(user.id, batch.id, kind, entry_id, prior, revision, numbered.get(key)))
     _insert(s, import_store.items, [*written, *filled], serial=True)
@@ -1673,6 +1668,14 @@ def _ledger(s, user, decided: list[dict], failed: list[dict], batch, now: dateti
             setattr(batch, name, value)
     batch.status, batch.published_at = "published", now
     s.flush()
+
+
+def _written(user_id: int, r: dict, entry_id: int, revision: int, part: int, ordinal: int, *, said, **its) -> dict:
+    """The item of an entry a row or a unit wrote, without its batch. its: position, grp, moment and zone."""
+    source = r.get("origin") or {}
+    return dict(user_id=user_id, namespace=source.get("namespace"), source_id=source.get("id"), part=part, occurrence=r["occurrence"],
+                content=r["content"], outcome="written", kind=r["kind"], entry_id=entry_id, revision=revision, ordinal=ordinal,
+                said=said_digest([said]), **its)
 
 
 def updated_item(user_id: int, batch_id: int, kind: str, entry_id: int, prior: int, revision: int, grp, *,
@@ -1986,20 +1989,21 @@ def _items_by_source(s, user_id: int, sources: set) -> list[tuple]:
     return [out[k] for k in sorted(out)]
 
 
+def _undone_ids(s, user_id: int, kind: str, gone) -> set[int]:
+    """Those of these deleted entries that an undone batch wrote and its undo took back."""
+    Item, Batch = import_store.Item, import_store.Batch
+    return {found for some in chunks(gone) for found in s.scalars(select(Item.entry_id).join(
+        Batch, (Batch.user_id == Item.user_id) & (Batch.id == Item.batch_id)).where(
+        Item.user_id == user_id, Item.kind == kind, Item.outcome == "written", Batch.status == "undone",
+        import_store.took_back(Item), Item.entry_id.in_(some)))}
+
+
 def _undone(s, user_id: int, held: dict) -> None:
     """Each held entry that is deleted and that an undone batch wrote (an undo took it back) is
     held no more, so an import after an undo writes its rows again and calls none of them already there (the owner's
     ruling, T-C). A deleted entry no undo took back still holds its row: a row the person deleted never comes back."""
-    Item, Batch = import_store.Item, import_store.Batch
     for kind, h in held.items():
-        gone = sorted({e["id"] for e in h.entries if e["id"] is not None and not e.get("live")})
-        taken = set()
-        for some in chunks(gone):
-            taken |= set(s.scalars(select(Item.entry_id).join(
-                Batch, (Batch.user_id == Item.user_id) & (Batch.id == Item.batch_id)).where(
-                Item.user_id == user_id, Item.kind == kind, Item.outcome == "written", Batch.status == "undone",
-                import_store.took_back(Item), Item.entry_id.in_(some))))
-        h.drop_many(taken)
+        h.drop_many(_undone_ids(s, user_id, kind, {e["id"] for e in h.entries if e["id"] is not None and not e.get("live")}))
 
 
 def _taken_back(s, user_id: int, undone: list) -> set:
@@ -2027,7 +2031,6 @@ def key_entries(s, user_id: int, kind: str, keys: set) -> dict:
     """(P6, section 6.4 step 8b) {dedupe key: {(kind, entry id), ...}}: the entries of one kind each duplicate key
     finds now, as _held's by_key reads them (imported rows, live or deleted, less those an undo took back, as _undone
     counts them). IN_LIST keys a query."""
-    Item, Batch = import_store.Item, import_store.Batch
     by_key: dict[str, set] = {}
     if not keys:
         return by_key
@@ -2036,13 +2039,7 @@ def key_entries(s, user_id: int, kind: str, keys: set) -> dict:
     for some in chunks(keys):
         rows += s.execute(select(model.id, model.dedupe_key, model.deleted_at).where(
             model.user_id == user_id, model.logged_by == IMPORTED, model.dedupe_key.in_(some))).all()
-    gone = {row.id for row in rows if row.deleted_at is not None}
-    taken = set()
-    for some in chunks(gone):
-        taken |= set(s.scalars(select(Item.entry_id).join(
-            Batch, (Batch.user_id == Item.user_id) & (Batch.id == Item.batch_id)).where(
-            Item.user_id == user_id, Item.kind == kind, Item.outcome == "written", Batch.status == "undone",
-            import_store.took_back(Item), Item.entry_id.in_(some))))
+    taken = _undone_ids(s, user_id, kind, {row.id for row in rows if row.deleted_at is not None})
     for row in rows:
         if row.id not in taken:
             by_key.setdefault(row.dedupe_key, set()).add((kind, row.id))
@@ -2953,112 +2950,68 @@ def _cardio_row(user_id: int, zone, on: date, v: dict, entry_id: int) -> dict:
                       **_said_columns(v))
 
 
+def _put(s, user_id: int, zone, units: list[dict], values) -> dict[int, list[int]]:
+    """Units written in the order of work, each from its frozen values (values(u), asked for when its kind's turn comes).
+    Gives {id(u): its entries' ids}, one of them but for a food entry. The entries of a kind take their ids at once
+    (weight_store.allocate_many, ascending in the units' order) and go CHUNK to a statement, a session's sets after the
+    sessions, numbered by the database in the order sent. A weigh-in is built by weight.values, a measurement as its event, a
+    session, food entry or cardio entry as fitness_store._complete completes one (revision 1, its times, the zone)."""
+    put = {}
+    for kind in ORDER:
+        held = [(u, u["date"] if isinstance(u["date"], date) else date.fromisoformat(u["date"]), values(u))
+                for u in units if u["kind"] == kind]
+        if not held:
+            continue
+        foods, rows, sets = kind == "food_entry", [], []
+        count = sum(len(v["entries"]) if foods else 1 for _, _, v in held)
+        ids = iter(weight_store.allocate_many(s, kind, count) if count else ())
+        for u, on, v in held:
+            if kind == "lift_session":
+                row, its_sets = _session_rows(user_id, zone, on, v, next(ids))
+                new = [row]
+                sets += its_sets
+            elif foods:
+                new = [_food_row(user_id, zone, on, v["dedupe_key"], e, next(ids)) for e in v["entries"]]
+            else:
+                new = [_ROW_OF[kind](user_id, zone, on, v, next(ids))]
+            rows += new
+            put[id(u)] = [row["id"] for row in new]
+        _insert(s, _TABLES[kind], rows)
+        _insert(s, fitness_store.parts, sets, serial=True)
+    return put
+
+
+_ROW_OF = {"bodyweight": _weigh_in_row, "measurement": _event_row, "cardio_entry": _cardio_row}
+_TABLES = {"bodyweight": weight_store.readings, "measurement": measure_store.events, "lift_session": fitness_store.sessions,
+           "food_entry": fitness_store.eaten, "cardio_entry": fitness_store.cardio}
+
+
 def _write(s, user, to_write: list[dict], today: date) -> bool | None:
-    """The rows, written in the order of work: weigh-ins first, so cardio's estimate sees them. Whether that estimate
-    had a body weight to go by; None when no cardio needed one. The entries take their ids by kind at once
-    (weight_store.allocate_many, ascending in the order of work) and go CHUNK to a statement, with the person's zone
-    read once. A weigh-in is built by weight.values, a measurement as its event, a session, food entry or cardio entry
-    as fitness_store._complete completes one (revision 1, its times, the zone), and a session's sets after it, numbered
-    by the database in the order sent. Each written row is given as its id and revision, all _ledger and the held days
-    read of it. The rows are built from their frozen values by the builders a part's write_units uses (P6)."""
-    by_kind = {kind: [r for r in to_write if r["kind"] == kind] for kind in ORDER}
-    ids = {kind: iter(weight_store.allocate_many(s, kind, n)) for kind, n in (
-        ("bodyweight", len(by_kind["bodyweight"])), ("measurement", len(by_kind["measurement"])),
-        ("lift_session", len(by_kind["lift_session"])),
-        ("food_entry", sum(len(r["unmatched"]) for r in by_kind["food_entry"])),
-        ("cardio_entry", len(by_kind["cardio_entry"]))) if n}
-    timed = by_kind["lift_session"] or by_kind["food_entry"] or by_kind["cardio_entry"]
-    zone = s.scalar(select(User.time_zone).where(User.id == user.id)) if timed else None
-    weigh_ins, events = [], []
-    for r in by_kind["bodyweight"]:
-        weigh_ins.append(_weigh_in_row(user.id, user.time_zone, r["date"], unit_values(r), next(ids["bodyweight"])))
-        r["row"] = SimpleNamespace(id=weigh_ins[-1]["id"], revision=1)
-    for r in by_kind["measurement"]:
-        events.append(_event_row(user.id, user.time_zone, r["date"], unit_values(r), next(ids["measurement"])))
-        r["row"] = SimpleNamespace(id=events[-1]["id"], revision=1)
-    _insert(s, weight_store.readings, weigh_ins)
-    _insert(s, measure_store.events, events)
-    sessions, sets, foods = [], [], []
-    for r in by_kind["lift_session"]:
-        session, its_sets = _session_rows(user.id, zone, r["date"], unit_values(r), next(ids["lift_session"]))
-        sessions.append(session)
-        sets += its_sets
-        r["row"] = SimpleNamespace(id=session["id"], revision=1)
-    for r in by_kind["food_entry"]:
-        v = unit_values(r)
-        r["rows"] = []
-        for e in v["entries"]:
-            foods.append(_food_row(user.id, zone, r["date"], v["dedupe_key"], e, next(ids["food_entry"])))
-            r["rows"].append(SimpleNamespace(id=foods[-1]["id"], revision=1))
-    _insert(s, fitness_store.sessions, sessions)
-    _insert(s, fitness_store.parts, sets, serial=True)
-    _insert(s, fitness_store.eaten, foods)
-    estimated = None
-    if by_kind["cardio_entry"]:
-        fresh = any(not r.get("kept") for r in by_kind["cardio_entry"])
-        kg = body.current([(b.date, b.kg) for b in body.weigh_ins(s, user.id, today)], today) if fresh else None
-        estimated = kg is not None if fresh else None
-        runs = []
-        for r in by_kind["cardio_entry"]:
-            runs.append(_cardio_row(user.id, zone, r["date"], unit_values(r, cardio_estimate(r, kg)),
-                                    next(ids["cardio_entry"])))
-            r["row"] = SimpleNamespace(id=runs[-1]["id"], revision=1)
-        _insert(s, fitness_store.cardio, runs)
+    """The rows, written as a part's are (_put), the weigh-ins first, so cardio's estimate sees them. Whether that estimate
+    had a body weight to go by; None when no cardio needed one. Each written row is given as its id and revision, all
+    _ledger and the held days read of it."""
+    runs = [r for r in to_write if r["kind"] == "cardio_entry"]
+    put = _put(s, user.id, user.time_zone, [r for r in to_write if r["kind"] != "cardio_entry"], unit_values)
+    fresh = any(not r.get("kept") for r in runs)
+    kg = body.current([(b.date, b.kg) for b in body.weigh_ins(s, user.id, today)], today) if fresh else None
+    put |= _put(s, user.id, user.time_zone, runs, lambda r: unit_values(r, cardio_estimate(r, kg)))
     for r in to_write:
+        r["rows"] = [SimpleNamespace(id=new, revision=1) for new in put[id(r)]]
         if "held" in r:  # a measurement of this call that holds its day for the rows after it
-            r["held"]["id"] = r["row"].id
-    return estimated
+            r["held"]["id"] = r["rows"][0].id
+    return kg is not None if fresh else None
 
 
 def write_units(s, user, part_units: list, zone: str) -> list[dict]:
-    """One part's frozen units written (P6, section 6.4 step 9) with the row builders _write uses: ids from
-    weight_store.allocate_many by kind, in the units' order, the units' frozen values and the run's zone, created_at
-    now. Each unit carries its day's date (date, a date or its ISO text) beside its payload fields. Returns the item
-    rows for _ledger's table, by position then ordinal, each with position, ordinal, part and grp; the caller adds
-    batch_id."""
-    def on(u):
-        return u["date"] if isinstance(u["date"], date) else date.fromisoformat(u["date"])
-
-    by_kind = {kind: [u for u in part_units if u["kind"] == kind] for kind in ORDER}
-    sizes = {kind: (sum(len(u["values"]["entries"]) for u in units) if kind == "food_entry" else len(units))
-             for kind, units in by_kind.items()}
-    ids = {kind: iter(weight_store.allocate_many(s, kind, n)) for kind, n in sizes.items() if n}
-    items = []
-
-    def item(u, entry_id, part, ordinal):
-        source = u.get("origin") or {}
-        items.append(dict(user_id=user.id, namespace=source.get("namespace"), source_id=source.get("id"), part=part,
-                          occurrence=u["occurrence"], content=u["content"], outcome="written", kind=u["kind"],
-                          entry_id=entry_id, revision=1, position=u["k"], ordinal=ordinal, grp=u.get("g"),
-                          moment=None if u.get("moment") is None else datetime.fromisoformat(u["moment"]), zone=zone,
-                          said=said_digest([_told_by(u["values"])])))
-
-    weigh_ins, events, sessions, sets, foods, runs = [], [], [], [], [], []
-    for u in by_kind["bodyweight"]:
-        weigh_ins.append(_weigh_in_row(user.id, zone, on(u), u["values"], next(ids["bodyweight"])))
-        item(u, weigh_ins[-1]["id"], 0, 0)
-    for u in by_kind["measurement"]:
-        events.append(_event_row(user.id, zone, on(u), u["values"], next(ids["measurement"])))
-        item(u, events[-1]["id"], 0, 0)
-    for u in by_kind["lift_session"]:
-        session, its_sets = _session_rows(user.id, zone, on(u), u["values"], next(ids["lift_session"]))
-        sessions.append(session)
-        sets += its_sets
-        item(u, session["id"], 0, 0)
-    for u in by_kind["food_entry"]:
-        for part, e in enumerate(u["values"]["entries"]):
-            foods.append(_food_row(user.id, zone, on(u), u["values"]["dedupe_key"], e, next(ids["food_entry"])))
-            item(u, foods[-1]["id"], part, e["o"])
-    for u in by_kind["cardio_entry"]:
-        runs.append(_cardio_row(user.id, zone, on(u), u["values"], next(ids["cardio_entry"])))
-        item(u, runs[-1]["id"], 0, 0)
-    _insert(s, weight_store.readings, weigh_ins)
-    _insert(s, measure_store.events, events)
-    _insert(s, fitness_store.sessions, sessions)
-    _insert(s, fitness_store.parts, sets, serial=True)
-    _insert(s, fitness_store.eaten, foods)
-    _insert(s, fitness_store.cardio, runs)
-    return sorted(items, key=lambda x: (x["position"], x["ordinal"]))
+    """One part's frozen units written (P6, section 6.4 step 9), as _write writes a call's rows: with the units' frozen values
+    and the run's zone, created_at now. Each unit carries its day's date (date, a date or its ISO text) beside its payload
+    fields. Returns the item rows for _ledger's table, by position then ordinal, each with position, ordinal, part and grp;
+    the caller adds batch_id."""
+    put = _put(s, user.id, zone, part_units, lambda u: u["values"])
+    return sorted((_written(user.id, u, entry_id, 1, part, u["values"]["entries"][part]["o"] if u["kind"] == "food_entry" else 0,
+                            position=u["k"], grp=u.get("g"), zone=zone, said=_told_by(u["values"]),
+                            moment=None if u.get("moment") is None else datetime.fromisoformat(u["moment"]))
+                   for u in part_units for part, entry_id in enumerate(put[id(u)])), key=lambda x: (x["position"], x["ordinal"]))
 
 
 def _review(s, user, to_write: list[dict], today: date) -> tuple[dict | None, list]:

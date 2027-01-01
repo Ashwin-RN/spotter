@@ -65,6 +65,7 @@ from app.models import User
 from app.rules import error
 from app.services import common, entries, measure
 from app.services.common import no_account, not_found
+from app.services.import_file import _batch
 
 log = logging.getLogger(__name__)
 
@@ -145,16 +146,6 @@ def _stop(s, user, batch, run, code: str, by: str) -> dict:
         return error(done.error, "Spotter could not stop that import.", "Read the import again.")
     return {"batch": {"id": batch.id, "status": batch.status}, "state": done.state, "entries": done.entries,
             "written": done.written}
-
-
-def _batch(s, user_id: int, batch_id, lock: bool = False):
-    """The person's own batch by its id, or None: another person's, an erased one and a malformed id alike. lock: its
-    row held (FOR UPDATE) to the end of the transaction."""
-    found = common.entry_id(batch_id)
-    if found is None:
-        return None
-    query = select(import_store.Batch).where(import_store.Batch.user_id == user_id, import_store.Batch.id == found)
-    return s.scalar(query.with_for_update() if lock else query)
 
 
 def _code(batch) -> str:
