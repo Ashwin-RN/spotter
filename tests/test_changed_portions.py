@@ -120,6 +120,13 @@ def test_3_pills_for_2_are_300_mg(send, pills, edit):
     assert ok(send(kind="taken", details={"name": "Zorbium pill", "count": 1}))["duplicate"] is True
 
 
+def test_an_amount_that_is_the_same_by_another_word_is_said_to_be_still_that(send, take, edit):  # noqa: F811
+    at = ok(take("Zorbium", 1, form="tablet", holds=holds(200)))["id"]
+    out = ok(edit(at, "taken", details={"count": 200, "form": "mg"}))
+    assert out["summary"] == "Something you took or did changed: count from 1 to 200. form from 'tablet' to 'mg'. Zorbium still 200 mg."
+    assert out["after"]["holds"][0]["amount"] == 200
+
+
 def test_what_was_said_of_the_pills_goes_by_the_count_too_and_what_is_not_known_stays_so(send, pills, edit):
     at = pills(holds=[*holds(3, source="said"), *holds(None, name="Quellium", source="none")])
     out = ok(edit(at, "taken", details={"count": 4}))

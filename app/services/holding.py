@@ -128,7 +128,8 @@ def after(s, row, plan: amounts.Plan) -> list[dict]:
 
 
 def moved(old: list[dict], now: list[dict]) -> str:
-    """What an edit made of the amounts, each as of gives them: 'Magnesium from 100 mg to 200 mg'. Many are counted."""
+    """What an edit made of the amounts, each as of gives them: 'Magnesium from 100 mg to 200 mg', or 'Magnesium still 200 mg' where only
+    how it was said moved. Many are counted."""
     was, says = {one["name"]: one for one in old}, []
 
     def figure(one: dict | None) -> str | None:
@@ -138,7 +139,7 @@ def moved(old: list[dict], now: list[dict]) -> str:
         if one == was.get(one["name"]):
             continue
         had, has, name = figure(was.get(one["name"])), figure(one) or "not known", start(one["name"])
-        says.append(f"{name} from {had} to {has}" if had else f"{name} set to {has}")
+        says.append(f"{name} still {has}" if had == has else f"{name} from {had} to {has}" if had else f"{name} set to {has}")
     return ". ".join(says) if len(says) <= SAID_EACH else f"{formatting.show(len(says), 'count')} amounts of what it holds"
 
 
