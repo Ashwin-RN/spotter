@@ -2435,8 +2435,8 @@ def test_the_package_follows_g1_s_cases_and_each_case_has_its_runs():
     assert all(isinstance(c["core"], bool) and c["kind"] in judge.KINDS for c in new)
     kinds = Counter(c["kind"] for c in new)
     assert kinds == {"direct": 140 + later, "incidental": 23, "look_alike": 23}  # C5's and C3's are direct
-    # C5c's program_saved joins the core (routines-and-programs.md, pick 19)
-    assert Counter(c["kind"] for c in new if c["core"]) == {"direct": 65, "incidental": 7, "look_alike": 7}
+    # C5c's program_saved joins the core (routines-and-programs.md, pick 19); 2027-01-01: set_look's look_bigger_rounder
+    assert Counter(c["kind"] for c in new if c["core"]) == {"direct": 66, "incidental": 7, "look_alike": 7}
     by_id = {c["id"]: c for c in every}
     for c in new:
         if c["kind"] == "look_alike":

@@ -249,8 +249,8 @@ def test_a_changed_page_string_in_web_is_no(read, app_copy, surface):
 
 def test_a_changed_chart_string_is_no_and_no_function_reaches_the_charts(read, app_copy, surface, tmp_path):
     """app/charts.py draws the pages' charts: no MCP function imports it, so its words are never an assistant's."""
-    edited(app_copy, "app/charts.py", "Smoothed body weight over the last 4 weeks, from ",
-           "Smoothed weight over the last 4 weeks, from ")
+    edited(app_copy, "app/charts.py", "The upright line is the average.",
+           "The upright line is the mean.")
     surface["result_text"] = need.result_text(app_copy)
     assert need.differences(read[0], surface) == []
     loads = ("import sys; sys.path.insert(0, sys.argv[1]); import app.mcp_server, app.services; "
