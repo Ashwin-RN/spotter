@@ -431,6 +431,7 @@ def _like(s, user_id: int, raw: dict, where: str) -> tuple[dict | None, list[dic
     out = {k: getattr(was, k) for k in ("saved_food_id", "usda_fdc_id", "estimated", "source", "macros_estimated", "description",
                                         "meal", "portion", "kcal", *rules.MACROS, "servings", "grams")} | {"like": (was, much)}
     if much != 1:
+        from app.services import places  # here, not above: places reads the food
         what = f"{formatting.show(much, 'servings')} × {was.description}"
         for field in ("kcal", *rules.MACROS):
             if out[field] is not None:
@@ -440,7 +441,7 @@ def _like(s, user_id: int, raw: dict, where: str) -> tuple[dict | None, list[dic
             if out[field] is not None:
                 out[field], err = rules.bounded(field, out[field] * much, where)
                 errors += [err] if err else []
-        out["portion"] = was.portion and f"{formatting.show(much, 'servings')} × {was.portion}"
+        out["portion"] = was.portion and places.cut(f"{formatting.show(much, 'servings')} × {was.portion}", rules.TEXT_LIMITS["portion"])
     for field, read in (("meal", rules.match_meal), ("description", lambda value, at: rules.required_text(value, "description", at)),
                         ("portion", rules.portion)):
         value = raw[field] if common.sent(raw.get(field)) else out[field]
