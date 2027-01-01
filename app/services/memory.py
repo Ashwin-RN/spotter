@@ -1075,7 +1075,7 @@ def own_notes(user_id: int, today: date | None = None, session=None) -> dict | N
     source and deleted_at, in three parts: active (live today), history (ended, replaced, or past its end) and deleted. None
     with no account. A read: no lock, no write.
     today and session: the day and the open session of a caller that reads several things at one moment."""
-    with nullcontext(session) if session is not None else db.new_session() as s:
+    with nullcontext(session) if session is not None else db.reading() as s:
         user = s.get(User, user_id)
         if user is None:
             return None

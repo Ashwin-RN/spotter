@@ -286,7 +286,7 @@ def training_weeks(user_id: int, today: date) -> dict:
     cardio), whether each is known for a week of the last 4, the oldest first; note: get_trends' summary's sentences, None
     when all are; no_details: how many workouts of these weeks were said with none."""
     start = today - timedelta(days=WINDOW_DAYS - 1)
-    with db.new_session() as s:
+    with db.reading() as s:
         trained = days.trained(s, user_id, start, today, today)
         weeks = _weeks(s, user_id, trained, start, today)
     return {"weeks": list(zip(weeks.sessions, weeks.cardio)), "note": weeks.note, "no_details": len(days.unsure(trained))}
@@ -488,7 +488,7 @@ MACROS = {"protein": "protein_g", "carbs": "carbs_g", "fat": "fat_g"}
 
 def read(user_id: int, *, exact: bool = False, today: date | None = None, session=None) -> Whole:
     """get_trends' answer with what a review makes of the same reads."""
-    with (db.new_session() if session is None else nullcontext(session)) as s:
+    with (db.reading() if session is None else nullcontext(session)) as s:
         user = s.get(User, user_id)
         if user is None:
             return Whole(no_account())
@@ -589,7 +589,7 @@ def get_days(user_id: int) -> dict:
     weight_breaks, only when there is one [the last day before each break in all the weigh-ins there are (day_rules.breaks),
     for the line of these days], lift_sessions_28d, lift_days_28d, cardio_days_28d[, no_details_28d]} or {error, message,
     fix}. Web only: no MCP function returns it. A read: no lock, no write limit."""
-    with db.new_session() as s:
+    with db.reading() as s:
         user = s.get(User, user_id)
         if user is None:
             return no_account()

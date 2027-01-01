@@ -935,6 +935,12 @@ async def _db(function, *args):
         raise DatabaseUnavailable from exc
 
 
+@db.reading()
+def _together(*reads) -> list:
+    """What these read, in one trip and as of one moment, for what stands side by side on a page."""
+    return [read() for read in reads]
+
+
 def _load_user(user_id: int) -> User | None:
     with db.session_scope() as session:
         return session.get(User, user_id)
@@ -2645,7 +2651,7 @@ def own_look(user_id: int) -> look.Look:
 def record_look(user_id: int, example: bool = False) -> look.Look:
     """What a page of the person's record wears: a page whose template says of_record. example: the look last shown to them, which is
     not kept by it."""
-    with db.new_session() as s:
+    with db.reading() as s:
         return looks.on_pages(s, user_id, example)
 
 
@@ -3358,14 +3364,14 @@ def today_state(user_id: int, example: bool = False) -> tuple[bool, int, look.Lo
     """What today's page asks of the account: whether it holds nothing yet, how many questions of app/wants.py the person
     was never asked, and their look as record_look gives it, its quick choices out of the one read of their answers."""
     state = services.account_empty(user_id)
-    with db.new_session() as s:
+    with db.reading() as s:
         asked, held = looks.beside(s, user_id)
         return not failed(state) and state["empty"], len(asked.unasked), looks.on_pages(s, user_id, example, held)
 
 
 def todays_log(user_id: int) -> tuple[dict, page_glance.Standing | None]:
     """get_log undated, and how the open goals stand, None with none, for Today's one line on them. One session answers both, so the lift history is worked out once."""
-    with db.new_session() as s:
+    with db.reading() as s:
         log = services.get_log(user_id, None, 1, climbs=True, session=s)
         held = services.get_goals(user_id, session=s)
     return log, None if failed(held) else page_glance.standing([*held["goals"], *(held.get("undated") or [])], held.get("limits") or [])
@@ -3420,9 +3426,13 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
     said = {(row["about"], row["state"]) for row in day.get("kind_of_day") or ()}  # of the day, by the person
     # The glance block, on today's page only: "now" figures, which would mislead on a past day.
     glance = await glance_of(user.id, users.units_for(user)) if on == today else None
-    weighed = await _db(_trend, user.id, today) if glance else {"bodyweight": None}  # as Progress reads it, without its goal
+    # The weight as Progress reads it, without its goal. Which weeks a weekly average leaves out: beside the glance, whose reads come
+    # as they are.
+    on_it, *beside = await _db(_together, partial(on_the_day.of, user.id, on), *(
+        (partial(_trend, user.id, today), partial(trend_rules.training_weeks, user.id, today)) if glance else ()))
+    weighed, training_weeks = beside or ({"bodyweight": None}, None)
     return page(request, "day.html", status_code=status_code, look=held, panels=signed_in_web.panels(held), day=day, on=on, today=today, import_note=import_note,
-                on_it=await _db(on_the_day.of, user.id, on),  # what was taken or done, and what the foods hold
+                on_it=on_it,  # what was taken or done, and what the foods hold
                 said_label=lambda about: getattr(shapes.named(about), "label", about),  # what was said of the day
                 glance=glance, eaten=signed_in_web.eaten(food, held),
                 latest_weight=signed_in_web.latest_weight((glance or {}).get("trends"), weighed["bodyweight"], (glance or {}).get("days"),
@@ -3433,8 +3443,7 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
                 week=signed_in_web.day_blocks(glance["days"]["days"][-7:], today) if glance else [],
                 standing=standing if on == today else None,
                 sends=choices_of(request)["assistant"] is not None,
-                # Which weeks a weekly average leaves out: beside the glance, whose reads come as they are.
-                training_weeks=await _db(trend_rules.training_weeks, user.id, today) if glance else None,
+                training_weeks=training_weeks,
                 cardio_pace=cardio_pace,
                 details_words=partial(said_details.words, units=users.units_for(user)),  # what was said beside the numbers
                 prev_day=prev_day, next_day=next_day,
@@ -3481,8 +3490,7 @@ async def glance_of(user_id: int, units=None) -> dict | None:
     Each read takes the person's date from the clock. Read across their midnight, the two can name two dates,
     so both are read once more. If they still differ, the page draws none of it for that one render."""
     for _ in range(2):
-        trends = await _db(exact_read(services.get_trends, units), user_id)
-        days = await _db(services.get_days, user_id)
+        trends, days = await _db(_together, partial(exact_read(services.get_trends, units), user_id), partial(services.get_days, user_id))
         if failed(trends) or failed(days):
             return None
         if trends["today"] == days["today"]:
@@ -4776,13 +4784,13 @@ async def delete_entry_page(request: Request) -> Response:
 
 def _amounts(user_id: int) -> dict[str, float]:
     """Every amount a person keeps to, by targets.now: those the form does not set too."""
-    with db.session_scope() as session:
+    with db.reading() as session:
         return amounts_kept.now(session, session.get(User, user_id))
 
 
 def _aims(user_id: int) -> amounts_kept.Aims:
     """Today's targets, each with its side."""
-    with db.session_scope() as session:
+    with db.reading() as session:
         user = session.get(User, user_id)
         today = users.today_for(user)
         return amounts_kept.held(session, user, today).on(today)
@@ -4912,7 +4920,7 @@ def _lift_points(lift: dict) -> dict:
 def every_lift(user_id: int, units) -> tuple[dict, dict]:
     """get_progress of every lift, and each lift's estimated maxes for the line drawn beside its name. One session answers
     both, so the lift history is worked out once."""
-    with db.new_session() as s:
+    with db.reading() as s:
         result = exact_read(services.get_progress, units)(user_id, for_page=True, session=s)
         return result, {} if failed(result) else progress_data.drawn_points(s, user_id, date.fromisoformat(result["today"]))
 
@@ -4936,18 +4944,17 @@ async def progress_page(request: Request) -> Response:
     # card words itself by get_trends' 28-day count; any other frame reads progress.bodyweight_frame, whose count and
     # High, Latest and Low the card then says (framed). The control is drawn only with a weigh-in (the card's bw).
     span = chart_frame(request.query_params.get("weight"), WEIGHT_FRAME)
-    if span["key"] == WEIGHT_FRAME:
-        trend, framed = await _db(_trend, user.id, today), None
-    else:
-        framed = await _db(progress_data.bodyweight_frame, user.id, today, span["days"])
-        trend = framed
+    opening = span["key"] == WEIGHT_FRAME
+    trend, cardio, going_on, held, training_weeks, tracks = await _db(
+        _together, partial(_trend, user.id, today) if opening else partial(progress_data.bodyweight_frame, user.id, today, span["days"]),
+        partial(services.get_cardio, user.id), partial(spells.happened, user.id, today), partial(record_look, user.id),
+        partial(trend_rules.training_weeks, user.id, today), partial(tracked_count, user.id))
+    framed = None if opening else trend
     trends = glance["trends"] if glance else await _db(exact_read(services.get_trends, units), user.id)
-    cardio = await _db(services.get_cardio, user.id)
     if not failed(cardio) and cardio["today"] != today.isoformat():
         cardio = await _db(services.get_cardio, user.id)
     activities = None if failed(cardio) or cardio["today"] != today.isoformat() else cardio["activities"]
-    going_on = await _db(spells.happened, user.id, today)
-    return page(request, "progress.html", look=await _db(record_look, user.id), lifts=result["lifts"], best_sets=result.get("best_sets") or {},
+    return page(request, "progress.html", look=held, lifts=result["lifts"], best_sets=result.get("best_sets") or {},
                 reps_only=result.get("reps_only") or {}, records=result.get("records") or {},
                 record_words=record_words, no_estimate=lifts.NO_ESTIMATE,
                 glance=glance, points=points, spark=drawn.spark,
@@ -4961,7 +4968,7 @@ async def progress_page(request: Request) -> Response:
                 time_frame=span, framed=framed,
                 weight_frames=frame_links("/progress", "weight", "body-weight", span, WEIGHT_FRAME),
                 today=today, trends=None if failed(trends) else trends, activities=activities,
-                training_weeks=await _db(trend_rules.training_weeks, user.id, today), tracks=await _db(tracked_count, user.id),
+                training_weeks=training_weeks, tracks=tracks,
                 fastest=fastest_in_miles(activities, units))
 
 
@@ -5304,11 +5311,13 @@ async def goals_view(request: Request, user: User, kind: str = GOAL_KIND_FIRST, 
     notes = goal_notes_shown(request.query_params.get("notes")) if saved else []
     goals, limits, today = [*(charted.get("goals") or []), *(charted.get("undated") or [])], charted.get("limits") or [], date.fromisoformat(charted["today"])
     words = {g["goal_id"]: goal_words(g, units) for g in goals} | {n["goal_id"]: limit_words(n, units) for n in limits}
-    trends, held, aims = await _db(services.get_trends, user.id), await _db(_amounts, user.id), await _db(_aims, user.id)
-    return page(request, "goals.html", status_code=status_code, look=await _db(record_look, user.id), notes=notes,
+    trends, held, aims, worn, wishes = await _db(
+        _together, partial(services.get_trends, user.id), partial(_amounts, user.id), partial(_aims, user.id), partial(record_look, user.id),
+        partial(_wishes, user.id, today))
+    return page(request, "goals.html", status_code=status_code, look=worn, notes=notes,
                 rows_of=[signed_in_web.goal(g, today, units, words[g["goal_id"]]) for g in goals]
                 + [signed_in_web.limit(n, today, units, words[n["goal_id"]]) for n in limits],
-                standing=page_glance.standing(goals, limits), wishes=await _db(_wishes, user.id, today), notes_page=links.NOTES_PATH, weight_unit=GOAL_WEIGHT_UNIT,
+                standing=page_glance.standing(goals, limits), wishes=wishes, notes_page=links.NOTES_PATH, weight_unit=GOAL_WEIGHT_UNIT,
                 amounts=signed_in_web.amounts(held, aims), by_chat=_DAILY_WORDS,
                 week=[] if failed(trends) else signed_in_web.week_targets(trends, aims),
                 target_card=TARGETS_CARD, targets=targets_typed if targets_typed is not None else target_values(user),

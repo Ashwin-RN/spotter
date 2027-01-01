@@ -647,9 +647,7 @@ def build(s, user: User, today: date, wants: Wants, *, lead: Lead | None = None,
 def get_trends(user_id: int) -> dict:
     """trends.get_trends' answer as this person wants it: its summary is the review, what the review leaves out is empty, and
     wishes says what they want."""
-    from app.services.context_queries import _snapshot  # here, not above: log, which it imports, imports this module
-    with db.new_session() as s:
-        _snapshot(s)
+    with db.reading() as s:
         user = s.get(User, user_id)
         if user is None:
             return no_account()

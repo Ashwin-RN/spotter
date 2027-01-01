@@ -205,7 +205,7 @@ def of(s, user, first: date, last: date, page: bool, *, today: date | None = Non
 def happened(user_id: int, today: date) -> list[Spell]:
     """Only what the person said happened, for Progress and a lift's page: at most 6 are marked, and a long gap or a target
     would take the place of an illness. A chart takes those that touch its own days (app/marks.py)."""
-    with db.new_session() as s:
+    with db.reading() as s:
         return _held(s, s.get(User, user_id), today, True, ["event"])
 
 

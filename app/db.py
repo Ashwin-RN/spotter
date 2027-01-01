@@ -51,6 +51,7 @@ _factory: sessionmaker[Session] | None = None
 # What the engine was built for: the address (kept private, it may hold a password) and the pool numbers.
 _address: tuple | None = None
 transaction: ContextVar[Session | None] = ContextVar("transaction", default=None)
+reads: ContextVar[Session | None] = ContextVar("reads", default=None)
 _lock = threading.Lock()
 
 
@@ -145,6 +146,55 @@ def session_scope() -> Iterator[Session]:
         raise
     finally:
         session.close()
+
+
+@contextmanager
+def reading() -> Iterator[Session]:
+    """The one session of all that is read inside, as of one moment: whoever opens another inside is given this one. What was
+    asked of the database once is not asked again (_asked_once). So nothing is written through it (common.lock_user), and
+    what has to see a change made since, such as the last check of a consent, opens a new_session. What was read stays readable
+    after, as rows of any closed session do. A statement that fails ends the session for everyone in it on Postgres, so a part
+    that may fail and be left out goes in a begin_nested."""
+    held = reads.get()
+    if held is not None:
+        yield held
+        return
+    with new_session() as session:
+        session.info[_ASKED] = {}
+        event.listen(session, "do_orm_execute", _asked_once)
+        snapshot(session)
+        token = reads.set(session)
+        try:
+            yield session
+        finally:
+            reads.reset(token)
+
+
+_ASKED = "asked"  # {a statement and its values: what came back}
+
+
+def _asked_once(state) -> object | None:
+    """What came back the first time, for the same statement with the same values. None lets a statement run."""
+    asked = state.statement._generate_cache_key()
+    if asked is None or not state.is_select or state.is_column_load or state.is_relationship_load:
+        return None
+    held = state.session.info[_ASKED]
+    name = asked.key, repr([value.effective_value for value in asked.bindparams]), repr(state.parameters)
+    if name not in held:
+        held[name] = state.invoke_statement().freeze()
+    return held[name]()
+
+
+def snapshot(session: Session) -> None:
+    """From here on the session reads the record as of one moment. Before anything else is asked through it, and with no trip of
+    its own: both options go out with Postgres's BEGIN."""
+    bind = session.get_bind()
+    if bind.dialect.name == "postgresql":
+        session.connection(execution_options={"isolation_level": "REPEATABLE READ", "postgresql_readonly": True})
+    elif bind.dialect.name == "sqlite":
+        driver = session.connection().connection.driver_connection
+        if not driver.in_transaction:
+            driver.execute("BEGIN")
 
 
 def dispose() -> None:

@@ -257,27 +257,29 @@ def follows(s, user) -> dict[str, str]:
     return FOOD | {id_: name for id_, name in held.items() if id_ in goals} | {things.id_of(thing): _capital(thing.name) for thing in things.tracked(s, user.id)}
 
 
-def followed(s, user, on: date, new: list, look: Look, undrawn: frozenset[str], read: bool = False, today: date | None = None) -> list[Followed]:
+def followed(s, user, on: date, new: list, look: Look, undrawn: frozenset[str], read: tuple[date, date] | None = None,
+             today: date | None = None) -> list[Followed]:
     """See the module notes."""
     today = today or users.today_for(user)
     aimed = targets.held(s, user, today)
     goals, over = aimed.on(on), THAT_DAY if on < today else ""
-    said = days.said(s, user.id, on, on, today).get(days.FOOD, {})
+    together = read or (on, on)
+    said = days.said(s, user.id, *together, today).get(days.FOOD, {})
     all_eaten = THAT_DAY if over else "today" if read and not day_rules.not_over(today, said) else ""
-    eaten, moved = food._day_rows(s, user.id, on, today)
+    eaten, moved = food._day_rows(s, user.id, on, today, together)
     mine = {e.id for e in new if isinstance(e, food.FoodEntry)}
     rows = of_food([e for e in eaten if e.id not in mine], [e for e in eaten if e.id in mine],
-                   food.day_numbers(user, eaten, moved, goals), look, undrawn, all_eaten, read, said.get(on) == day_rules.PART)
+                   food.day_numbers(user, eaten, moved, goals), look, undrawn, all_eaten, read is not None, said.get(on) == day_rules.PART)
     for kind in dict.fromkeys(e.kind for e in new if isinstance(e, measure_store.Event) and e.kind in measure.ADDING):
         id_ = rules.link_name(kind)
         goal = goals.get(goals.every[id_].column) if id_ in goals.every else None
         if goal is None or id_ in undrawn:  # nobody follows it
             continue
-        was, now = adds_up(s, user, kind, [e for e in new if getattr(e, "kind", None) == kind])
+        was, now = adds_up(s, user, kind, [e for e in new if getattr(e, "kind", None) == kind], together)
         rows.append(_row(id_, measurements.kind_word(kind), rules.MEASUREMENTS[kind][0], lambda v, kind=kind: measurements.shown(kind, v),
                          was, now, goal, not goals.least(id_), over))
     for thing in things.tracked(s, user.id):
-        was, now = amounts.added(s, user, thing, on, new, today)
+        was, now = amounts.added(s, user, thing, on, new, today, together)
         id_ = things.id_of(thing)
         if now.of and id_ not in undrawn:
             goal = aimed.aim(id_, on, 1) if id_ in aimed.every else None
@@ -287,10 +289,10 @@ def followed(s, user, on: date, new: list, look: Look, undrawn: frozenset[str], 
     return _in_order(rows, look)
 
 
-def adds_up(s, user, kind: str, new: list) -> tuple[whole.Sum, whole.Sum]:
+def adds_up(s, user, kind: str, new: list, together: tuple[date, date] | None = None) -> tuple[whole.Sum, whole.Sum]:
     """(what a day held before some entries of a kind that adds up, what they add). A total that was said takes the place of all that
-    was there, so nothing stands before it."""
-    held, ids = measure.counted(s, user.id, kind, new[0].date), {e.id for e in new}
+    was there, so nothing stands before it. together: as measure.counted has it."""
+    held, ids = measure.counted(s, user.id, kind, new[0].date, together), {e.id for e in new}
     before = [] if any(e.mode == "total" for e in new) else [e for e in held if e.id not in ids]
     was, now = measure_store.fold(before) or 0, measure_store.fold(held)
     return (whole.Sum(was, 0, 0, len(before)) if before else whole.Sum(),

@@ -433,7 +433,7 @@ def get_progress(user_id: int, exercise: str | None = None, *, exact: bool = Fal
     (_bounded); a page's (for_page) never does.
     An exercise not on the list (lifts and cardio) gives unknown_exercise with the closest names.
     """
-    with (db.new_session() if session is None else nullcontext(session)) as s:
+    with (db.reading() if session is None else nullcontext(session)) as s:
         user = s.get(User, user_id)
         if user is None:
             return no_account()
@@ -737,7 +737,7 @@ def bodyweight_view(user_id: int, today: date | None = None) -> dict:
 
     today: the date the page's other reads name (get_trends' today); without it, the person's own date.
     A read: no lock, no write limit."""
-    with db.new_session() as s:
+    with db.reading() as s:
         user = s.get(User, user_id)
         if user is None:
             return {"bodyweight": None}
@@ -765,7 +765,7 @@ def bodyweight_frame(user_id: int, today: date | None = None, days: int | None =
 
     today: the date the page's other reads name; without it, the person's own date. No account: the chart and
     weight None, weigh_ins 0. A read: no lock, no write limit."""
-    with db.new_session() as s:
+    with db.reading() as s:
         user = s.get(User, user_id)
         if user is None:
             return {"bodyweight": None, "weigh_ins": 0, "weight": None}
@@ -826,9 +826,8 @@ def review(user_id: int, exercise: str | None = None, *, plan: bool = False, rec
         return rules.error("invalid_field", "recovery_gap goes with plan true.", "Send plan true with it.")
     if not plan:
         return get_progress(user_id, exercise)
-    from app.services import context_plan, context_queries
-    with db.new_session() as s:
-        context_queries._snapshot(s)  # the lift and the plan's coverage read at one moment
+    from app.services import context_plan
+    with db.reading() as s:  # the lift and the plan's coverage read at one moment
         out = get_progress(user_id, exercise, session=s)
         if "error" in out:
             return out

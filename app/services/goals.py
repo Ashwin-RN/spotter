@@ -2632,7 +2632,7 @@ def get_goals(user_id: int, include_closed=False, *, today: date | None = None, 
     closed [{goal_id, label, kind, status, closed_at, target_value, target_date}] (empty unless include_closed), how, summary,
     links {goals}} or {error, message, fix}. A read: no lock, no write limit. today and session: an answer's own one
     day and one open session, when several sources make it."""
-    with (db.new_session() if session is None else nullcontext(session)) as s:
+    with (db.reading() if session is None else nullcontext(session)) as s:
         user = s.get(User, user_id)
         if user is None:
             return no_account()
@@ -2667,7 +2667,7 @@ def goal_charts(user_id: int, units=None) -> dict:
     load_numbers and goal_numbers, as get_goals is, so the two never disagree: rounded_numbers of these
     goals, without path, now_basis and line_ended, is get_goals' goals, but for a lift goal's actual_per_week in
     lb, which is the pace before its 2 dp (goal_numbers). A read: no lock, no write limit."""
-    with db.new_session() as s:
+    with db.reading() as s:
         user = s.get(User, user_id)
         if user is None:
             return no_account()

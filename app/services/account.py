@@ -226,7 +226,7 @@ def whoami(user_id: int) -> dict:
     do when the person asks for something to be remembered, by their Keep choice alone and never by what is stored."""
     from app import agent_text
     from app.services import memory
-    with db.new_session() as s:
+    with db.reading() as s:
         user = s.get(User, user_id)
         if user is None:
             return no_account()
@@ -313,7 +313,7 @@ def first_offer(s, user_id: int) -> str:
 
 def account_empty(user_id: int) -> dict:
     """Returns {empty} or {error, message, fix}. See the module notes."""
-    with db.new_session() as s:
+    with db.reading() as s:
         if s.get(User, user_id) is None:
             return no_account()
         return {"empty": _empty(s, user_id)}

@@ -13,7 +13,7 @@ from app.thing_store import Amount, Tally, Thing
 def of(user_id: int, on: date) -> dict:
     """{taken: a row for each thing taken or done that day, in the order they were logged, in_foods: {the id of each food that holds
     something the person tracks in food: that, in words}}."""
-    with db.new_session() as s:
+    with db.reading() as s:
         names = {thing.id: thing for thing in s.scalars(select(Thing).where(Thing.user_id == user_id))}  # 1 read of every name
         took, eaten = (list(s.scalars(select(table).where(table.user_id == user_id, table.deleted_at.is_(None), table.date == on)
                                       .order_by(table.id))) for table in (Tally, FoodLog))

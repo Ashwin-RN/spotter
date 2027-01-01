@@ -23,17 +23,6 @@ def _size(value) -> int:
                .encode("utf-8", "surrogatepass"))
 
 
-def _snapshot(session):
-    bind = session.get_bind()
-    if bind.dialect.name == "postgresql":
-        connection = session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
-        connection.exec_driver_sql("SET TRANSACTION READ ONLY")
-    elif bind.dialect.name == "sqlite":
-        connection = session.connection()
-        if not connection.connection.driver_connection.in_transaction:
-            connection.exec_driver_sql("BEGIN")
-
-
 def _asked(session, user, query, today, units):
     """One query checked, before any is read: its plan, its refusal, or None for area context, which memory.read checks."""
     from app.services import memory
@@ -94,8 +83,7 @@ def get_data_batch(user_id: int, queries: list[dict]) -> dict:
     if not valid_size:
         return rules.error("invalid_batch", "The queries are too large or not valid JSON.",
                            "Use shorter field and filter lists.")
-    with db.new_session() as session:
-        _snapshot(session)
+    with db.reading() as session:
         user = _may_share(session, user_id)
         if user is None:
             return rules.error("sharing_not_allowed", "This account cannot share records.", "Check sharing in Settings.")

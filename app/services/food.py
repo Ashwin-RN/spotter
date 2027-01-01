@@ -268,14 +268,15 @@ def rows_on(s, user_id: int, days) -> list:
                                                   FoodEntry.deleted_at.is_(None)).order_by(FoodEntry.id)))
 
 
-def _day_rows(s, user_id: int, on, today=None) -> tuple[list, list]:
+def _day_rows(s, user_id: int, on, today=None, together=None) -> tuple[list, list]:
     """The foods and the cardio that count on a day: what is dated after today is today's (metrics.on_or_before). today: that of a
-    whole answer. Left out, it is theirs now."""
+    whole answer. Left out, it is theirs now. together: as measure.counted has it."""
     today = today or users.today_for(s.get(User, user_id))
     day = metrics.on_or_before(on, today)
-    return tuple(list(s.scalars(select(model).where(model.user_id == user_id, model.deleted_at.is_(None),
-                                                    model.date >= day if day == today else model.date == day).order_by(model.id)))
-                 for model in (FoodEntry, CardioEntry))
+    first, last = (metrics.on_or_before(end, today) for end in together or (day, day))
+    return tuple([row for row in s.scalars(select(model).where(
+        model.user_id == user_id, model.deleted_at.is_(None), model.date >= first, *([model.date <= last] if last < today else []))
+        .order_by(model.id)) if metrics.on_or_before(row.date, today) == day] for model in (FoodEntry, CardioEntry))
 
 
 def _check_entry(s, user_id: int, raw, where: str, default_meal: str,

@@ -2216,8 +2216,22 @@ def figures_work(show, over, account: int, from_date=None, to_date=None, context
     """get_figures: the figures of what show names over one period, and the one link that draws them
     (page_reads.answer). A name that cannot be read is said beside the others, and refused when it is all there was. With a
     question, or what it is about: what bears on it too (bears_on), and show may be left out."""
+    with db.reading():
+        read = _figures_asked(show, over, account, from_date, to_date, question, about, then)
+        if isinstance(read, dict):
+            return read
+        ask, missed, beside = read
+        if beside is not None:  # their notes are among what bears on it, so context adds nothing
+            return page_reads.answer(account, ask, missed, functools.partial(bears_on.begin, beside))
+        answer = page_reads.answer(account, ask, missed, functools.partial(bears_on.begin_quiet, show))
+        of = page_reads.notes_of(account, ask) if context else {}
+    return with_fitting(answer, account, context, **of)  # its notes are read after, by the choices as they are then
+
+
+def _figures_asked(show, over, account: int, from_date, to_date, question, about, then) -> tuple | dict:
+    """(the ask, the names in it that were not read, what bears on it or None), or the refusal."""
     beside = None
-    sent_show, show = show, by_name.names(show)
+    show = by_name.names(show)
     question, about, then = (None if blank(sent) else sent for sent in (question, about, then))
     if question is not None or about is not None:
         beside = bears_on.asked(account, question, about, show, then)
@@ -2254,14 +2268,11 @@ def figures_work(show, over, account: int, from_date=None, to_date=None, context
         return rules.error(
             "invalid_field", " ".join(f"Not read: {miss['name']}." for miss in of_show) or "show names nothing.",
             " ".join([*whys, *again]) or f"Send show again with one of {', '.join(pieces.FALLBACK)}.", field="show")
-    if beside is not None:  # their notes are among what bears on it, so context adds nothing
-        return page_reads.answer(account, ask, missed, functools.partial(bears_on.begin, beside))
-    answer = page_reads.answer(account, ask, missed, functools.partial(bears_on.begin_quiet, sent_show))
-    return with_fitting(answer, account, context, **page_reads.notes_of(account, ask)) if context else answer
+    return ask, missed, beside
 
 
 def _today(account: int):
-    with db.new_session() as s:
+    with db.reading() as s:
         return users.today_for(s.get(User, account))
 
 

@@ -114,7 +114,7 @@ def with_figures(user_id: int, missed: list[dict]) -> list[dict]:
             f"{holding.start(thing.name)} is something the person tracks: its figures come from get_data, area {AREA[thing.sort]}.")}
     if not missed:
         return missed
-    with db.new_session() as s:
+    with db.reading() as s:
         return [why(s, miss) for miss in missed]
 
 

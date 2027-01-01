@@ -527,7 +527,7 @@ def get_cardio(user_id: int, exercise: str | None = None) -> dict:
     Without: {today, activities [{exercise, sessions_28d, minutes_28d, fastest_pace, fastest_min_per_km,
     last_date}]}.
     Or {error, message, fix}. Web only: no MCP function returns it. A read: no lock, no write limit."""
-    with db.new_session() as s:
+    with db.reading() as s:
         user = s.get(User, user_id)
         if user is None:
             return no_account()

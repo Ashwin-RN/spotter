@@ -381,13 +381,11 @@ def get_log_page(user_id: int, date=None, days=None, before=None, climbs: bool =
     (oldest_day), and complete, true then. before sent: the page ending on the day its cursor holds, with days as
     sent. climbs as get_log's. A page that ends today carries standing too, and wishes says what the person wants of an
     answer, where they said. One today and one transaction for all of it."""
-    from app.services.context_queries import _snapshot  # here, not above: it imports this module
     sent = {} if days is None else {"days": days}
     if before is not None and date is not None:
         return rules.error("invalid_field", "Send date or before, not both.",
                            "Send before alone, with days if you want them.", field="before")
-    with db.new_session() as s:
-        _snapshot(s)
+    with db.reading() as s:
         user = s.get(User, user_id)
         if user is None:
             return no_account()

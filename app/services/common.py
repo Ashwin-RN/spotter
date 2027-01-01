@@ -270,6 +270,8 @@ def lock_user(s: Session, user_id: int, *, checked: bool = True) -> User | None:
     this session loaded before it keeps none of its old fields (D6's re-check and D16's held post read it).
     checked False: the caller has a kept answer of its own to look for first, and then asks recheck itself
     (weight.atomic)."""
+    if s is db.reads.get():
+        raise RuntimeError("A write through a read, which would go on without it.")
     locked = s.info.get("locked_account")
     if locked is not None:
         if locked.id != user_id:

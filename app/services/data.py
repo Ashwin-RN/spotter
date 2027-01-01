@@ -1208,7 +1208,7 @@ def _get(user_id: int, data: dict, today: date | None, session) -> tuple[dict, P
     from app.services import memory
     if memory.is_context(data.get("area")):
         return memory.read(user_id, data), None
-    with (db.new_session() if session is None else nullcontext(session)) as s:
+    with (db.reading() if session is None else nullcontext(session)) as s:
         user = s.get(User, user_id)
         if user is None:
             return no_account(), None

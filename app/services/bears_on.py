@@ -76,7 +76,7 @@ class Asked:
 
 def asked(user_id: int, question=None, about=None, show=None, then=None) -> Asked | dict:
     """What a question is about, or the refusal of a text that cannot be read, or of an about that is no list of names."""
-    with db.new_session() as s:
+    with db.reading() as s:
         user = s.get(User, user_id)
         if user is None:
             return common.no_account()
@@ -410,7 +410,7 @@ def _bare(row: dict, unsaid: Collection[str], taped: dict[int, str]) -> dict:
 def _guarded(where: str, user_id: int, work: Callable):
     """work(session, user, the live notes that are shared), or None with none of them or where they cannot be read."""
     try:
-        with db.new_session() as s:
+        with db.reading() as s, s.begin_nested():
             user = s.get(User, user_id)
             notes = memory.shared(s, user_id, users.today_for(user)) if user else []
             if not notes:

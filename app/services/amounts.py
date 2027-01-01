@@ -215,7 +215,8 @@ def beside(s, row, told: Iterable[Told], count: float | None = None) -> Beside:
 def answered(s, row, told: Iterable[Told]) -> set[int]:
     """What these say a figure of, or that none is known, by the id of the thing each is read as."""
     named = [things.named(s, row.user_id, one.name, things.SUBSTANCE) for one in told if says(one)]
-    return {things.roots(s, row.user_id)[thing.id] for thing in named if thing is not None}
+    roots = things.roots(s, row.user_id)
+    return {roots[thing.id] for thing in named if thing is not None}
 
 
 def _worked_out(s, row, told: Told, count: float | None) -> tuple[tuple[Thing, dict] | None, dict | None]:
@@ -747,13 +748,16 @@ def count_by_day(s, user, thing: Thing, first_: date, last: date, today: date) -
     return ByDay({day: Total(whole.added(some), 0) for day, some in sorted(held.items())}, days.growing(s, user.id, first_, last, today))
 
 
-def added(s, user, thing: Thing, on: date, new: list, today: date) -> tuple[whole.Sum, whole.Sum]:
-    """(what the day had of a tracked thing before some of its entries, what those add). Of none of them the second is of nothing."""
+def added(s, user, thing: Thing, on: date, new: list, today: date, together: tuple[date, date]) -> tuple[whole.Sum, whole.Sum]:
+    """(what the day had of a tracked thing before some of its entries, what those add). Of none of them the second is of nothing.
+    together: as measure.counted has it."""
     food, ids = in_food_on(s, user, thing, today)(on), {(fitness_store.kind_of(type(e)), e.id) for e in new}
-    name, rows = _asked(s, user, thing, on, on, today, food)
+    name, asked = _asked(s, user, thing, *together, today, food)
+    day = metrics.on_or_before(on, today)
+    rows = [row for row in asked if metrics.on_or_before(row["date"], today) == day]
     ate = len({key for key in ids if key[0] == fitness_store.kind_of(FoodLog)}) if food else 0
     mine = [row for row in rows if (row["kind"], row["id"]) in ids]
-    parts = ([row for row in rows if row not in mine], foods(s, user, on, on, today) - ate if food else 0), (mine, ate)
+    parts = ([row for row in rows if row not in mine], _foods_by_day(s, user, *together, today).get(day, 0) - ate if food else 0), (mine, ate)
     was, now = (totals(some, eaten).get(name, Total(whole.Sum(), eaten)).every for some, eaten in parts)
     return was, now
 

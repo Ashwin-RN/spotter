@@ -40,11 +40,11 @@ def of(user_id: int, function: str, out: dict, started_at: datetime | None, card
     if "error" in out or not card:
         return cards.NOTHING
     try:
-        with db.new_session() as s:
+        with db.reading() as s:
             user = s.get(User, user_id)
             if user is None:
                 return None
-            look = looks.of(s, user_id)
+            look = looks.worn(s, user_id)
             if not look.draws("question"):
                 return cards.NOTHING
             common.own(s, user_id)
@@ -59,8 +59,8 @@ def by_days(user_id: int, names: Iterable[str], first: date, last: date, today: 
     """{a thing's name: (its part by its days, on how many of them its target was met)}, all of 1 reading of the days. In it is each of the
     names that adds up over a day or can have a target for one, and has 2 days logged or more: 1 day is said by its own figure. timed:
     whether a time was asked for. With none, the days of a thing begin with the first that is logged."""
-    with db.new_session() as s:
-        held = _Days(s, s.get(User, user_id), looks.of(s, user_id), first, last, today)
+    with db.reading() as s:
+        held = _Days(s, s.get(User, user_id), looks.worn(s, user_id), first, last, today)
         things = {thing.aim: thing for thing in held._things().values() if thing.several}
         return {name: ((held if timed else held.since(thing.known[0]))._lead(thing), held._met(thing)[1])
                 for name in names if (thing := things.get(figure_of(name)))}
@@ -325,7 +325,7 @@ class _Read(_Days):
     def _followed(self, day: date) -> list[dict]:
         """The rows of what the person follows, of 1 day, each with whether its day is whole."""
         new = [*self._of(food.KIND, day), *self._of(measure.KIND, day), *self._of(taken.KIND, day)]
-        return places.followed(self.s, self.user, day, new, self.look, self.undrawn, read=True, today=self.today)
+        return places.followed(self.s, self.user, day, new, self.look, self.undrawn, read=(self.first, self.last), today=self.today)
 
     # ------------------------------------------------ 1 day
 

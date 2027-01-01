@@ -68,19 +68,26 @@ def of(user_id: int, out: dict, question: str | None = None, show=None, then=Non
     if wanted is False:
         return cards.NOTHING
     try:
-        view = (out.get("links") or {}).get("view", "")
-        with db.new_session() as s:
-            user = s.get(User, user_id)
-            look = looks.worn(s, user_id)
-            if not look.draws("question"):
-                return cards.NOTHING
-            if user is None:
-                return None
-            if "?" not in view:
-                return cards.NOTHING
-            today = users.today_for(user, began)
-            notes = memory.shared(s, user_id, today)
-            common.own(s, user_id)  # their own lifts, as the answer read the question with them
+        return _drawn(user_id, (out.get("links") or {}).get("view", ""), question, show, began)
+    except Exception as error:  # noqa: BLE001 - no answer fails for its card
+        log_.error("A question's card could not be worked out: %s.", calllog.crash_text(error))
+        return None
+
+
+def _drawn(user_id: int, view: str, question: str | None, show, began: datetime | None) -> dict | None:
+    """of's card, all of it read at one moment. view: the answer's own link."""
+    with db.reading() as s:
+        user = s.get(User, user_id)
+        look = looks.worn(s, user_id)
+        if not look.draws("question"):
+            return cards.NOTHING
+        if user is None:
+            return None
+        if "?" not in view:
+            return cards.NOTHING
+        today = users.today_for(user, began)
+        notes = memory.shared(s, user_id, today)
+        common.own(s, user_id)  # their own lifts, as the answer read the question with them
         asked_for = by_name.given(user_id, notes, question, show)
         unsaid = memory.unsaid_of(notes) - asked_for
         ask = pieces.read_link(view.partition("?")[2], today)
@@ -102,9 +109,6 @@ def of(user_id: int, out: dict, question: str | None = None, show=None, then=Non
         days = lambda names: read_cards.by_days(user_id, names, held.first, held.last, held.today, ask.timed)  # noqa: E731
         parts = _placed(ask, held, things, lead, units, unsaid, bool(again["show"]), eat, days)
         return {"card": cards.worded({"parts": parts, "lines": [], **({"title": title} if len(parts) > 1 else {}), "view": view, "ask": again, **sent})} if parts else cards.NOTHING
-    except Exception as error:  # noqa: BLE001 - no answer fails for its card
-        log_.error("A question's card could not be worked out: %s.", calllog.crash_text(error))
-        return None
 
 
 def _alone(eat: dict | None, view: str, look) -> dict:

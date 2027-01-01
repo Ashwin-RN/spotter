@@ -732,7 +732,7 @@ def _item(x: dict, row: Routine, tops: dict, sessions: dict, units) -> tuple[dic
 def _read(user_id: int) -> tuple[dict, dict[int, list[str]], dict[int, list[str]]]:
     """get_routines' answer, each routine's left-out lines for the page by its id, in its order, and each routine's
     plans for the page by its id, one an item it places, in the page's words."""
-    with db.new_session() as s:
+    with db.reading() as s:
         user = s.get(User, user_id)
         if user is None:
             return no_account(), {}, {}

@@ -57,7 +57,7 @@ def line(row: tracking.Row, today) -> dict:
 
 def count(user_id: int) -> int:
     """How many rows the page has, for the row on Progress."""
-    with db.new_session() as s:
+    with db.reading() as s:
         user = s.get(User, user_id)
         return len(tracking.shown(s, user, users.today_for(user)).shown)
 

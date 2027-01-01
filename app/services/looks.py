@@ -3,7 +3,7 @@ choice they made, by its field with KEPT_AS before it, and a row for each thing 
 
 of(s, user_id) -> Look     with what they follow in it. No row, or one with no answer, is the standard choice.
 worn(s, user_id) -> Look   the same as a card wears it: their look in their own words, where they have one, in place of the quick colour, chart
-                           and size. Read by the cards of a log and of a plan. The question card has the quick look alone so far.
+                           and size. Read by every card.
 on_pages(s, user_id, example, held) -> Look
                            the same as a page of their record wears it. Settings, and what hangs under it, reads of: it never wears one in their
                            own words.

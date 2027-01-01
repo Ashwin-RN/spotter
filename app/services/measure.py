@@ -14,7 +14,7 @@ removable and restore are entries.delete_entry's and restore_entry's halves for 
 
 Every change keeps the prior version (common.move_on, in measurement_revision) and runs inside the caller's locked
 transaction. The reply carries day {date, value, events}: the day's value as every reader will give it."""
-from datetime import timezone
+from datetime import timedelta, timezone
 from decimal import Decimal
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
@@ -107,11 +107,13 @@ def standing(s, user_id, days, today) -> dict:
     return out
 
 
-def counted(s, user_id, kind, on) -> list:
-    """The live events of one kind that count on the day a date counts on (standing)."""
+def counted(s, user_id, kind, on, together=None) -> list:
+    """The live events of one kind that count on the day a date counts on (standing). together: the first and the last of the
+    days a whole answer goes over, this one among them, which are then asked for as one."""
     today = _today(s, user_id)
-    day = kind, metrics.on_or_before(on, today)
-    return standing(s, user_id, [day], today)[day]
+    day, (first, last) = metrics.on_or_before(on, today), together or (on, on)
+    days = {day, *(first + timedelta(days=n) for n in range((last - first).days + 1))}
+    return standing(s, user_id, [(kind, each) for each in days if each <= today], today)[kind, day]
 
 
 def _repeat(s, user_id, on, dedupe, event, existing):

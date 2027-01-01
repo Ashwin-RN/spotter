@@ -73,7 +73,6 @@ from app.services.food import reached
 from app.services import (areas, body, common, compare, context_activity, data, day_facts, days, due, fields, food, glance, goals, happened, lifts, log, memory,
                           places, progress, reads_around, reads_details, reads_labels, reads_worked, review, spells, subjects, targets, towards, trends,
                           wants as wants_kept)
-from app.services.context_queries import _snapshot
 from app.services.days import Counted
 from app.services.glance import by_day
 from app.thing_store import Thing
@@ -3037,8 +3036,7 @@ def _merged(reads: Iterable[Read]) -> list[Read]:
 
 def _open(user_id: int, work, today: date | None = None):
     """work(session, user, today) on one snapshot, or no_account's refusal. today: the day an answer had, for its card."""
-    with db.new_session() as s:
-        _snapshot(s)
+    with db.reading() as s:
         user = s.get(User, user_id)
         if user is None:
             return common.no_account()
