@@ -831,7 +831,7 @@ def test_each_write_function_publishes_key_with_the_contract_s_words_and_no_othe
         assert properties["key"] == {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None,
                                      "description": words}, tool["name"]
     assert mcp_server.KEY_DESCRIPTION == words and tr.check(words, tr.CLAUDE) == []
-    assert len(agent_text.INSTRUCTIONS) == 4074 and " key" not in agent_text.INSTRUCTIONS
+    assert len(agent_text.INSTRUCTIONS) == 4088 and " key" not in agent_text.INSTRUCTIONS
 
 
 # Every argument each of the five's services takes, as log sends it with that kind (log-and-guide.md): the five are

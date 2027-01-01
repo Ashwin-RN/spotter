@@ -1002,7 +1002,7 @@ def test_the_page_sending_test_reads_the_note_and_keeps_its_one_exception(http, 
     # switch decision 18, unchanged here (decision 11); DATA_RULE; C4c
     # 2026-11-20: the sleep routing sentence, the shorter Goals sentence, the meal sentence
     # log-and-guide.md L2: log's routing sentence in place of the sleep sentence
-    assert len(agent_text.INSTRUCTIONS) == 4074  # one-read.md: get_figures once, with question, and answers carry notes
+    assert len(agent_text.INSTRUCTIONS) == 4088  # one-read.md: get_figures once, with question, and answers carry notes
 
 
 def test_the_new_names_are_in_whoami_alone_in_the_published_list(http):

@@ -1363,13 +1363,13 @@ def guided(sent):
 
 
 # What guide gives on the site for each topic (agent_text.guide_answer): its size, and its words.
-GUIDE_SIZES = {"log": 2739, "lifts": 4779, "bodyweight": 3212, "measurement": 2287, "food": 5227, "cardio": 3631}
+GUIDE_SIZES = {"log": 3268, "lifts": 4779, "bodyweight": 3212, "measurement": 2287, "food": 6212, "cardio": 3631}
 GUIDE_HASHES = {
-    "log": "db3024b02071a5f6ac1b4349ddf351c2e44551321d7b1d9d51947db3800846ad",
+    "log": "f56c2fb9cb22c0b870ae6083aae0e5074bfd5b513aa0459ca5d5e8bc7d14b345",
     "lifts": "95fa3d9657583d61c622bbe1540d776f1b103355f58be81ce31fd5298e16798d",
     "bodyweight": "ac66b978990fbff5a9b3d6f6fb5ab3a4b27d650c1b1d763800a859086db9cc73",
-    "measurement": "76be6aa19f13a939c98e811d0b10bdb1d6b0009abfd5ca15d21d4ce8d2aaaf0e",
-    "food": "baf9c7c4b379892faacab4bd20e40264665b56f26a37820d6755fa0f4bdb5fef",
+    "measurement": "b64f681bee371fe56c90b38a01830b5c7ea0643affe36114756c3b42f2bda6a9",
+    "food": "3fd43e4b58a7cd35121a04aef70f50672642013891bc18a8f63607c5d4ca9ad8",
     "cardio": "4aa8088c05e9bf48563f5768676de77cf12362af11445212ad99874b390afb8c",
 }
 
