@@ -642,7 +642,7 @@
     // own_look.csv (migration 0045): the looks the person's assistant made, 1 a row. This account keeps its own.
     { id: "spotter_look", app: "Spotter", source: "spotter", verified: true, kind: "none",
       test: function (h) { return h.length === 2 && all(h, ["which", "look"]); },
-      reason: "The look your assistant made for you, not imported", said: "Not imported: the look your AI made for you" },
+      reason: "The look your AI made for you, not imported", said: "Not imported: the look your AI made for you" },
     // measurement_events.csv with its notes column: each measurement as logged. measurements.csv has one row a day and no
     // note, so a day's notes are read here and go back on its one entry (dayNotes, in build). An older export's file
     // has no such column, and is spotter_kept's.
