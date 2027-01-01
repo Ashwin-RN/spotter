@@ -716,7 +716,9 @@ class _Card:
             return None
         part, inside = self._first_part(rows, entries_of)
         left: list[tuple] = []
-        for row, found in zip(rows, entries_of):
+        for n, (row, found) in enumerate(zip(rows, entries_of)):
+            if row.get("duplicate") and found and set(found) <= {e for some in entries_of[:n] for e in some}:
+                continue  # this message said it before, so it has been said
             rest = [e for e in found if (row["kind"], e.id) not in inside]
             same = (meal := self._meal_of(row, rest)) and next((held for of, held in left if self._meal_of(of, held) == meal), None)
             if same:
@@ -741,7 +743,7 @@ class _Card:
         fresh = [(row["kind"], new) for row, found in zip(rows, entries_of) if self.did == "logged" and row["kind"] in PARTS
                  and not row.get("waiting") and not self._quietly(row["kind"], found) and (new := [e for e in found if self._is_new(e)])]
         leads = max((new[0].date for kind, new in fresh if kind in GRAPHS), default=None) or max((new[0].date for _, new in fresh), default=None)
-        on = [e for _, new in fresh for e in new if e.date == leads]
+        on = list(dict.fromkeys(e for _, new in fresh for e in new if e.date == leads))  # 2 rows name 1 entry, where a message said it twice
         first = None
         for kind, new in fresh:
             if new[0].date != leads:
