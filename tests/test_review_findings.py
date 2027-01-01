@@ -13,7 +13,7 @@ from tests.test_cards import chat, run  # noqa: F401 - chat is a fixture
 from tests.test_food_holds import food_of, held
 from tests.test_rebirth_memory import ok, site, switched  # noqa: F401 - fixtures
 from tests.test_saved_food_holds import eat, save  # noqa: F401 - fixtures
-from tests.test_taken import every, holds, send  # noqa: F401 - fixtures
+from tests.test_taken import every, holds, send, take, total  # noqa: F401 - fixtures
 from tests.test_web import seam, web_client  # noqa: F401 - fixtures
 
 
@@ -96,3 +96,9 @@ def test_n13_an_entry_keeps_their_own_exercise_when_something_else_is_edited_on_
         now = s.get(type(row), row.id)
         held_now = (now.exercise.name, now.minutes) if kind == "cardio" else (now.sets[0].exercise.name, now.notes)
     assert posted.status_code == 303 and held_now == (name, 45 if kind == "cardio" else "zorb")
+
+
+def test_1_200_mg_of_a_200_mg_tablet_is_200_mg(send, take):  # noqa: F811
+    ok(take("Zorbium", 1, form="tablet", holds=holds(200)))
+    out = ok(take("Zorbium", 200, form="mg", more={"date": "yesterday"}))
+    assert total(send.uid, out["id"])[0][0] == 200

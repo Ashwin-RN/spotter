@@ -3,10 +3,11 @@ names one, but for what a food keeps in columns of its own (KEPT).
 
 first     the amounts a new entry comes with. One of something taken has what the thing holds, times the count, and a food logged from
           a saved one what a serving of that holds, times the servings. An amount sent with it stands in place of that one, for that
-          entry alone.
+          entry alone. A count by another word is never multiplied by it.
 add       an amount where there is none, or none known. One that has a figure stays as it is, an estimate too, and is handed back.
 change    an amount written over. One sent with no figure leaves a figure as it is, unless it was said that none is known.
-of_one    what 1 of each thing taken holds, by every name read as it.
+of_one    what 1 of each thing taken holds, by every name read as it. It was said for 1 by the word the thing has, such as tablet: of_each
+          says what 1 by another word holds.
 holds     what 1 of a thing holds, said after it was first taken: add or change, then fill. corrected: the same as a step of an edit.
 fill      each earlier entry that has no figure takes one that came where none was known, with a label, a join or an undo. A figure in
           place of another counts from then on, and no earlier entry moves.
@@ -183,7 +184,9 @@ def _known(told: Told, unit: str, row, count: float | None) -> tuple[dict | None
             "fix": f"{things.WROTE_NOTHING} Send the amount as it was given again, with one_is: how many {rules.quote(unit)} 1 "
                    f"{rules.quote(words)} of {rules.quote(told.name)} is. Spotter works it out. If you do not know it, ask for the amount "
                    f"in {rules.quote(unit)}."}
-    if per is not None:
+    if isinstance(row, Tally) and not said_for(told, row.word):
+        held = Decimal(str(_come_to(count, row.word, unit)))
+    elif per is not None:
         held = held / Decimal(str(per)) * Decimal(str(count))
     value, err = number(float(held), "amount", told.name)
     return (None, err) if err else (dict(value=value, said_value=figure, said_unit=words, said_per=told.per), None)
@@ -338,26 +341,77 @@ def planned(s, row, told: Iterable[Told], *, count: float | None = None, anew: b
 
 # ---------------------------------------------------------------- an entry, from what 1 of it holds
 
-def _copied(s, one: Amount, count: float) -> tuple[dict | None, dict | None]:
-    """What an entry of count says, by the amount 1 of the thing holds. Its mark and the figure as it was said stay."""
-    if one.value is None:
-        return said(one), None
-    value, err = number(float(Decimal(str(one.value)) * Decimal(str(count))), "amount", s.get(Thing, one.thing_id).name)
-    return (None, err) if err else ({**said(one), "value": value}, None)
+def said_for(told: Told, word: str | None) -> bool:
+    """Whether a figure with no per is for 1 by this word. 1 mg of a thing holds no more than 1 mg, so 200 mg sent with a count in mg is
+    what one of it holds, whatever one is called, and the count is the amount itself."""
+    if told.per is not None or told.value is None or things.one_unit(word) not in things.MEASURED:
+        return True
+    holds, err = things.in_unit(rules.to_float(told.value), told.unit, word)
+    return err is not None or holds <= 1
 
 
-def _all_copied(s, held: Iterable[Amount], count: float) -> tuple[list[dict] | None, dict | None]:
+def is_one(word: str | None, of: str | None) -> bool:
+    """Whether 1 by a word is the 1 that a thing's figures were said for. of: the word the thing has. With none, any word for one is it, and a
+    unit is not: 200 mg of a pill are not 200 pills."""
+    return word is None or (things.same_word(word, of) if of else things.one_unit(word) not in things.MEASURED)
+
+
+def _said_of(s, one: Amount) -> str | None:
+    """The word for the 1 that a thing's figure was said for."""
+    return s.get(Thing, getattr(one, link(Thing))).unit
+
+
+def _itself(s, thing: Thing, held: list[Amount]) -> Thing | None:
+    """What a count of a thing in a unit is an amount of: the only thing it holds, or the only one it is named for."""
+    roots = things.roots(s, thing.user_id)
+    of = list({roots[one.thing_id]: s.get(Thing, roots[one.thing_id]) for one in held}.values())
+    of = of if len(of) == 1 else things.named_for(s, thing, of)
+    return of[0] if len(of) == 1 else None
+
+
+def of_each(s, thing: Thing, word: str | None) -> list[dict]:
+    """What 1 of a thing holds where one is counted by this word: what was said for it, or that amount itself where the word is a unit of it
+    (200 mg are 200 mg). By any other word it is not known, until the person says so."""
+    roots = things.roots(s, thing.user_id)
+    thing = s.get(Thing, roots[thing.id])
+    held, out = of_one(s, thing.user_id, thing, word)[thing.id], []
+    itself = _itself(s, thing, held)
+    for one in held:
+        each = _come_to(1, word, itself.unit) if word and itself is not None and roots[one.thing_id] == itself.id else None
+        out.append(said(one) if is_one(word, _said_of(s, one)) else {**dict.fromkeys(SAID), "thing_id": one.thing_id, "source": NONE} if each is None
+                   else {**dict.fromkeys(SAID), "thing_id": one.thing_id, "source": SAID_SO, "value": each, "said_value": 1, "said_unit": word})
+    return out
+
+
+def takes_word(s, thing: Thing, word: str) -> bool:
+    """Whether a time logged by a word makes it the thing's own: not where that would say what is known of one of another."""
+    held = of_one(s, thing.user_id, thing)[thing.id]
+    if not held or thing.unit is None and is_one(word, None):
+        return True
+    itself = _itself(s, thing, held)
+    return all(one.value is None for one in held) and (itself is None or _come_to(1, word, itself.unit) is None)
+
+
+def _copied(s, one: dict, count: float) -> tuple[dict | None, dict | None]:
+    """What an entry of count says, by what 1 of it holds. Its mark and the figure as it was said stay."""
+    if one["value"] is None:
+        return one, None
+    value, err = number(float(Decimal(str(one["value"])) * Decimal(str(count))), "amount", s.get(Thing, one["thing_id"]).name)
+    return (None, err) if err else ({**one, "value": value}, None)
+
+
+def _all_copied(s, held: Iterable[dict], count: float) -> tuple[list[dict] | None, dict | None]:
     out = [_copied(s, one, count) for one in held]
     err = next((err for _, err in out if err), None)
     return (None, err) if err else ([columns for columns, _ in out], None)
 
 
-def _made_of(s, row) -> tuple[list[Amount], float] | None:
+def _made_of(s, row) -> tuple[list[dict], float] | None:
     """(what 1 of what an entry is some of holds, how many of it there are), or None for a food of its own."""
     if isinstance(row, Tally):
-        return of_one(s, row.user_id, s.get(Thing, row.thing_id))[row.thing_id], row.value
+        return of_each(s, s.get(Thing, row.thing_id), row.word), row.value
     if isinstance(row, FoodLog) and row.saved_food_id is not None:
-        return amounts_of(s, [s.get(FoodSaved, row.saved_food_id)])[row.saved_food_id], row.servings
+        return [said(one) for one in amounts_of(s, [s.get(FoodSaved, row.saved_food_id)])[row.saved_food_id]], row.servings
     return None
 
 
@@ -372,7 +426,7 @@ def _of_the_whole(s, was: FoodLog, much: float, columns: dict) -> dict:
 
 
 def _first(s, row, told: Iterable[Told], count: float | None, like: tuple[FoodLog, float] | None) -> tuple[Wrote | None, dict | None]:
-    made_of = (amounts_of(s, [like[0]])[like[0].id], like[1]) if like else _made_of(s, row)
+    made_of = ([said(one) for one in amounts_of(s, [like[0]])[like[0].id]], like[1]) if like else _made_of(s, row)
     if made_of is not None:
         new, err = _all_copied(s, *made_of)
         if err:
@@ -390,15 +444,25 @@ def _of_all_of_it(row, amount: Amount) -> bool:
     return isinstance(row, FoodLog) and amount.source == SAID_SO and amount.said_per is None
 
 
-def moved(s, row, was: float, now: float) -> tuple[dict[int, dict | None] | None, dict | None]:
+def moved(s, row, was: float, now: float, word: str | None = None) -> tuple[dict[int, dict | None] | None, dict | None]:
     """{the id of each figure of an entry: what it says for now of what there was, or None where it stays}. What the
     person stated of the whole of what there was stays. Each other one goes by itself, whatever else the entry says: one that is still
-    what 1 of it holds is worked out from that again, and any other by how much the count moved."""
+    what 1 of it holds is worked out from that again, and any other by how much the count moved. word: of something taken, the one it is counted
+    by from now on."""
     made_of, roots, out = _made_of(s, row), things.roots(s, row.user_id), {}
-    one_holds = {} if made_of is None else {roots[one.thing_id]: one.value for one in made_of[0] if one.value is not None}
-    for amount in (amount for amount in amounts_of(s, [row])[row.id] if amount.value is not None):
-        one = one_holds.get(roots[amount.thing_id])
-        again = one is not None and isclose(one * was, amount.value)
+    by_root = lambda held: {roots[one["thing_id"]]: one for one in held}  # noqa: E731
+    one_holds = {} if made_of is None else by_root(made_of[0])
+    anew = by_root(of_each(s, s.get(Thing, row.thing_id), word)) if isinstance(row, Tally) and word != row.word else None
+    for amount in amounts_of(s, [row])[row.id]:
+        one = one_holds.get(roots[amount.thing_id], {}).get("value")
+        again = one is None if amount.value is None else one is not None and isclose(one * was, amount.value)
+        if anew is not None and again and roots[amount.thing_id] in anew:  # another word for one: what 1 of that holds
+            out[amount.id], err = _copied(s, {**anew[roots[amount.thing_id]], "thing_id": amount.thing_id}, now)
+            if err:
+                return None, err
+            continue
+        if amount.value is None or was == now:
+            continue
         if _of_all_of_it(row, amount) or not (again or was):
             out[amount.id] = None
             continue
@@ -416,14 +480,14 @@ def _known_of(roots: dict[int, int], held: Iterable[Amount]) -> set[int]:
     return {roots[one.thing_id] for one in held if one.value is not None}
 
 
-def of_one(s, user_id: int, group: Thing | None = None) -> dict[int, list[Amount]]:
+def of_one(s, user_id: int, group: Thing | None = None, word: str | None = None) -> dict[int, list[Amount]]:
     """{each thing taken: what 1 of it holds}: what any name read as it holds, the one they are read as first, so a figure beside
-    another gives way to that one's. group: only what is read as this one."""
+    another gives way to that one's. group: only what is read as this one. word: how one is counted, and a figure said for that comes first."""
     roots = things.roots(s, user_id)
     names = select(Thing).where(Thing.user_id == user_id, Thing.sort == things.OWN)
     if group is not None:
         names = names.where(Thing.id.in_([each for each, root in roots.items() if root == roots[group.id]]))
-    rows = sorted(s.scalars(names), key=lambda row: (roots[row.id] != row.id, row.id))
+    rows = sorted(s.scalars(names), key=lambda row: (not is_one(word, row.unit), roots[row.id] != row.id, row.id))
     held, out = amounts_of(s, rows), {roots[row.id]: {} for row in rows}
     for row in rows:
         ours = out[roots[row.id]]
@@ -438,16 +502,19 @@ def figures_of_one(s, user_id: int, group: Thing | None = None) -> dict[int, dic
     return {at: {one.thing_id: one.value for one in held if one.value is not None} for at, held in of_one(s, user_id, group).items()}
 
 
-def _fill(s, thing_id: int, found: list[Amount], roots: dict[int, int], user_id: int, by: str, filled_on: list[date]) -> tuple[int | None, dict | None]:
-    """Each live entry under one name with no figure for one of these takes it, and its day goes on filled_on. How many did."""
-    filled = 0
+def _fill(s, thing_id: int, found: set[int], roots: dict[int, int], user_id: int, by: str, filled_on: list[date]) -> tuple[int | None, dict | None]:
+    """Each live entry under one name with no figure for one of these takes it where it is counted by the word the figure was said for, and its
+    day goes on filled_on. found: the things, as they are read. How many did."""
+    filled, thing = 0, s.get(Thing, thing_id)
     entries = s.scalars(select(Tally).where(Tally.user_id == user_id, Tally.deleted_at.is_(None), Tally.thing_id == thing_id)
                         .order_by(Tally.id)).all()
     for rows in batched(entries, ROWS_AT_ONCE):
         held, changes = amounts_of(s, rows), []
+        said_for_it = {word: [said(one) for one in of_one(s, user_id, thing, word)[thing_id] if one.value is not None and roots[one.thing_id] in found
+                              and is_one(word, _said_of(s, one))] for word in {row.word for row in rows}}
         for row in rows:
             known = _known_of(roots, held[row.id])
-            lacks = {one.thing_id: one for one in found if roots[one.thing_id] not in known}
+            lacks = {one["thing_id"]: one for one in said_for_it[row.word] if roots[one["thing_id"]] not in known}
             new, err = _all_copied(s, lacks.values(), row.value)
             if err:
                 return None, err
@@ -467,7 +534,7 @@ def fill(s, user_id: int, before: dict[int, dict[int, float]], by: str, group: T
     roots, filled, filled_on = things.roots(s, user_id), 0, [] if filled_on is None else filled_on
     for thing_id, held in of_one(s, user_id, group).items():
         had = {roots[each] for each in before.get(thing_id, ())}
-        found = [one for one in held if one.value is not None and roots[one.thing_id] not in had]
+        found = _known_of(roots, held) - had
         count, err = _fill(s, thing_id, found, roots, user_id, by, filled_on) if found else (0, None)
         if err:
             return None, err
@@ -475,18 +542,30 @@ def fill(s, user_id: int, before: dict[int, dict[int, float]], by: str, group: T
     return filled, None
 
 
-def _holds(s, thing: Thing, told: Iterable[Told], by: str, over: bool, filled_on: list[date] | None) -> tuple[tuple[Wrote, int] | None, dict | None]:
-    before = figures_of_one(s, thing.user_id, thing)
-    out, err = _write(s, thing, told, 1, by, over)
+def _another_one(s, thing: Thing, told: Iterable[Told], by: str, word: str) -> tuple[Wrote | None, dict | None]:
+    """What 1 by another word holds: that word and what was said for it, in place of both that the thing had."""
+    common.keep_version(s, thing, by, of_amounts=True)
+    things.word_for_one(s, thing, word, None)
+    plan, err = _planned(s, thing, told, 1, True, anew=True)
+    if err:
+        return None, err
+    replace(s, thing, plan.gone, plan.new)
+    return plan.wrote, None
+
+
+def _holds(s, thing: Thing, told: Iterable[Told], by: str, over: bool, filled_on: list[date] | None, word: str | None) -> tuple[tuple[Wrote, int] | None, dict | None]:
+    another = not is_one(word, thing.unit)
+    before = {} if another else figures_of_one(s, thing.user_id, thing)
+    out, err = _another_one(s, thing, told, by, word) if another else _write(s, thing, told, 1, by, over)
     filled, err = (None, err) if err else fill(s, thing.user_id, before, by, thing, filled_on)
     return (None, err) if err else ((out, filled), None)
 
 
 def holds(s, thing: Thing, told: Iterable[Told], by: str, *, over: bool = False,
-          filled_on: list[date] | None = None) -> tuple[tuple[Wrote, int] | None, dict | None]:
+          filled_on: list[date] | None = None, word: str | None = None) -> tuple[tuple[Wrote, int] | None, dict | None]:
     """((what was written of the thing, how many earlier entries took a figure), None). over: as change, and else as add. filled_on: as fill
-    has it."""
-    return whole_or_none(s, _holds, thing, told, by, over, filled_on)
+    has it. word: for one of what it was said, where that was said too."""
+    return whole_or_none(s, _holds, thing, told, by, over, filled_on, word)
 
 
 def corrected(s, thing: Thing, told: Iterable[Told]) -> tuple[Wrote | None, dict | None]:

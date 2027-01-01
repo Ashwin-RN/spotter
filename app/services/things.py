@@ -373,6 +373,10 @@ def word_for_one(s, thing: Thing, word, by: str | None) -> tuple[Thing | None, d
     return _changed(s, thing, by, unit=said), None
 
 
+def no_word_for_one(s, thing: Thing, by: str) -> Thing:
+    return _changed(s, thing, by, unit=None)
+
+
 # ---------------------------------------------------------------- joining two
 
 def _with_target(s, user_id: int, ids: set[int]) -> bool:

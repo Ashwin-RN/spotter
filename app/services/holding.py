@@ -9,12 +9,13 @@ whole_write the one opening of a log of a kind of its own: the lock, the write l
 from datetime import date
 
 from sqlalchemy import select
+from sqlalchemy.orm import object_session
 
 from app import db, formatting, rules
 from app.fitness_store import FoodLog, FoodSaved
 from app.services import amounts, common, things
 from app.services.amounts import Told
-from app.thing_store import Amount, Thing, amounts_of, link
+from app.thing_store import Amount, Tally, Thing, amounts_of, link
 
 SAID_EACH = 4  # amounts named one by one in an answer: more are counted
 OTHERS_SHOWN = 40  # names a person has, beside a new one
@@ -34,8 +35,9 @@ def read_as(s, thing: Thing) -> Thing:
     return s.get(Thing, things.roots(s, thing.user_id)[thing.id])
 
 
-def one_of(thing: Thing) -> str:
-    return f"1 × {rules.quote(thing.unit or thing.name)}"
+def one_of(thing: Thing, word: str | None = None) -> str:
+    """word: the one a time of it was counted by, where that is another."""
+    return f"1 × {rules.quote(word or thing.unit or thing.name)}"
 
 
 def of_rows(s, rows: list) -> dict[int, list[tuple[Amount, Thing]]]:
@@ -60,10 +62,16 @@ def sent(value: float, unit: str, per: float | None, *, of_food: bool) -> str:
         ("" if of_food else " for 1") if per is None else f" per {formatting.amount(per, None)}")
 
 
+def _is_the_count(one: Amount) -> bool:
+    """Whether an amount is the count of its entry itself, as 200 mg are: that is said once."""
+    row = object_session(one).get(Tally, at) if (at := getattr(one, link(Tally))) is not None else None
+    return row is not None and row.word is not None and (one.said_value, one.said_per) == (1, None) and things.same_word(row.word, one.said_unit)
+
+
 def _amount(one: Amount, thing: Thing) -> str:
     """'100 mg of magnesium', with the figure as it was sent where that is another, and whether it is an estimate."""
     figure = formatting.amount(one.value, thing.unit)
-    told = "" if as_said(one) in (figure, f"{figure} for 1", f"{figure} per 1") else f" ({as_said(one)})"
+    told = "" if as_said(one) in (figure, f"{figure} for 1", f"{figure} per 1") or _is_the_count(one) else f" ({as_said(one)})"
     return f"{figure} of {rules.quote(thing.name)}{told}{', estimated' if one.source in amounts.ESTIMATED else ''}"
 
 
@@ -175,8 +183,9 @@ def asks(s, row, thing: Thing, new: bool) -> str:
     lacks = [rules.quote(of.name) for one, of in held(s, row) if one.value is None]
     if not lacks:
         return ""
-    what = f"How much {formatting.joined(lacks)} {one_of(thing)} holds is"
-    send = "kind taken, the same name, holds with from: estimate and no count"
+    word = row.word if isinstance(row, Tally) and not amounts.is_one(row.word, thing.unit) else None
+    what = f"How much {formatting.joined(lacks)} {one_of(thing, word)} holds is"
+    send = f"kind taken, the same name, {f'form {rules.quote(word)}, ' if word else ''}holds with from: estimate and no count"
     say = "Say in your reply that it is an estimate."
     return (f"{what} not known. Ask once for the product or its label. If they cannot say, do not leave it: send your estimate of a usual "
             f"one, {send}, so that nothing is logged twice. {say}" if new else

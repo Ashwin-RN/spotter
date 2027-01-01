@@ -1102,9 +1102,10 @@ def _of_food(e: Edit) -> dict | None:
 
 
 def _of_taken(e: Edit) -> dict | None:
-    """What it holds goes by the count."""
-    if e.new.get("count", e.row.value) != e.row.value:
-        e.moves, err = amounts.moved(e.s, e.row, e.row.value, e.new["count"])
+    """What it holds goes by the count, and by the word for one."""
+    count, word = e.new.get("count", e.row.value), e.new.get("form", e.row.word)
+    if (count, word) != (e.row.value, e.row.word):
+        e.moves, err = amounts.moved(e.s, e.row, e.row.value, count, word)
         if err:
             return err
     return _planned(e)
