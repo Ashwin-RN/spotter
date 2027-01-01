@@ -214,10 +214,10 @@ def entry_tuple(e) -> tuple:
             get("servings"), get("usda_fdc_id"), get("grams"))
 
 
-def times(per: float | None, amount: float) -> float | None:
+def times(per: float | None, amount: float, of: float = 1) -> float | None:
     """What an amount of a food comes to, of its kcal and its macros alike: a serving's or a 100 g's, times the amount, worked in decimals
-    so 0.3 x 1.5 is 0.45. It is not rounded here: the field it goes into rounds it once (rules.bounded). Null stays null."""
-    return None if per is None else float(Decimal(repr(float(per))) * Decimal(repr(float(amount))))
+    so 0.3 x 1.5 is 0.45. of: what the figure is for, where that is not 1, such as 100 g. It divides last, so nothing is lost on the way. It is not rounded here: the field it goes into rounds it once (rules.bounded). Null stays null."""
+    return None if per is None else float(Decimal(repr(float(per))) * Decimal(repr(float(amount))) / Decimal(repr(float(of))))
 
 
 def day_sums(food_rows: list) -> dict[str, whole.Sum]:
@@ -381,8 +381,8 @@ def _check_entry(s, user_id: int, raw, where: str, default_meal: str,
         if err:
             return None, [err]
         what = f"{formatting.show(grams, 'grams')} of {found['description']}"
-        kcal, err = _worked(times(found["kcal_per_100g"], grams / 100), where, what, "Give fewer grams")
-        worked, errs = _worked_macros({m: times(found.get(f"{m}_per_100g"), grams / 100) for m in rules.MACROS},
+        kcal, err = _worked(times(found["kcal_per_100g"], grams, 100), where, what, "Give fewer grams")
+        worked, errs = _worked_macros({m: times(found.get(f"{m}_per_100g"), grams, 100) for m in rules.MACROS},
                                       where, what, "Give fewer grams")
         if err or errs:
             return None, ([err] if err else []) + errs
@@ -424,19 +424,21 @@ def _like(s, user_id: int, raw: dict, where: str) -> tuple[dict | None, list[dic
     was = owned(s, FoodEntry, user_id, raw["like"])
     if was is None:
         return None, [{**not_found(KIND), "message": f"{where}: {not_found(KIND)['message']}"}]
-    size, much, errors = sizes[0] if sizes else None, 1.0, []
+    size, part, errors = sizes[0] if sizes else None, (1.0, 1), []  # part: how much of it, of how much there was
     if size == "times":
         much = rules.to_float(raw["times"])
         if much is None or not 0 < much <= MOST_TIMES:
             return refused("times", f"times '{rules.as_sent(raw['times'])}' is not a number above 0 and up to {MOST_TIMES}.",
                            "Send how much of it there was, such as 0.5.")
+        part = (much, 1)
     elif size:
         if not getattr(was, size):
             return refused(size, f"{rules.quote(was.description)} (id {was.id}) was not logged in {size}.", "Send times, such as 0.5 for half of it.")
         now, err = rules.bounded(size, raw[size], where)
         if err:
             return None, [err]
-        much = now / getattr(was, size)
+        part = (now, getattr(was, size))
+    much = times(1, *part)
     out = {k: getattr(was, k) for k in ("saved_food_id", "usda_fdc_id", "estimated", "source", "macros_estimated", "description",
                                         "meal", "portion", "kcal", *rules.MACROS, "servings", "grams")} | {"like": (was, much)}
     if much != 1:
@@ -444,11 +446,11 @@ def _like(s, user_id: int, raw: dict, where: str) -> tuple[dict | None, list[dic
         what = f"{formatting.show(much, 'servings')} × {was.description}"
         for field in ("kcal", *rules.MACROS):
             if out[field] is not None:
-                out[field], err = _worked(times(out[field], much), where, what, "", field)
+                out[field], err = _worked(times(out[field], *part), where, what, "", field)
                 errors += [{**err, "fix": "Give less of it."}] if err else []
         for field in ("servings", "grams"):
             if out[field] is not None:
-                out[field], err = rules.bounded(field, out[field] * much, where)
+                out[field], err = rules.bounded(field, times(out[field], *part), where)
                 errors += [err] if err else []
         out["portion"] = was.portion and places.cut(f"{formatting.show(much, 'servings')} × {was.portion}", rules.TEXT_LIMITS["portion"])
     for field, read in (("meal", rules.match_meal), ("description", lambda value, at: rules.required_text(value, "description", at)),
@@ -514,7 +516,7 @@ def measured(row, told: list[Told], new: dict | None = None) -> tuple[float, dic
 def _for_it(found, of: tuple, field: str, much: float) -> float | None:
     """What this much of a food comes to. of: its row of AMOUNTS."""
     each = found and getattr(found, f"{field}_{of[3]}")
-    return times(each, much / of[4])
+    return times(each, much, of[4])
 
 
 def _as_its_food(row, found, of: tuple, field: str) -> bool:
@@ -544,7 +546,7 @@ def reworked(s, row, amount: float) -> tuple[dict, list[str], list[dict]]:
         return bool(getattr(row, mark)) == bool(getattr(found, mark, False))
     by_food = by_its_food(s, row)
     stays = [f for f in rules.MACROS if by_food and not _as_its_food(row, found, of, f)]
-    values = {f: _for_it(found, of, f, amount) if by_food and alike(f) else times(getattr(row, f), amount / held) for f in fields if f not in stays}
+    values = {f: _for_it(found, of, f, amount) if by_food and alike(f) else times(getattr(row, f), amount, held) for f in fields if f not in stays}
     out, errors = {}, []
     what = f"{formatting.show(amount, was)}{' servings' if was == 'servings' else ''} of {row.description}"
     for f, value in values.items():
