@@ -59,7 +59,7 @@ WEEKLY = "Average of each week"
 LISTED = 5  # the entries a card lists: the rest are behind the link
 ROW = 110  # characters of a sentence that stands by itself on a card
 THINGS = 4  # the most parts of a card by its places
-NO_CHANGE = "Nothing that Spotter holds changed around that day"
+NO_CHANGE = "Spotter sees no change around that day"
 OVERALL = ("goals", "trends")  # what asks how a person is doing, and of no one thing: one part, with a row for each
 
 

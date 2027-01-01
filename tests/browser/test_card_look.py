@@ -973,7 +973,7 @@ def test_nothing_to_draw_asks_for_1_and_then_for_no_height(chromium, page, off):
 
 @pytest.mark.parametrize("page, answer, words", [
     ("log", {"structuredContent": {"summary": "Weigh-in 80 kg on Mon 28 Dec. More."}}, "Logged Weigh-in 80 kg on Mon 28 Dec"),
-    ("log", {"structuredContent": {"error": "invalid"}, "isError": True}, "One try did not go in Nothing from that try was saved"), ("log", {}, "Logged"),
+    ("log", {"structuredContent": {"error": "invalid"}, "isError": True}, "One entry was not logged Nothing from it was saved"), ("log", {}, "Logged"),
     ("log", {"structuredContent": {"summary": "Bench Press, 3 sets. More."}, "_meta": {"spotter/card": {"tiles": [{"name": "Bench Press", "big": "80 kg"}]}}},
      "Logged Bench Press, 3 sets"),
     ("log", {"structuredContent": {"summary": "Thu 17 Dec. Dinner: Salmon, 450 kcal, 2.5 fillets. Day total 700 kcal."}}, "Logged Thu 17 Dec. Dinner: Salmon, 450 kcal, 2.5 fillets"),

@@ -620,13 +620,13 @@ def test_how_much_to_eat_is_1_figure_what_it_rests_on_and_every_way(diary):  # n
 
 @pytest.mark.parametrize("person_, answer, kind, says, note", [
     (dict(goal=None), "2,500 kcal", "goal", "This holds your weight. Set a goal to change it", None),
-    (dict(goal=85.0), "2,500 kcal", "goal", "This holds your weight. A gain needs a later day", None),
-    (dict(kg=78.6, food=2200, change=-0.87, by=56), "2,200 kcal", "keep", "Keep to it. Look again in 3 weeks", None),
+    (dict(goal=85.0), "2,500 kcal", "goal", "This holds your weight. To gain, pick a later date", None),
+    (dict(kg=78.6, food=2200, change=-0.87, by=56), "2,200 kcal", "keep", "Stay at this. Look again in 3 weeks", None),
     (dict(kg=55.0, food=1100, goal=52.0, by=70), "1,200 kcal", "ask", "Is all of your food logged?", worked.DOCTOR),
-    (dict(kg=55.0, food=1100, goal=None), "1,200 kcal", "ask", "Less than this holds your weight. Is all of your food logged?", worked.DOCTOR),
-    (dict(kg=55.0, food=1200, goal=52.0, by=70, change=0.3, walk=300), "1,200 kcal", "ask", "What is safe for you is for a doctor to say", worked.DOCTOR),
-    (dict(kg=55.0, food=1200, goal=52.0, by=70, change=-0.55, walk=300), "1,200 kcal", "way", "Keep to it: around 12 Apr 2027", worked.DOCTOR),
-    (dict(by=70, days=range(4, 28)), "2,170 kcal", "log", "The way there takes 2 more days of food in the last 7", "What your goal needs."),
+    (dict(kg=55.0, food=1100, goal=None), "1,200 kcal", "ask", "By your log, you need less than this. Is all of your food logged?", worked.DOCTOR),
+    (dict(kg=55.0, food=1200, goal=52.0, by=70, change=0.3, walk=300), "1,200 kcal", "ask", "Ask a doctor what is safe for you", worked.DOCTOR),
+    (dict(kg=55.0, food=1200, goal=52.0, by=70, change=-0.55, walk=300), "1,200 kcal", "way", "As you eat now: around 12 Apr 2027", worked.DOCTOR),
+    (dict(by=70, days=range(4, 28)), "2,170 kcal", "log", "To work it out, Spotter needs 2 more days of food in the last 7", "What your goal needs."),
     (dict(by=70, days=range(1, 6)), "Not known yet", "log", "Needs food logged on 9 more of the last 21 days", None),
 ])
 def test_each_case_of_calories_ends_on_what_to_do(diary, person_, answer, kind, says, note):  # noqa: F811

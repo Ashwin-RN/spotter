@@ -409,27 +409,27 @@ def to_eat_part(m, held: ToEat) -> dict:
                     ("training", f"{' and '.join(done)} a week {'is' if done[0].startswith('1 ') and len(done) == 1 else 'are'} in it") if done else None]
     low = found.steady is not None and (found.need if found.need is not None else found.steady) < worked.LOWEST
     logged = "Is all of your food logged?"
-    again = ("keep", f"Keep to it. Look again in {worked.LOOK_AGAIN} weeks")
+    again = ("keep", f"Stay at this. Look again in {worked.LOOK_AGAIN} weeks")
     if held.own:
         compared.insert(0, ("target", "Your target" if held.by_own else f"Your target is {held.own.words}"))
     if case == worked.NOT_KNOWN:
         next_ = [("log", places.short(held.gap))]
     elif held.by_own and case != worked.UNDER_LOWEST:
-        next_ = [("keep", f"Keep to it: {_around(held.own.there, m)}") if held.own.there else again]
+        next_ = [("keep", f"At your target: {_around(held.own.there, m)}") if held.own.there else again]
     elif case == worked.HOLDS:
-        next_ = [("ask", f"Less than this holds your weight. {logged}") if low else
-                 ("goal", f"This holds your weight. {'A gain needs a later day' if held.goal else 'Set a goal to change it'}")]
+        next_ = [("ask", f"By your log, you need less than this. {logged}") if low else
+                 ("goal", f"This holds your weight. {'To gain, pick a later date' if held.goal else 'Set a goal to change it'}")]
     elif case == worked.UNDER_LOWEST:
         next_ = [("ask", logged)]
     elif case == worked.TOO_LITTLE:
         note.insert(0, "Your goal needs less than this" if low else "What your goal needs")
-        next_ = [("log", f"The way there takes {_missing(found)}")]
+        next_ = [("log", f"To work it out, Spotter needs {_missing(found)}")]
     elif case == worked.NO_CHANGE:
         next_ = [again]
     else:
-        next_ = [("way", f"Keep to it: {_around(way.day, m)}" if way.way == worked.AS_NOW else way_words(m, held, way), {
+        next_ = [("way", f"As you eat now: {_around(way.day, m)}" if way.way == worked.AS_NOW else way_words(m, held, way), {
             "way": way.way, "kcal": way.kcal, "minutes": way.minutes, "day": way.day.isoformat(),
-            **({"late": way.late.isoformat()} if way.late else {})}) for way in found.ways] or [("ask", "What is safe for you is for a doctor to say")]
+            **({"late": way.late.isoformat()} if way.late else {})}) for way in found.ways] or [("ask", "Ask a doctor what is safe for you")]
     gets_there = found.need is not None or not held.goal and found.kcal is not None  # with no goal, there is where they are
     if held.own and not held.by_own and gets_there and found.kcal >= worked.DOCTORS:  # target_offer has none under that either
         next_ = [*next_[:places.NEXT - 1], ("ask", f"Set your target to {_kcal(found.kcal)}?")]

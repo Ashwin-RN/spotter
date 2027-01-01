@@ -65,7 +65,7 @@ BESIDE, ALONE = 4, 12  # the most lines under a graph, and on a card with none
 REFUSED = {"date_in_future": "{day} is still to come.", "date_too_old": "{day} is more than 2 years ago.",
            "too_many_writes": "Too much was sent in a few minutes. Wait a little, then send it again.",
            "database_unavailable": "Spotter could not be reached. Try again in a minute."}
-MENDED, SAYS_WHY = "One try did not go in", "Nothing from that try was saved."
+MENDED, SAYS_WHY = "One entry was not logged", "Nothing from it was saved."
 ASKS = "The chat asks about it first."
 FILL_IN = "The product's name or label would fill it in"  # what to do about an amount that nobody knows
 AGAIN = {"date_in_future": "Send it again with a day up to today", "date_too_old": "Send it again with a later day"}  # what to do about it

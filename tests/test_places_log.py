@@ -293,7 +293,7 @@ def test_what_was_there_already_says_so_with_its_figure_a_call_sent_again_too(ch
 
 @pytest.mark.parametrize("wrong, name, says, then", [
     ({"date": "2020-01-01"}, "Not logged", "1 Jan 2020 is more than 2 years ago", ["Send it again with a later day"]),
-    ({"parts": [{"movement": "Bench Press", "reps": 8, "weight_kg": -900}]}, "One try did not go in", "Nothing from that try was saved", [])])
+    ({"parts": [{"movement": "Bench Press", "reps": 8, "weight_kg": -900}]}, "One entry was not logged", "Nothing from it was saved", [])])
 def test_a_refusal_is_in_plain_words_with_no_name_of_a_field(chat, wrong, name, says, then):
     held = part(chat, **{**chat.lifts("Back Squat", 100), **wrong})
     assert (held["name"], held["answer"], words(held["next"])) == (name, {"words": says}, then)
@@ -349,7 +349,7 @@ def test_a_note_changed_ended_or_refused_says_which(chat):
     says = lambda revision, **details: (lambda one: (one["name"], one["answer"]["words"]))(edit(chat, note, revision, "context", **details))  # noqa: E731
     assert says(1, text="Right knee is sore.") == ("Note changed", "Right knee is sore")
     assert says(2, text="Right knee is sore.") == ("Nothing to change: a note", "Right knee is sore")
-    assert says(1, text="No.") == ("One try did not go in", "Nothing from that try was saved")
+    assert says(1, text="No.") == ("One entry was not logged", "Nothing from it was saved")
     assert says(2, state="resolved") == ("Note ended", "Right knee is sore")
 
 

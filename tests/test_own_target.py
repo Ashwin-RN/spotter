@@ -27,13 +27,13 @@ def says(part):
 
 
 EATS = ["You eat 2,500", "You burn 2,500", "1 workout a week is in it"]
-KEEP = "Keep to it. Look again in 3 weeks"
+KEEP = "Stay at this. Look again in 3 weeks"
 LOSES = dict(by=70)  # 3 kg by 25 February, which needs 2,170 a day
 
 
 def test_a_target_that_gets_there_in_time_is_the_answer(diary):  # noqa: F811
     part, said = with_target(diary, 2150, **LOSES)
-    assert says(part) == ("2,150 kcal", ["Your target", *EATS], ["Keep to it: around 21 Feb 2027"]) and "note" not in part
+    assert says(part) == ("2,150 kcal", ["Your target", *EATS], ["At your target: around 21 Feb 2027"]) and "note" not in part
     assert said[:3] == ["Eat by your own target, at most 2,150 kcal a day.", "About 2,170 kcal a day loses the 0.3 kg a week your goal needs.",
                         "At your target you get there around 21 Feb 2027."]
     assert "Your target is" not in " ".join(said) and "Ways to the goal" not in " ".join(said)
@@ -95,13 +95,13 @@ def test_with_no_goal_the_2_limits_hold_all_the_same(diary, kcal):  # noqa: F811
 
 def test_a_gain_with_no_date_offers_no_target_that_only_holds_the_weight(diary):  # noqa: F811
     assert says(with_target(diary, 2400, goal=83.0)[0]) == (
-        "2,500 kcal", ["Your target is at least 2,400 kcal", *EATS], ["This holds your weight. A gain needs a later day"])
+        "2,500 kcal", ["Your target is at least 2,400 kcal", *EATS], ["This holds your weight. To gain, pick a later date"])
 
 
 @pytest.mark.parametrize("by, too_fast", [(None, False), (14, True)], ids=["no date", "a date too soon"])
 def test_a_goal_with_no_date_that_can_be_met_has_no_time_to_miss(diary, by, too_fast):  # noqa: F811
     part, said = with_target(diary, 2300, by=by)
-    assert says(part) == ("2,300 kcal", ["Your target", *EATS], ["Keep to it: around 11 Apr 2027"])
+    assert says(part) == ("2,300 kcal", ["Your target", *EATS], ["At your target: around 11 Apr 2027"])
     assert ("Your goal's date needs over 1% of your weight a week, which is too fast." in said) is too_fast
 
 
@@ -126,7 +126,7 @@ def test_a_target_from_1200_to_1500_that_gets_there_has_the_doctor_s_sentence(di
 
 def test_a_target_that_gains_in_time_is_the_answer(diary):  # noqa: F811
     part, said = with_target(diary, 2800, goal=83.0, by=100)
-    assert says(part) == ("2,800 kcal", ["Your target", *EATS], ["Keep to it: around 4 Mar 2027"])
+    assert says(part) == ("2,800 kcal", ["Your target", *EATS], ["At your target: around 4 Mar 2027"])
     assert said[0] == "Eat by your own target, at least 2,800 kcal a day."
 
 
@@ -137,7 +137,7 @@ def test_a_target_that_gains_too_little_or_too_fast_misses(diary, kcal):  # noqa
 
 
 def test_a_gain_with_no_date_goes_by_a_target_that_gains(diary):  # noqa: F811
-    assert says(with_target(diary, 2700, goal=83.0)[0]) == ("2,700 kcal", ["Your target", *EATS], ["Keep to it: around 11 Apr 2027"])
+    assert says(with_target(diary, 2700, goal=83.0)[0]) == ("2,700 kcal", ["Your target", *EATS], ["At your target: around 11 Apr 2027"])
 
 
 @pytest.mark.parametrize("kcal, side, goal, said_", [(2150, "or more", 77.0, "at least 2,150"), (2800, "or less", 83.0, "at most 2,800")])
@@ -161,7 +161,7 @@ def test_a_new_person_s_target_under_the_lowest_is_no_answer(diary):  # noqa: F8
 
 def test_with_too_little_of_the_last_7_days_the_target_answers_and_not_what_the_goal_needs(diary):  # noqa: F811
     part, _ = with_target(diary, 2150, by=70, days=range(4, 28))
-    assert says(part) == ("2,150 kcal", ["Your target", *EATS[1:]], ["Keep to it: around 21 Feb 2027"]) and "note" not in part
+    assert says(part) == ("2,150 kcal", ["Your target", *EATS[1:]], ["At your target: around 21 Feb 2027"]) and "note" not in part
 
 
 def test_who_logs_under_the_lowest_is_still_asked_whether_that_is_all(diary):  # noqa: F811

@@ -540,7 +540,7 @@ def test_a_closed_goal_of_the_thing_comes_when_closed_ones_are_asked_for(goals):
 def test_a_try_that_did_not_go_in_speaks_of_itself_alone(chat, sent):  # noqa: F811
     """It may be the last word on it, so it promises no card of what went in. The page says the same where it has no figures."""
     [part] = placed(chat.send(**sent))["parts"]
-    assert chat.said["error"] and part == {"id": "refused", "name": "One try did not go in", "answer": {"words": "Nothing from that try was saved"}, "compared": [], "next": []}
+    assert chat.said["error"] and part == {"id": "refused", "name": "One entry was not logged", "answer": {"words": "Nothing from it was saved"}, "compared": [], "next": []}
     assert part["name"] in page.PAGE and part["answer"]["words"] in page.PAGE
 
 
@@ -563,7 +563,7 @@ def test_the_figures_go_beside_the_answer_and_make_it_no_longer(chat):  # noqa: 
     _, again = beside(chat, "write_log", **sent)
     assert names(again) == ["Already logged: Back Squat"]
     _, refused = beside(chat, "write_log", kind="lifts", parts=[{"movement": "squat", "reps": -1}])
-    assert names(refused) == ["One try did not go in"]
+    assert names(refused) == ["One entry was not logged"]
     read = rpc(chat.client, "tools/call", {"name": "whoami", "arguments": {}}, token=chat.token).json()["result"]
     assert KEY not in (read.get("_meta") or {})
     said, card = beside(chat, "get_figures", show=["lift:back-squat"])

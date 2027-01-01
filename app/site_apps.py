@@ -42,7 +42,7 @@ APPS = (
                ('Tick "I understand and want to continue", then press "Create as a plugin".', "chatgpt-tick"),
                ('Press "Install" and sign in with Google.',),
                ('In a chat, type "@" and pick Spotter.',)),
-     "after": "ChatGPT's Free and Go plans do not allow this. At work or school, an admin may have to add it or allow it first.",
+     "after": "Some ChatGPT plans do not allow this. At work or school, an admin may have to add it or allow it first.",
      "guide": ("ChatGPT's guide", "https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt")},
     {"key": "gemini", "name": "Gemini",
      "steps": (('On gemini.google.com, open Settings, then "Connected Apps". If you cannot see it, open "Personal Intelligence" first.',),

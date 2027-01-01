@@ -36,7 +36,7 @@ function cardOf({ _meta, structuredContent, isError }) {
   const card = _meta?.[KEY]?.card;
   if (card?.parts) return card;
   const summary = String(structuredContent?.summary ?? ''), said = (/^.{16,}?(?=\.(?: |$))/.exec(summary)?.[0] ?? summary).replace(/\.$/, '');  // "Thu 17 Dec." says nothing by itself
-  return { parts: [], lines: [isError || structuredContent?.error ? { mark: 'none', name: 'One try did not go in', words: 'Nothing from that try was saved' } : { mark: 'new', name: 'Logged', words: said }] };
+  return { parts: [], lines: [isError || structuredContent?.error ? { mark: 'none', name: 'One entry was not logged', words: 'Nothing from it was saved' } : { mark: 'new', name: 'Logged', words: said }] };
 }
 
 /** The seal round a card lets no font file in. One handed over as bytes is not a file. */

@@ -52,7 +52,7 @@ Your AI app has to let you add plugins or connectors. Some need a paid plan for 
 
 **What about my watch, barcodes or reminders?** Your AI can help with those. [Watches, labels and reminders](https://spottermcp.com/why)
 
-**Who can see my log?** You, your AI and the company behind it. The person who runs Spotter and the companies that host it can reach it too. It is never sold. [Privacy](https://spottermcp.com/privacy)
+**Who can see my log?** You, your AI and the company behind it. The person who runs Spotter and the company that hosts it can reach it too. It is never sold. [Privacy](https://spottermcp.com/privacy)
 
 ## For developers
 

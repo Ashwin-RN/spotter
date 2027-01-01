@@ -329,7 +329,7 @@ def test_a_line_ends_on_the_later_weigh_in_of_a_day(chat):  # noqa: F811
 @pytest.mark.parametrize("wrong", [{"kind": "food", "details": {"kcal": 500}}, {"kind": "cardio", "details": {"activity": "walk"}}])
 def test_a_refusal_the_assistant_can_mend_says_nothing_that_a_later_card_makes_untrue(chat, wrong):  # noqa: F811
     held = part(chat, **wrong)
-    assert chat.said["error"] and held == {"id": "refused", "name": "One try did not go in", "answer": {"words": "Nothing from that try was saved"},
+    assert chat.said["error"] and held == {"id": "refused", "name": "One entry was not logged", "answer": {"words": "Nothing from it was saved"},
                                            "compared": [], "next": []}
 
 
