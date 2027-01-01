@@ -42,8 +42,8 @@ from sqlalchemy.orm import object_session
 from app import db, details, fitness_store, formatting, lifting, log_shape, reading, rules, shapes, users
 from app.fitness_store import ActivitySet as Set
 from app.models import User
-from app.services import body, cardio, common, context_activity, day_facts, days, entries, food, happened, holding, lifts, measure, measurements, memory, own_works, slips, taken, targets, things
-from app.services import trends
+from app.services import body, cardio, common, context_activity, day_facts, entries, food, happened, holding, lifts, measure, measurements, memory, own_works, slips, taken, targets, things
+from app.services import days as day_reads, trends
 from app.services import usda, weight
 from app.thing_store import Tally, Thing
 
@@ -734,7 +734,7 @@ def _wholes(s, user, logged: list[Done], rows: dict, first_of_week: bool, today,
         lines += day_facts.clashes(s, user.id, on, part, today) if part else []
     lines += [f"New best: {text}." for text in _bests(s, user, logged, sessions, today, units)]
     if first_of_week:
-        workouts = [row.date for row in written if days.is_workout(row)]
+        workouts = [row.date for row in written if day_reads.is_workout(row)]
         lines += list(filter(None, dict.fromkeys(trends.first_workout_line(s, user.id, on, today).strip()
                                                  for on in workouts)))[:1]
     return lines
