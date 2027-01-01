@@ -154,7 +154,7 @@ from app import (db, details, fitness_store, formatting, import_store, links, me
                  weight_store)
 from app.models import FOOD_SOURCES, IMPORTED, User
 from app.services import body, cardio, common, food, lifts, measure, measurements, weight
-from app.services.common import check_by, check_data, check_write_limit, exercises, is_key, lock_user, no_account
+from app.services.common import check_by, check_data, exercises, is_key
 from app.services.entries import SESSION_NOTE
 
 log = logging.getLogger(__name__)
@@ -1455,14 +1455,9 @@ def _made_record(made: list[dict]) -> dict | None:
 
 def _called(user_id: int, data: dict, by: str, own=None, made: dict | None = None) -> dict:
     with db.session_scope() as s:
-        user = lock_user(s, user_id)
-        if user is None:
-            return no_account()
-        if not weight._allowed(s, user, by):
-            return weight._refused()
-        limited = check_write_limit(s, user.id)
-        if limited:
-            return limited
+        user, err = common.opened(s, user_id, by, consent_first=True)
+        if err:
+            return err
         refused = _refused_whole(user, data)
         if refused:
             return refused

@@ -2268,14 +2268,9 @@ def _choose(user_id, batch_id, version, scope, on, kind, choice, part=None) -> d
         return sent
     kind, part, start, end, choice = sent["kind"], sent["part"], sent["from"], sent["to"], sent["choice"]
     with db.session_scope() as s:
-        user = lock_user(s, user_id)  # the account first, then the batch: the yes's order, so neither waits in a circle
-        if user is None:
-            return no_account()
-        if not weight._allowed(s, user, "web"):
-            return weight._refused()
-        limited = check_write_limit(s, user.id)
-        if limited:
-            return limited
+        user, err = common.opened(s, user_id, "web", consent_first=True)  # the account first, then the batch: the yes's order, so neither waits in a circle
+        if err:
+            return err
         batch = _batch(s, user.id, batch_id, lock=True)
         if batch is None:
             return _fail("not_found", "That import is not there. Start again from the file.")
@@ -2315,14 +2310,9 @@ def confirm(user_id: int, batch_id, version) -> dict:
 
 def _confirm(user_id: int, batch_id, version) -> dict:
     with db.session_scope() as s:
-        user = lock_user(s, user_id)
-        if user is None:
-            return no_account()
-        if not weight._allowed(s, user, "web"):
-            return weight._refused()
-        limited = check_write_limit(s, user.id)
-        if limited:
-            return limited
+        user, err = common.opened(s, user_id, "web", consent_first=True)
+        if err:
+            return err
         batch = _batch(s, user.id, batch_id, lock=True)
         if batch is None:
             return _fail("not_found", "That import is not there. Start again from the file.")
@@ -2425,14 +2415,9 @@ def again(user_id: int, batch_id) -> dict:
 
 def _again(user_id: int, batch_id) -> dict:
     with db.session_scope() as s:
-        user = lock_user(s, user_id)
-        if user is None:
-            return no_account()
-        if not weight._allowed(s, user, "web"):
-            return weight._refused()
-        limited = check_write_limit(s, user.id)
-        if limited:
-            return limited
+        user, err = common.opened(s, user_id, "web", consent_first=True)
+        if err:
+            return err
         batch = _batch(s, user.id, batch_id, lock=True)
         if batch is None:
             return _fail("not_found", "That import is not there. Start again from the file.")
@@ -2462,14 +2447,9 @@ def keep_yours(user_id: int, batch_id, number) -> dict:
 
 def _keep_yours(user_id: int, batch_id, number) -> dict:
     with db.session_scope() as s:
-        user = lock_user(s, user_id)
-        if user is None:
-            return no_account()
-        if not weight._allowed(s, user, "web"):
-            return weight._refused()
-        limited = check_write_limit(s, user.id)
-        if limited:
-            return limited
+        user, err = common.opened(s, user_id, "web", consent_first=True)
+        if err:
+            return err
         batch = _batch(s, user.id, batch_id, lock=True)
         if batch is None or _run_of(s, user.id, batch) is None:
             return _fail("not_found", "That import is not there. Start again from the file.")

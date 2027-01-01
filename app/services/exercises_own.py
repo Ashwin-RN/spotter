@@ -67,9 +67,9 @@ from sqlalchemy import and_, delete, func, or_, select
 from app import db, exercises as exercise_list, fitness_store, formatting, import_store, pieces, rules
 from app.memory_store import MemoryNote
 from app.models import Exercise, ExerciseAlias
-from app.services import things, weight
+from app.services import things
 from app.services.common import (
-    add_version, check_by, check_write_limit, exercises, keep_version, lock_user, newest_version, no_account, own, row_dict,
+    add_version, check_by, exercises, keep_version, lock_user, newest_version, no_account, opened, own, row_dict,
     turn,
 )
 from migrations.exercise_v2 import NAME_LENGTH, RECORDS, WORDS_LENGTH
@@ -130,14 +130,9 @@ def _write(user_id: int, by: str, work) -> dict:
         return err
     with db.session_scope() as s:
         nested = db.transaction.get() is s
-        user = lock_user(s, user_id)
-        if user is None:
-            return no_account()
-        limited = check_write_limit(s, user.id)
-        if limited:
-            return limited
-        if not weight._allowed(s, user, by):
-            return weight._refused()
+        user, err = opened(s, user_id, by)
+        if err:
+            return err
         point = s.begin_nested() if nested else None
         out = work(s, user)
         if "error" in out:

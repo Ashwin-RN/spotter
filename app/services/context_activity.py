@@ -77,14 +77,9 @@ def log_climb(user_id: int, data: dict | None, by: str) -> dict:
     if err:
         return err
     with db.session_scope() as s:
-        user = common.lock_user(s, user_id)
-        if user is None:
-            return common.no_account()
-        limited = common.check_write_limit(s, user.id)
-        if limited:
-            return limited
-        if not weight._allowed(s, user, by):
-            return weight._refused()
+        user, err = common.opened(s, user_id, by)
+        if err:
+            return err
         today = users.today_for(user)
         on, err = rules.entry_date(data.get("date"), today, "climbs")
         values, errors = {}, [err] if err else []

@@ -101,8 +101,7 @@ from app.fitness_store import (
 from app.models import Exercise, User
 from app.services import cardio, exercises_own, lifts, programs
 from app.services.common import (
-    check_by, check_data, check_write_limit, exercises, keep_version, lock_user, no_account, not_authorized, own,
-    sent, turn, with_units_note,
+    check_by, check_data, exercises, keep_version, no_account, opened, own, sent, turn, with_units_note,
 )
 
 KIND = "routine"
@@ -585,12 +584,9 @@ def save_routine(user_id: int, data: dict | None, by: str) -> dict:
     if err:
         return err
     with db.session_scope() as s:
-        user = lock_user(s, user_id)
-        if user is None:
-            return no_account()
-        limited = check_write_limit(s, user.id) or not_authorized(s, user, by)
-        if limited:
-            return limited
+        user, err = opened(s, user_id, by)
+        if err:
+            return err
         units = users.units_for(user)
         data = dict(data)
         revision = data.pop("revision", None)  # checked, never stored

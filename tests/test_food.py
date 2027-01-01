@@ -537,7 +537,7 @@ def test_a_usda_food_is_fetched_before_the_lock_and_logs_on_a_cache_miss(user, m
                                     "foodNutrients": [{"nutrient": {"id": 1008, "number": "208", "unitName": "kcal"},
                                                        "amount": 89}]}).encode())
 
-    monkeypatch.setattr(food, "lock_user", lock)
+    monkeypatch.setattr(common, "lock_user", lock)
     monkeypatch.setattr(usda, "urlopen", fetch)
     r = eat(user, {"usda_fdc_id": 1001, "grams": 120})
     assert "error" not in r, r

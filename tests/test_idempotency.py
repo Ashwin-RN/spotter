@@ -261,7 +261,7 @@ def test_a_retry_that_arrives_while_the_first_send_is_still_writing_gets_the_fir
     http, token, _ = writer
     arguments = {**SESSION, "key": K}
     inside, go = threading.Event(), threading.Event()
-    real = lifts.check_write_limit
+    real = common.check_write_limit
     answers: dict[str, dict] = {}
 
     def held(s, user_id):  # right after lock_user: the first send holds the lock and has claimed the key
@@ -272,7 +272,7 @@ def test_a_retry_that_arrives_while_the_first_send_is_still_writing_gets_the_fir
     def send(name: str) -> None:
         answers[name] = call(http, token, "log", arguments)
 
-    monkeypatch.setattr(lifts, "check_write_limit", held)
+    monkeypatch.setattr(common, "check_write_limit", held)
     first, retry = (threading.Thread(target=send, args=(name,)) for name in ("first", "retry"))
     first.start()
     assert inside.wait(timeout=10)
@@ -294,7 +294,7 @@ def test_a_send_that_waits_for_a_first_one_that_is_then_refused_writes_once_and_
     http, token, _ = writer
     arguments = {**SESSION, "key": K}
     inside, go = threading.Event(), threading.Event()
-    real_limit = lifts.check_write_limit
+    real_limit = common.check_write_limit
     limits: list[int] = []
     answers: dict[str, dict] = {}
 
@@ -309,7 +309,7 @@ def test_a_send_that_waits_for_a_first_one_that_is_then_refused_writes_once_and_
     def send(name: str) -> None:
         answers[name] = call(http, token, "log", arguments)
 
-    monkeypatch.setattr(lifts, "check_write_limit", refused_once)
+    monkeypatch.setattr(common, "check_write_limit", refused_once)
     first, second = (threading.Thread(target=send, args=(name,)) for name in ("first", "second"))
     first.start()
     assert inside.wait(timeout=10)

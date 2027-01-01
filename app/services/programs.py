@@ -56,10 +56,7 @@ from sqlalchemy import select
 
 from app import db, fitness_store, formatting, links, rules, users
 from app.fitness_store import PlanProgram as Program, PlanRoutine as Routine
-from app.services.common import (
-    check_by, check_data, check_write_limit, keep_version, lock_user, no_account, not_authorized,
-    turn,
-)
+from app.services.common import check_by, check_data, keep_version, opened, turn
 
 KIND = "program"
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")  # date.weekday()'s order
@@ -278,12 +275,9 @@ def save_program(user_id: int, data: dict | None, by: str) -> dict:
     if err:
         return err
     with db.session_scope() as s:
-        user = lock_user(s, user_id)
-        if user is None:
-            return no_account()
-        limited = check_write_limit(s, user.id) or not_authorized(s, user, by)
-        if limited:
-            return limited
+        user, err = opened(s, user_id, by)
+        if err:
+            return err
         today = users.today_for(user)
         data = dict(data)
         revision = data.pop("revision", None)  # checked, never stored

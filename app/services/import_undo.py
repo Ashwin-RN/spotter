@@ -63,8 +63,8 @@ from sqlalchemy.orm import selectinload
 from app import db, details, fitness_store, import_store, metrics, users
 from app.models import User
 from app.rules import error
-from app.services import common, entries, measure, weight
-from app.services.common import check_write_limit, lock_user, no_account, not_found
+from app.services import common, entries, measure
+from app.services.common import no_account, not_found
 
 log = logging.getLogger(__name__)
 
@@ -94,14 +94,9 @@ def confirm(user_id: int, batch_id, code, by: str = "web") -> dict:
     """Revert the unchanged members together and, when one reverted, mark the batch undone; report the rest. See the
     module notes."""
     with db.session_scope() as s:
-        user = lock_user(s, user_id)
-        if user is None:
-            return no_account()
-        if not weight._allowed(s, user, by):
-            return weight._refused()
-        limited = check_write_limit(s, user.id)
-        if limited:
-            return limited
+        user, err = common.opened(s, user_id, by, consent_first=True)
+        if err:
+            return err
         batch = _batch(s, user.id, batch_id, lock=True)  # the account first, then the batch, as every import path
         if batch is None or not isinstance(code, str) or code != _code(batch):
             return not_found(KIND)

@@ -91,9 +91,9 @@ from app.fitness_store import ActivitySession as LiftSession, ActivitySet as Lif
 from app.models import IMPORTED, Exercise
 from app.services import labels, slips, trends, weight
 from app.services.common import (
-    SET_FIELDS, check_by, check_data, check_write_limit, dedupe_key, details_sent, exercises, keep_version, lacking,
-    lock_user, new_set, no_account, own, row_dict, said_after, said_left_out, sent, set_row, set_said, stated_time, truthy,
-    with_details, with_units_note,
+    SET_FIELDS, check_by, check_data, dedupe_key, details_sent, exercises, keep_version, lacking, new_set, opened,
+    own, row_dict, said_after, said_left_out, sent, set_row, set_said, stated_time, truthy, with_details,
+    with_units_note,
 )
 
 KIND = "lift_session"
@@ -1260,14 +1260,9 @@ def log_lifts(user_id: int, data: dict | None, by: str, no_load: bool = False) -
     if err:
         return err
     with db.session_scope() as s:
-        user = lock_user(s, user_id)
-        if user is None:
-            return no_account()
-        limited = check_write_limit(s, user.id)
-        if limited:
-            return limited
-        if not weight._allowed(s, user, by):
-            return weight._refused()
+        user, err = opened(s, user_id, by)
+        if err:
+            return err
         today = users.today_for(user)
         by_name = {e.name: e for e in exercises(s, "lift", user.id)}
         referenced = data.get("session_id") is not None

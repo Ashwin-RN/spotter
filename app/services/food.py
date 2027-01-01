@@ -108,7 +108,7 @@ from app.thing_store import replace as replace_amounts
 from app.services.targets import settings as targets_now  # by a name of its own: targets is what a day's functions are handed
 from app.services.common import (
     check_by, check_data, check_read_limit, check_write_limit, dedupe_key, duplicate_note, entry_changed, entry_id,
-    keep_version, lock_user, logged_under, no_account, not_authorized, not_found, owned, truthy,
+    keep_version, logged_under, no_account, not_authorized, not_found, opened, owned, truthy,
 )
 
 KIND = "food_entry"
@@ -727,12 +727,9 @@ def _log_food_locked(user_id: int, data: dict, by: str, resolved: dict, again: b
     """log_food's transaction, under the person's lock. again: usda.hold_foods raises FoodGone for a cached food gone
     since the lookup (the first run); False on the second run."""
     with db.session_scope() as s:
-        user = lock_user(s, user_id)
-        if user is None:
-            return no_account()
-        limited = check_write_limit(s, user.id) or not_authorized(s, user, by)
-        if limited:
-            return limited
+        user, err = opened(s, user_id, by)
+        if err:
+            return err
         today = users.today_for(user)
         on, checked, errors = _entries(s, user, data, resolved, by)
         if errors:
@@ -984,12 +981,9 @@ def _save_food_locked(user_id: int, data: dict, by: str, drawn_at, meal: bool, r
                       food_id=None, revision=None) -> dict:
     """save_food's transaction, under the person's lock; again as in _log_food_locked."""
     with db.session_scope() as s:
-        user = lock_user(s, user_id)
-        if user is None:
-            return no_account()
-        limited = check_write_limit(s, user.id) or not_authorized(s, user, by)
-        if limited:
-            return limited
+        user, err = opened(s, user_id, by)
+        if err:
+            return err
         food = None
         if food_id is not None:  # an edit: of a live row, by its id and its revision
             food = owned(s, SavedFood, user.id, food_id)

@@ -12,7 +12,7 @@ from sqlalchemy import select
 
 from app import db, formatting, rules
 from app.fitness_store import FoodLog, FoodSaved
-from app.services import amounts, common, things, weight
+from app.services import amounts, common, things
 from app.services.amounts import Told
 from app.thing_store import Amount, Thing, amounts_of, link
 
@@ -334,13 +334,8 @@ def whole_write(user_id: int, data: dict | None, by: str, step) -> dict:
     if err:
         return err
     with db.session_scope() as s:
-        user = common.lock_user(s, user_id)
-        if user is None:
-            return common.no_account()
-        limited = common.check_write_limit(s, user.id)
-        if limited:
-            return limited
-        if not weight._allowed(s, user, by):
-            return weight._refused()
+        user, err = common.opened(s, user_id, by)
+        if err:
+            return err
         out, err = amounts.whole_or_none(s, step, user, data, by)
         return err or out

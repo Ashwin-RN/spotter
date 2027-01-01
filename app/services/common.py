@@ -95,6 +95,7 @@ import time
 from collections import Counter, deque
 from contextvars import ContextVar
 from datetime import date, datetime, timedelta
+from functools import partial
 from typing import NamedTuple
 
 from sqlalchemy import Date, case, delete, func, insert, or_, select, tuple_, update
@@ -1379,6 +1380,17 @@ def not_authorized(s: Session, user: User, by: str) -> dict | None:
     may. A write asks it right after lock_user and check_write_limit."""
     from app.services import weight
     return None if weight._allowed(s, user, by) else weight._refused()
+
+
+def opened(s: Session, user_id: int, by: str, consent_first: bool = False) -> tuple[User | None, dict | None]:
+    """The person's account, locked for a log: (it, None), or (None, why nothing may be written): no account, then the write
+    limit, then no consent. An import asks for the consent first."""
+    user = lock_user(s, user_id)
+    if user is None:
+        return None, no_account()
+    asks = (partial(check_write_limit, s, user.id), partial(not_authorized, s, user, by))
+    err = next(filter(None, (ask() for ask in (reversed(asks) if consent_first else asks))), None)
+    return (None, err) if err else (user, None)
 
 
 def stated_time(user: User, value, on: date) -> tuple[datetime | None, dict | None]:

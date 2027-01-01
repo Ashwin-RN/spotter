@@ -73,8 +73,8 @@ from app.fitness_store import ActivityCardio as CardioEntry
 from app.models import User
 from app.services import body, labels, targets, trends, weight
 from app.services.common import (
-    check_by, check_data, check_write_limit, dedupe_key, details_sent, duplicate_note, exercises, find_duplicate, lacking,
-    lock_user, no_account, note_left_out, row_dict, said_after, said_left_out, sent, stated_time, truthy, with_details,
+    check_by, check_data, dedupe_key, details_sent, duplicate_note, exercises, find_duplicate, lacking, no_account,
+    note_left_out, opened, row_dict, said_after, said_left_out, sent, stated_time, truthy, with_details,
     with_units_note,
 )
 
@@ -337,14 +337,9 @@ def log_cardio(user_id: int, data: dict | None, by: str, plain: bool = False) ->
     if err:
         return err
     with db.session_scope() as s:
-        user = lock_user(s, user_id)
-        if user is None:
-            return no_account()
-        limited = check_write_limit(s, user.id)
-        if limited:
-            return limited
-        if not weight._allowed(s, user, by):
-            return weight._refused()
+        user, err = opened(s, user_id, by)
+        if err:
+            return err
         today = users.today_for(user)
         errors = [rules.error("invalid_field", f"'{rules.quote(k)}' is not a field of a cardio entry.",
                               f"Use: {', '.join(FIELDS)}.") for k in data if k not in ACCEPTED]
