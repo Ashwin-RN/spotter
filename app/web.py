@@ -1151,7 +1151,7 @@ def page(request: Request, name: str, status_code: int = 200, **context) -> Resp
                               and user.delete_started_at is None and logging_on(request)),
         # Where the automatic zone save brings the person back to. Never set on an error page, so a
         # 404 never repeats the address it was given.
-        "next_path": request.url.path if status_code < 400 else None,
+        "next_path": back_to(request, user) if status_code < 400 else None,
         # Rule 15: the one footer line naming the Compendium, on a page that shows a cardio estimate only.
         "attribution": ATTRIBUTION if context.pop("shows_estimate", False) else None,
         # The person's own date, for the date filters. A view passes the date its read was worked out on.
@@ -1172,6 +1172,13 @@ def today_is(user: User) -> tuple[str, int]:
     now = users.now_for(user)
     ends = datetime.combine(now.date() + timedelta(days=1), datetime.min.time(), now.tzinfo)
     return links.page("day", date=now.date()), int((ends.astimezone(timezone.utc) - now.astimezone(timezone.utc)).total_seconds())
+
+
+def back_to(request: Request, user: User | None) -> str:
+    """The path that leads back to this page. Their own today is /today and not its date, which a time zone saved on the way changes."""
+    path = request.url.path
+    own_today = user is not None and urlsplit(today_is(user)[0]).path == path
+    return urlsplit(links.page("today")).path if own_today else path
 
 
 def message(request: Request, title: str, text: str, fix: str | None = None, status_code: int = 200,

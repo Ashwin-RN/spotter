@@ -124,3 +124,24 @@ def test_the_delete_page_has_a_sign_out_of_its_own(site, suspended):
         change(uid, status="suspended")
     r = client.get("/settings/delete")
     assert r.status_code == 200 and 'action="/sign-out"' in main_of(r.text)
+
+
+# ---------------------------------------------------------------- the time zone found on the way
+
+@pytest.mark.parametrize("now, zone, theirs", [
+    (datetime(2026, 12, 17, 19, 0, tzinfo=timezone.utc), "Asia/Kolkata", "2026-12-18"),
+    (datetime(2026, 12, 17, 1, 0, tzinfo=timezone.utc), "America/New_York", "2026-12-16")], ids=["past midnight in India", "evening in New York"])
+def test_a_zone_saved_by_itself_lands_on_their_own_today_or_the_day_they_chose(site, monkeypatch, now, zone, theirs):
+    """Until the zone is known their today is the day it is in UTC, and the browser's zone may make it another."""
+    client, _, uid, _ = site
+    monkeypatch.setattr(db, "utcnow", lambda: now)
+
+    def lands(path):
+        with db.session_scope() as s:
+            s.get(users.User, uid).time_zone = None
+        page = client.get(path, follow_redirects=True)
+        sent = dict(re.findall(r'type="hidden" name="([^"]+)" value="([^"]*)"', page.text[page.text.index(ZONE_FORM):].split("</form>")[0]))
+        return client.post("/settings", data={**sent, "time_zone": zone}, follow_redirects=True)
+    own = lands("/today")
+    assert own.status_code == 200 and own.url.path == f"/day/{theirs}"
+    assert lands("/day/2026-12-10").url.path == "/day/2026-12-10"
