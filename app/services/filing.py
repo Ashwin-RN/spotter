@@ -15,7 +15,6 @@ is_words(data), words(user_id, data, by)  the person's own words, with nothing i
 
 Every answer says its shape: REACH or STAY for a goal, AMOUNT, or WORDS."""
 import re
-from decimal import Decimal
 from typing import NamedTuple
 
 from app import formatting, links, pieces, rules, shapes, users
@@ -226,7 +225,7 @@ def _own_undo(s, user, thing, stood, was, stands) -> dict:
     row = {"goal_id": row.id, "revision": row.revision}  # sent after a later change, it is refused as stale
     if stood is None:
         return {**row, "status": "dropped"}
-    number = " ".join(filter(None, (f"{Decimal(str(was)):f}", stood.quantity)))
+    number = " ".join(filter(None, (formatting.whole(was), stood.quantity)))
     return {**row, LIMIT_OF[stands.side(stood.column)]: f"{number} a {'week' if stood.days == 7 else 'day'}"}
 
 

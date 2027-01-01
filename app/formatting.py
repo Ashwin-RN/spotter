@@ -407,6 +407,11 @@ def amount_number(value) -> float:
         return float(_units(number, step) * step)
 
 
+def whole(value) -> str:
+    """A figure as it is kept, each decimal of it, for an answer that says what to send back: 2345.5, 0.00001. Never one a person reads."""
+    return f"{_decimal(value):f}"
+
+
 def field(value, quantity: str, *, units=None) -> str:
     """A form input's value: the number at the decimals the store keeps, trailing zeros dropped.
     No comma, no unit, no plus. A quantity in minutes stays decimal minutes. Parses again with
