@@ -4,11 +4,11 @@ from .test_policy_pages import FILLED, filled, main_of  # noqa: F401 - fixture
 from .test_web import plain_words, seam, web_client  # noqa: F401 - fixtures
 
 IN_SHORT = ("Food with its kcal, protein, carbs and fat. What you say you take or do, such as vitamins, supplements or a "
-            "sauna, with how many and what each holds. Other amounts in your food, such as iron or fibre, once you ask "
-            "Spotter to track them. Lifts, cardio and climbs.")
+            "sauna, with how many and what each holds. Other amounts in your food, such as iron or fibre, when you or "
+            "your AI give them. Lifts, cardio and climbs.")
 IN_FULL = ("What you say you take or do, such as vitamins, supplements or a sauna: the day, how many, what you call one "
            "of it, such as a scoop, what each holds and where that number came from, other names you use for it, and "
-           "your note. Other amounts your food holds, such as iron or fibre, once you ask Spotter to track them.")
+           "your note. Other amounts your food holds, such as iron or fibre, when you or your AI give them.")
 
 
 def test_both_pages_name_what_a_person_takes(filled):  # noqa: F811

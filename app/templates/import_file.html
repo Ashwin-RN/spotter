@@ -25,10 +25,10 @@
      what the preview made, view.keeps of them, so the line says that and not only that nothing would be written. #}
   {% set keeps_only = not view.writes and view.keeps and not view.fills %}
   {% if keeps_only %}
-  <p>Nothing is saved yet. No entry would be written. Your yes keeps the {{ view.keeps|show("count") }} listed under Your exercises
+  <p>Nothing is added to your log yet. No entry would be written. Your yes keeps the {{ view.keeps|show("count") }} listed under Your exercises
     below for good.</p>
   {% else %}
-  <p>Nothing is saved yet. {{ view.summary }}</p>
+  <p>Nothing is added to your log yet. {{ view.summary }}</p>
   {% endif %}
   {% if view.many %}
   <p class="warn-line"><strong>{{ view.clash_days|show("count") }} of the file's {{ view.file_days|show("count") }} days already have entries in
@@ -328,7 +328,7 @@
 <section class="panel" aria-labelledby="intro-title">
   <h2 id="intro-title">Bring your history over</h2>
   <p>Your file is read on this device and is never sent. Only the rows you choose go to Spotter. You see what they
-    would do before anything is saved.</p>
+    would do before anything is added to your log.</p>
   <p class="small">Spotter knows files from Hevy, MyFitnessPal, Cronometer and Strava, and its own export. For
     Strava, check the columns. For any other CSV or JSON file, or a zip of CSV files, you say what each column is.</p>
 </section>

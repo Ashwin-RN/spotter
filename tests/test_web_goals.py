@@ -1532,7 +1532,7 @@ NB = " "
 
 
 # What the estimate that keeps the weight stands on, in TRENDS.
-KEEPS = {"Days counted": "21 Oct to 10 Nov", "Days with food": "18", "Eaten a day": "2,210 kcal", "Average weight moved": "-0.74 kg"}
+KEEPS = {"Days counted": "21 Oct to 10 Nov", "Days with food": "18", "Eaten a day": "2,210 kcal", "Change in average body weight": "-0.74 kg"}
 
 
 def test_the_trends_show_every_number(signed, monkeypatch):

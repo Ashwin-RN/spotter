@@ -96,7 +96,7 @@ def test_progress_holds_get_trends_figures(client, account):
     if m:
         stands = signed_in.facts(signed_in.row(food, "Calories to keep your weight"))
         assert stands == {"Days counted": f"{on_day(m['from'], today)} to {on_day(m['to'], today)}", "Days with food": show(m["days_logged"], "count"),
-                          "Eaten a day": show(m["intake_avg_kcal"], "kcal"), "Average weight moved": show(m["weight_change_kg"], "weight_change"), "Left out": "today, which is not over yet"}
+                          "Eaten a day": show(m["intake_avg_kcal"], "kcal"), "Change in average body weight": show(m["weight_change_kg"], "weight_change"), "Left out": "today, which is not over yet"}
 
     training, runs = signed_in.panel(page, "Last 28 days"), signed_in.panel(page, "Cardio in 28 days")
     assert signed_in.rows(training) == {"Lift sessions a week": show(ses["per_week_4w"], "count_avg"),

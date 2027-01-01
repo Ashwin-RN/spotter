@@ -6389,7 +6389,7 @@ def test_what_holds_the_weight_on_the_fixed_day(progress_fixed):
 
     assert panel_read(progress_fixed, "Eaten a day")["rows"]["Calories to keep your weight"] == ("2,520 kcal", {
         "Days counted": "21 Oct to 10 Nov", "Days with food": "20", "Left out": "today, which is not over yet",
-        "Eaten a day": "2,200 kcal", "Average weight moved": "-0.86 kg"}, [
+        "Eaten a day": "2,200 kcal", "Change in average body weight": "-0.86 kg"}, [
         "Eat about this much a day and your weight should stay the same. It is an estimate from your food and your weigh-ins."])
     # The mark is never inside a figure: T3's own estimate rule, on the whole page.
     assert estimate_findings(parse(progress_fixed)) == []
@@ -7634,7 +7634,7 @@ def test_what_holds_the_weight_counts_its_logged_days_not_its_window(client, pin
     held = panel_read(client.get("/progress").text, "Eaten a day")["rows"]["Calories to keep your weight"]
     assert held == ("2,000 kcal", {
         "Days counted": formatting.days(m["from"], m["to"], today), "Days with food": "14",
-        "Left out": "today, which is not over yet", "Eaten a day": "2,000 kcal", "Average weight moved": "0 kg"}, [
+        "Left out": "today, which is not over yet", "Eaten a day": "2,000 kcal", "Change in average body weight": "0 kg"}, [
         "Eat about this much a day and your weight should stay the same. It is an estimate from your food and your weigh-ins."])
 
 

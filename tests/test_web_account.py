@@ -1484,7 +1484,7 @@ def test_the_amounts_on_goals_hold_their_fields_the_add_back_row_and_save(signed
     [box] = row.find_all("label", "choice")
     [check] = box.find_all("input")
     assert check.attrs.get("type") == "checkbox" and "checked" in check.attrs
-    assert shown(box) == "Take cardio calories off your food total"
+    assert shown(box) == "Show food minus cardio for each day"
     [form] = row.find_all("form")
     pressed = signed_in.sends(form)
     assert re.fullmatch(r"[\w-]{22}", pressed.pop("key"))

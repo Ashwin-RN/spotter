@@ -23,7 +23,7 @@
       <dt>Days with food</dt> <dd>{{ m.days_logged|show("count") }}</dd>
       {% if without[21] %}<dt>Left out</dt> <dd>{{ without[21] }}</dd>{% endif %}
       <dt>Eaten a day</dt> <dd>{{ m.intake_avg_kcal|show("kcal") }}</dd>
-      <dt>Average weight moved</dt> <dd>{{ m.weight_change_kg|show("weight_change") }}</dd></dl>
+      <dt>Change in average body weight</dt> <dd>{{ m.weight_change_kg|show("weight_change") }}</dd></dl>
   {% endcall %}
   {% elif trends %}
   {% call rows.row("Calories to keep your weight", words="Not known yet") %}<p class="note">{{ trends.maintenance_note or "Not enough logged yet for an estimate." }}</p>{% endcall %}

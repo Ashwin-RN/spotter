@@ -84,7 +84,7 @@
       {% for field, was in drawn.items() %}<input type="hidden" name="{{ DRAWN }}{{ field }}" value="{{ was }}">{% endfor %}
       <label class="choice">
         <input type="checkbox" name="add_back_exercise_kcal"{% if add_back %} checked{% endif %}>
-        <span>Take cardio calories off your food total</span>
+        <span>Show food minus cardio for each day</span>
       </label>
       <div class="form-actions"><button class="primary">Save</button></div>
       <input type="hidden" name="key" value="{{ form_key() }}">
