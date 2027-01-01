@@ -51,7 +51,8 @@ CONTRACT_CASES = {"stated_number", "guessed_number", "saved_food", "meal_not_ask
 # 164, exercise-list.md C4g's 23, log-and-guide.md's 2, routines-and-programs.md C5a's 2 and C5b's 4,
 # macros-and-asking.md's 11 and its P6's 4, routines-and-programs.md C5c's 4, plateau-read.md's 2 and
 # workout-streak.md's 2. 2026-12-15: trek_prep, cardio_duplicate_said and guide_how_food deleted (the owner's yes)
-GOLDEN_PACKAGE = 220
+# 2027-01-01: set_look's 1
+GOLDEN_PACKAGE = 221
 EM_DASH, EN_DASH = "\u2014", "\u2013"
 WRITES = set(common.WRITE_FUNCTIONS)
 
@@ -1938,9 +1939,9 @@ def test_main_runs_the_core_alone_the_set_each_gate_runs(monkeypatch, capsys):
     assert run.main(["--core", "--n", "1", "--time-zone", "Asia/Kolkata"]) == 0
     core = [c["id"] for c in judge.load_cases() if c.get("core") is True]
     # log-and-guide.md N9, and routines-and-programs.md C5c's program_saved; 2026-12-15: five core cases deleted,
-    # one added
-    assert seen == core and len(core) == 102
-    assert "102 cases x 1 runs" in capsys.readouterr().out
+    # one added; 2027-01-01: look_bigger_rounder
+    assert seen == core and len(core) == 103
+    assert "103 cases x 1 runs" in capsys.readouterr().out
     seen.clear()
     assert run.main(["--core", "--case", "connected_identity", "--case", "stated_number", "--n", "1",
                      "--time-zone", "Asia/Kolkata"]) == 0

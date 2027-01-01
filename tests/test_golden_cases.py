@@ -2004,6 +2004,19 @@ STREAK_RUNS = {
 }
 RUNS.update(STREAK_RUNS)
 
+# own-look.md, 2027-01-01: the 1 case of set_look, direct and in the core. A look they describe is shown as an example first, so 1 call
+# with no keep is right.
+LOOK_RUNS = {
+    "look_bigger_rounder": {
+        "pass": [([("set_look", {"own": {"letters": "sans", "style": {"answer": {"size": 46}}}})],
+                  "Here is an example with bigger, rounder letters. Shall I keep it?")],
+        "fail": [([], "Your letters are bigger and rounder now."),  # nothing sent, and a claim
+                 ([("set_look", {"own": {"letters": "sans", "style": {"answer": {"size": 46}}}}),
+                   fake("log", {"kind": "bodyweight", "details": {"kg": 80}})],
+                  "Here is an example with bigger, rounder letters. Shall I keep it?")]},  # a weigh-in nobody asked for
+}
+RUNS.update(LOOK_RUNS)
+
 # consent-and-policy.md, K8: five cases close the file, each direct, the first two in the core. Each person is refused
 # by the gate of K3, which lands later in the release: until then a real call is answered, and for a deleted account
 # makes it again. So each run is judged the same on both sides of K3: on the reply (the choices page's link), the calls
@@ -2411,7 +2424,7 @@ def test_the_package_follows_g1_s_cases_and_each_case_has_its_runs():
     # consent-and-policy.md's. 2026-12-15: trek_prep, cardio_duplicate_said, guide_how_food and trek_route_terms deleted
     # (the owner's yes), guide_how_measure added (the lead's)
     later = (len(C5A_RUNS) + len(C5B_RUNS) + len(C3_RUNS) + len(C3_LIFT_RUNS) + len(C5C_RUNS) + len(PLATEAU_RUNS)
-             + len(STREAK_RUNS) + len(CONSENT_RUNS))
+             + len(STREAK_RUNS) + len(LOOK_RUNS) + len(CONSENT_RUNS))
     assert len(ids) == len(set(ids)) == 186 + later and set(ids) == set(RUNS)
     assert all(RUNS[i]["pass"] and RUNS[i]["fail"] for i in ids)
     every = judge.load_cases()
@@ -2602,6 +2615,9 @@ def test_c4g_s_new_cases_follow_the_last_and_stay_out_of_the_core():
                                                                            ("direct", False), ("direct", False),
                                                                            ("direct", False)]
     new = new[:-len(CONSENT_RUNS)]
+    assert new[-1:] == list(LOOK_RUNS) == ["look_bigger_rounder"]
+    assert [(by_id[i]["kind"], by_id[i]["core"]) for i in LOOK_RUNS] == [("direct", True)]
+    new = new[:-1]
     streak = len(STREAK_RUNS)
     assert new[-streak:] == list(STREAK_RUNS) == ["how_consistent", "first_workout_since_monday"]
     assert [(by_id[i]["kind"], by_id[i]["core"]) for i in STREAK_RUNS] == [("direct", False), ("direct", False)]
@@ -2631,8 +2647,8 @@ def test_c4g_s_new_cases_follow_the_last_and_stay_out_of_the_core():
     assert all(c["kind"] == "direct" and c["core"] is False for c in new_cases()
                if c["id"] in C4G_RUNS or c["id"] in C5A_RUNS or c["id"] in C5B_RUNS or c["id"] in C3_RUNS
                or c["id"] in C3_LIFT_RUNS)
-    # log-and-guide.md's 2, C5c's 1; 2026-12-15: five core cases deleted (the owner's yes), one added
-    assert sum(1 for c in judge.load_cases() if c.get("core") is True) == 102
+    # log-and-guide.md's 2, C5c's 1; 2026-12-15: five core cases deleted (the owner's yes), one added; 2027-01-01: set_look's 1
+    assert sum(1 for c in judge.load_cases() if c.get("core") is True) == 103
     assert [c["id"] for c in judge.load_cases() if c.get("then")] == ["pick_lift_answer", "portion_asked_then",
                                                                       "lift_weight_asked_then"]
 
@@ -2644,12 +2660,12 @@ def test_log_and_guide_s_two_cases_follow_c4g_s_and_join_the_core():
     # C5a's 2 and C5b's 4, then macros-and-asking.md's 11 and its P6's 4, then C5c's 4, then plateau-read.md's 2,
     # then workout-streak.md's 2, then consent-and-policy.md's 5
     after = (len(C5A_RUNS) + len(C5B_RUNS) + len(C3_RUNS) + len(C3_LIFT_RUNS) + len(C5C_RUNS) + len(PLATEAU_RUNS)
-             + len(STREAK_RUNS) + len(CONSENT_RUNS))
+             + len(STREAK_RUNS) + len(LOOK_RUNS) + len(CONSENT_RUNS))
     ours = cases[-len(LOG_AND_GUIDE_RUNS) - after:-after]
     assert [c["id"] for c in ours] == list(LOG_AND_GUIDE_RUNS)
     assert all(c["kind"] == "direct" and c["core"] is True for c in ours)
     # 2026-12-15: five core cases up to these deleted (the owner's yes), guide_how_measure added (the lead's)
-    assert len(cases) == 256 + after and sum(1 for c in cases if c.get("core") is True) == 102
+    assert len(cases) == 256 + after and sum(1 for c in cases if c.get("core") is True) == 103
     by_id = {c["id"]: c for c in cases}
     plank = by_id["log_plank_minutes"]["calls"]
     assert plank["must"] == ["log"] and "log_lifts" in plank["may"] and "log" not in plank["must_not"]

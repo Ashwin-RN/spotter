@@ -487,7 +487,8 @@ READS = {"set_goal": "get_figures, with show goals", "update_settings": "whoami"
 
 
 # send_feedback has no read to name: tests/test_feedback.py holds its own fix (feedback.md decision 7).
-READ_BACKED = [name for name in WRITES if name != "send_feedback"]
+# set_look has none either: the test after this one holds its fix.
+READ_BACKED = [name for name in WRITES if name not in ("send_feedback", "set_look")]
 
 
 @pytest.mark.parametrize("name", READ_BACKED)
@@ -505,6 +506,27 @@ def test_already_done_names_the_read_that_shows_what_the_write_did(writer, name)
     assert named and {short_list.registered(function) for function in named} <= set(mcp_server.ALL_READS)
     # log takes the default, read_log, as the five do (log-and-guide.md, model-read row 12): 8, was 7.
     assert sum(common.READ_BACK.get(write, "read_log") == "read_log" for write in READ_BACKED) == 8
+
+
+@pytest.mark.parametrize("look", [{"lead": "protein"}, {"own": {"letters": "serif"}}], ids=["a quick choice", "in their own words"])
+def test_a_look_whose_answer_was_not_kept_names_no_read_and_sending_it_again_changes_nothing(writer, look):
+    """No read shows a look, so already_done says to send it again. That has to be safe: the second send is as true as the first."""
+    http, token, _ = writer
+    arguments = {**look, "keep": True}
+    first = ok(http, token, "set_look", {**arguments, "key": K})
+    assert first["changed"]
+    lose_the_answer()
+    said = failed(http, token, "set_look", {**arguments, "key": K})
+    assert said == {"error": "already_done", "message": "This call already ran. Its answer was not kept.",
+                    "fix": "Send it again with a new key. The same choices twice change nothing."}
+    assert not re.findall(r"whoami|[a-z]+_[a-z]+", said["fix"])  # no function is named
+
+    def kept() -> dict:
+        return {name: held for name, held in every_table().items() if name != Receipt.__tablename__}  # a key's own row is new
+    before = kept()
+    again = ok(http, token, "set_look", {**arguments, "key": "retry-0002"})
+    assert again["changed"] == [] and again["look"] == first["look"] and again.get("own") == first.get("own")
+    assert kept() == before
 
 
 def test_a_send_stopped_twice_by_a_row_that_goes_each_time_is_already_done_and_names_its_own_read(

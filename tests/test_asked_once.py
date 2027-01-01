@@ -10,6 +10,7 @@ from app import calllog, db, mcp_server
 from app.models import CallLog
 from app.services import data, entries, fields
 from tests.test_days_that_count import send  # noqa: F401 - a fixture
+from tests.test_mcp import tool_list
 from tests.test_pieces_areas import ago, switched  # noqa: F401 - a fixture among them
 from tests.test_rebirth_activity_surfaces import call, listed
 from tests.test_rebirth_memory import site  # noqa: F401 - a fixture
@@ -96,7 +97,7 @@ def every_name(schema):
 
 def test_every_name_a_function_publishes_is_one_a_row_may_hold_and_no_other_is(site):  # noqa: F811
     client, token, *_ = site
-    tools = listed(client, token).values()
+    tools = [*listed(client, token).values(), *tool_list(client, token)]  # as registered, and as an app is given them
     assert calllog.known_names() == {name for tool in tools for name in every_name(tool["inputSchema"])}
 
 

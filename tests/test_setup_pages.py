@@ -309,7 +309,8 @@ def test_the_line_costs_today_one_short_read_in_the_trip_that_was_there_and_anot
     assert trips.count(web.today_state) == 1 and services.account_empty not in trips and web.held_wants not in trips
     trips.clear()
     _, seen = statements(lambda: client.get("/day/2026-01-05"))
-    assert not any("person_want" in statement for statement in seen) and web.today_state not in trips
+    assert sum("person_want" in statement for statement in seen) == trips.count(web.record_look) == 1  # the look the page wears
+    assert web.today_state not in trips and web.held_wants not in trips
 
 
 # ---------------------------------------------------------------- the line to send, and the rule
