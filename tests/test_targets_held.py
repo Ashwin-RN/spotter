@@ -246,3 +246,56 @@ def test_the_day_page_judges_a_past_day_by_its_own_target(site, clock):
     assert "2,600" not in signed_in.text(signed_in.main(past))
     eaten = signed_in.text(signed_in.panel(today, "Eaten today so far"))
     assert eaten.startswith("Eaten today so far 100 kcal Target 2,600 kcal 2,500 kcal left ")
+
+
+def aim_of(client):
+    """The target drawn across Progress' 7 days: ([(x1, x2, y1, y2)] of its level parts, the same of its steps, its words, what a
+    screen reader says)."""
+    [svg] = signed_in.panel(client.get("/progress").text, "Eaten a day").find_all("svg", "aim")
+    parts = [tuple(float(line.attrs[name].rstrip("%")) for name in ("x1", "x2", "y1", "y2")) for line in svg.find_all("line", "goal")]
+    return ([p for p in parts if p[2] == p[3]], [p for p in parts if p[2] != p[3]],
+            [signed_in.text(t) for t in svg.find_all("text", "goal-words")], signed_in.as_said(svg, "desc").replace("\u00a0", " "))
+
+
+@pytest.mark.parametrize("was, now, words, said", [
+    (2000, 2600, ["Target 2,600"], "2,000 kcal a day to Sun 13 Dec, then 2,600 kcal a day."),
+    (2600, 2000, ["Target 2,000"], "2,600 kcal a day to Sun 13 Dec, then 2,000 kcal a day."),
+    (None, 2600, ["Target 2,600"], "2,600 kcal a day."),
+    (2000, None, [], "2,000 kcal a day to Sun 13 Dec."),
+    (2600, 2600, ["Target 2,600"], "2,600 kcal a day.")])
+def test_the_line_across_progress_7_days_steps_where_the_target_moved(site, clock, was, now, words, said):
+    """Each day stands under the target it had, the one its own page judges it by, and a day that had none has no line."""
+    client, _, uid, _ = site
+    clock(20)
+    if was:
+        setting(uid, calorie_target_kcal=was)
+    clock(6)
+    ok(services.log_food(uid, {"entries": [{"description": "rice", "kcal": 2200}]}, "claude"))
+    clock(3)
+    setting(uid, calorie_target_kcal=now)
+    clock()
+    level, steps, shown, desc = aim_of(client)
+    assert (shown, desc) == (words, f"The dashed line is your target, {said}")
+    split = round(3 / 7 * 100, 1)  # 4 days back is the last of the old target, so 3 of the 7 stand under it
+    first, last = (0 if was else split), (100 if now else split)
+    moved = was and now and was != now
+    assert [(round(x1, 1), round(x2, 1)) for x1, x2, _, _ in level] == ([(0, split), (split, 100)] if moved else [(first, last)])
+    assert len(steps) == bool(moved)
+    if moved:
+        (_, _, then, _), (_, _, since, _) = level
+        assert (then > since) == (was < now)  # the higher target stands higher
+        assert [round(part, 1) for part in steps[0][:2]] == [split, split] and steps[0][2:] == (then, since)  # joined
+    for n, aim in ((4, was), (3, now)):  # the days on each side of it
+        assert ok(services.get_log(uid, ago(n).isoformat()))["days"][0]["food"]["target_kcal"] == aim
+
+
+def test_todays_target_is_written_over_every_line_it_reaches(site, clock):
+    client, _, uid, _ = site
+    clock(20)
+    setting(uid, calorie_target_kcal=2600)
+    clock()
+    setting(uid, calorie_target_kcal=2400)
+    ok(services.log_food(uid, {"entries": [{"description": "rice", "kcal": 2200}]}, "claude"))
+    [svg] = signed_in.panel(client.get("/progress").text, "Eaten a day").find_all("svg", "aim")
+    [words] = svg.find_all("text", "goal-words")
+    assert float(words.attrs["y"]) < min(float(line.attrs["y1"]) for line in svg.find_all("line", "goal"))

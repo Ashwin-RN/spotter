@@ -75,41 +75,6 @@
   {% endif %}{% if hint %}<p class="hint" id="{{ id }}-hint">{{ hint }}</p>
   {% endif %}</div>{% endmacro %}
 
-{# A tile: with a sheet, a button that opens it and its twin link to Progress, the same words in each. Without one, a div. Empty: dashed, the words in the number's slot, no label. tag is a (variant, words) pair in the note's place. #}
-{% macro tile(variant, name, value, label=none, note=none, sheet=none, href=none, empty=false, tag=none) %}
-{%- set inner -%}
-  <span class="sr">{{ name }}</span>
-  <span class="tile-value">{{ value }}</span>
-  {% if label and not empty %}<span class="tile-label">{{ label }}</span>
-  {% endif %}{% if tag and not empty %}<span class="tag tag-{{ tag[0] }}">{{ tag[1] }}</span>
-  {% elif note and not empty %}<span class="tile-note">{{ note }}</span>
-  {% endif %}
-{%- endset -%}
-{% if sheet and href %}<button class="tile tile-{{ variant }}{% if empty %} is-empty{% endif %}" type="button" popovertarget="{{ sheet }}">
-{{ inner }}
-</button>
-<a class="tile tile-{{ variant }} tile-link{% if empty %} is-empty{% endif %}" href="{{ href }}">
-{{ inner }}
-</a>{% else %}<div class="tile tile-{{ variant }}{% if empty %} is-empty{% endif %}">
-{{ inner }}
-</div>{% endif %}{% endmacro %}
-
-{# A sheet: a popover dialog named by its title. The close button first, then the period, the number (none: it says "Not known"), the title, the caller's sentences, panel and table, and an Open Progress link when link is given. tag is a (variant, words) pair drawn as its own element right after the number, never inside it. #}
-{% macro sheet(id, period, number, title, unit=none, link=none, tag=none) %}<div class="sheet" popover id="{{ id }}" role="dialog" aria-labelledby="{{ id }}-title">
-  <div class="sheet-head">
-    <div class="grab" aria-hidden="true"></div>
-    <div class="sheet-bar">
-      <button class="close" type="button" popovertarget="{{ id }}" popovertargetaction="hide" autofocus><span class="sr">Close</span></button>
-      <p class="period">{{ period }}</p>
-    </div>
-  </div>
-  <p class="giant">{% if number is none %}<span class="unit">Not known</span>{% else %}{{ number }}{% if unit %}&nbsp;<span class="unit">{{ unit }}</span>{% endif %}{% endif %}</p>
-  {% if tag %}<span class="tag tag-{{ tag[0] }}">{{ tag[1] }}</span>
-  {% endif %}<h2 class="noun" id="{{ id }}-title">{{ title }}</h2>
-  {{ caller() }}
-  {% if link %}<p class="sheet-link"><a class="button secondary" href="{{ link }}">Open Progress</a></p>
-  {% endif %}</div>{% endmacro %}
-
 {# Why there is no chart of body weight, or nothing: the one block that words it, for the Body weight card, Today's
    Weight card and the Weight sheet. A chart takes 2 days (progress.CHART_DAYS). weigh_ins and days: how many there are and
    on how many days (progress.held_in, or get_trends' weigh_ins_28d and its series, a point a day). words: the frame's
@@ -134,25 +99,6 @@
     {% for f in frames %}<a href="{{ f.href }}"{% if f.current %} aria-current="true"{% endif %}>{{ f.label }}</a>
     {% endfor %}
   </nav>{% endmacro %}
-
-{# A chart card: a section named by its label, which carries the variant class for its icon, then the sub line.
-   With a chart: the figure, its unit after a no-break space, then the chart. Without one: is-empty, and the
-   empty words in the figure's and the chart's place. id is the label's id. frames (a lift's page): {links, empty}
-   from web, the time frame control drawn between the figure and the chart (drawn-chart-card.md); with a frame that
-   holds no session (empty), the card is not empty: the figure and the control stay and empty's words stand in the
-   chart's place. #}
-{% macro chart_card(variant, id, title, sub, chart=none, figure=none, unit=none, empty=none, frames=none) %}<section class="card chart-card{% if not chart and not (frames and frames.empty) %} is-empty{% endif %}" aria-labelledby="{{ id }}">
-  <h2 class="card-label tile-{{ variant }}" id="{{ id }}">{{ title }}</h2>
-  <p class="card-sub">{{ sub }}</p>
-  {% if chart %}<p class="figure"><span class="tile-value">{{ figure }}{% if unit %}&nbsp;<span class="unit">{{ unit }}</span>{% endif %}</span></p>{% if frames %}
-  {{ frame_links(frames.links) }}{% endif %}
-  {{ chart }}
-  {% elif frames and frames.empty %}{% if figure %}<p class="figure"><span class="tile-value">{{ figure }}{% if unit %}&nbsp;<span class="unit">{{ unit }}</span>{% endif %}</span></p>
-  {% endif %}{{ frame_links(frames.links) }}
-  <p class="empty-line">{{ frames.empty }}</p>
-  {% else %}<p class="empty-line">{{ empty }}</p>
-  {% if frames %}{{ frame_links(frames.links) }}{% endif %}
-  {% endif %}</section>{% endmacro %}
 
 {# A lift session's sets in a table, in its scrolling wrap: Exercise, Set, Weight (kg), Reps, Time (s), Distance (m),
    the weight in units (kg or lb); time and distance are seconds and metres on every account. The unit sits in the

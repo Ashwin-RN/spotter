@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
-from app import drawn
+from app import drawn, formatting
 
 SHEET = (Path(__file__).parents[1] / "app/static/site/signed-in.css").read_text(encoding="utf-8")
 DAY = date(2026, 12, 28)
@@ -17,6 +17,24 @@ def test_a_line_over_days_is_1_plain_line_with_nothing_filled_under_it():
         assert svg.count('class="ln"') == 1 and "clipPath" not in svg and "<rect" not in svg
         assert not [d for d in re.findall(r'<path[^>]* d="([^"]*)"', svg) if d.endswith("Z")]
     assert not re.search(r"\.w[123]\b", SHEET)
+
+
+def weighed(kilos) -> dict:
+    points = [{"date": (DAY - timedelta(days=len(kilos) - 1 - n)).isoformat(), "kg": kg} for n, kg in enumerate(kilos)]
+    return {"points": points, "by": "day", "weigh_ins": len(points), "first": points[0], "latest": points[-1], "breaks": [], "daily": True, "goal": None}
+
+
+def tall(kilos, units=None) -> float:
+    svg = str(drawn.weight(weighed(kilos), "w", today=DAY, units=units))
+    ys = [float(y) for y in re.findall(r'class="weighed" r="[^"]+" cx="[^"]+" cy="([^"]+)"', svg)]
+    assert len(ys) == len(kilos)
+    return max(ys) - min(ys)
+
+
+def test_a_wobble_of_the_weight_is_drawn_small_in_kg_and_in_lb():
+    """The line's height is 4 small changes of the weight or more, so 0.1 kg is under a tenth of it. 5 kg takes all of it."""
+    for units in (None, formatting.Units("lb", "mi")):
+        assert 0 < tall([80, 80.1] * 7, units) <= tall([80, 85], units) / 10
 
 
 def test_what_was_going_on_still_stands_behind_the_line():

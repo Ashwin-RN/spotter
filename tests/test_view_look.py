@@ -77,3 +77,14 @@ def test_every_line_is_seen_on_the_page_and_on_a_marked_stretch(line):
     band = over(TOKENS[CSS.value(".mark-bands rect", "fill").removeprefix("var(").rstrip(")")],
                 float(CSS.value(".mark-bands", "opacity")), TOKENS["--page"])
     assert ratio(TOKENS[line], TOKENS["--page"]) >= 3 and ratio(TOKENS[line], band) >= 3
+
+
+@pytest.mark.parametrize("ground", ["--page", "--panel"])  # a strip stands on the page, a weight line in a panel
+def test_a_mark_has_no_datas_colour_and_words_and_its_edge_show_on_it(ground):
+    marks = {name: rule.get(prop) for name, prop in (("bands", "fill"), ("edge", "stroke"), ("line", "stroke"))
+             for rule in CSS.rules for s in rule.selectors if s == (".mark-bands rect" if name == "bands" else f".mark-{name}")}
+    assert marks == {"bands": "var(--ink)", "edge": "var(--ink-2)", "line": "var(--ink-2)"}
+    band = over(TOKENS["--ink"], float(CSS.value(".mark-bands", "opacity")), TOKENS[ground])
+    assert ratio(TOKENS["--ink-2"], TOKENS[ground]) >= 3
+    assert all(ratio(TOKENS[word], band) >= 4.5 for word in ("--ink", "--ink-2", "--goal"))
+    assert all(ratio(TOKENS[line], band) >= 3 for line in ("--food", "--lifts", "--cardio", "--body", "--mine"))

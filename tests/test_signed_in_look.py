@@ -14,13 +14,16 @@ from app import db, drawn, formatting, services, signed_in_web, wants, web
 from app.models import User
 from app.services import consent, day_facts, glance, happened, lifts
 from app.services import goals as goal_rules
+from app.services import progress as progress_data
 from evals.four_weeks import four_weeks
 from tests import test_web_account as account
 from tests import signed_in
 from tests.live import Goal
 from tests.signed_in import described, facts, text, weight_line
 from tests.test_pages_text import parse
-from tests.test_web import client, only_user, post, seam, sign_in, today_of, web_client  # noqa: F401 - fixtures
+from tests.test_time_frames import DAYS, TODAY, person, weigh  # noqa: F401 - person is a fixture
+from tests.test_units_pages import KG_OR_KM, LB_MI, set_units
+from tests.test_web import NB, client, only_user, pinned, post, seam, sign_in, today_of, web_client  # noqa: F401 - fixtures
 
 ON = date(2026, 12, 28)
 SUBJECT = "user_01WEB"  # the stand-in sign-in's identity
@@ -286,6 +289,14 @@ def test_a_goals_bar_stands_at_its_start_when_it_went_the_wrong_way():
 def test_a_label_is_escaped_in_every_drawing():
     for svg in (drawn.bar(1, 2, (), "<b>", "<b>"), drawn.dial(1, 2, [1], "<b>", "<b>"), drawn.way(1, 2, 3, 2, "<b>", "<b>")):
         assert "<b>" not in svg and "&lt;b&gt;" in svg
+
+
+def test_a_label_is_escaped_on_a_line_too():
+    """A goal's own words stand on its line: its name, its target, the words beside it and what a finger reads."""
+    points = [(ON - timedelta(days=n), 80 + n) for n in (2, 1, 0)]
+    for more in ({"levels": ((81, "<b>"),)}, {"plan": ((ON, 80), (ON + timedelta(days=9), 78)), "target": "<b>"}):
+        svg = str(drawn.water(points, "w", "<b>", "<b>", lambda figure: "<b>", today=ON, dots=("<b>",) * 3, notes=("<b>",) * 3, **more))
+        assert "<b>" not in svg and svg.count("&lt;b&gt;") == 12  # 2 for its name, 3 dots, 3 figures and 3 notes read, 1 beside the line
 
 
 @pytest.mark.parametrize("day, kind", [
@@ -838,3 +849,44 @@ def test_what_stands_in_a_stretched_box_is_styled_by_a_class_of_its_own(full):
             alone = [c for n in box.iter() for c in n.classes]
             assert all(re.search(rf"(?:^|[,}}])\s*(?:\.[\w-]+)*\.{re.escape(c)}\b[^{{}}]*{{", sheet, re.M) for c in alone), (path, alone)
     assert seen > 9
+
+
+# ---------------------------------------------------------------- the large figure, the line and the words
+
+@pytest.fixture
+def weighed(person):
+    """Weigh-ins whose latest is not today's and has two decimals: 80.25 kg two days back, the 1W frame holding two."""
+    for n, kg in ((200, "82.5"), (40, "81"), (5, "80.6"), (2, "80.25")):
+        weigh(person, n, kg)
+    return person
+
+
+@pytest.mark.parametrize("units", [None, LB_MI], ids=["kg", "lb"])
+@pytest.mark.parametrize("key", list(DAYS))
+def test_the_big_figure_the_read_out_and_the_desc_agree(client, weighed, key, units):
+    """On every frame the large figure, the line's last read and its Latest in words are one weigh-in: the frame's
+    latest, as entered, with its date (decisions 8, 8a and 11; signed-in-look.md, 14). A year and All go through each week's
+    average, so there the line's last read is that week's, and the figure and the words stay the weigh-in's."""
+    if units:
+        set_units(weighed, "lb", "mi")
+    page = client.get("/progress" if key == "1m" else f"/progress?weight={key}").text
+    latest = progress_data.bodyweight_frame(weighed, TODAY, DAYS[key])["weight"]["latest"]
+    assert (latest["kg"], latest["date"]) == (80.25, "2026-11-08")
+    card, line = signed_in.panel(page, "Body weight"), signed_in.weight_line(page)
+    [big] = card.find_all("p", "big")
+    value, when = big.text().strip(), formatting.on_day(latest["date"], TODAY)
+    assert when == "8 Nov" and value == formatting.show(latest["kg"], "weigh_in", page=True, units=units)
+    said = value.replace(NB, " ")  # text inside an SVG keeps a plain space
+    assert said == ("80.25 kg" if units is None else formatting.show(80.25, "weigh_in", units=LB_MI))
+    if key in ("1y", "all"):  # each week's average is a point: 80.6 and 80.25 kg in the week of 2 Nov
+        week = "80.4 kg" if units is None else "177.3 lb"
+        assert [x.replace(NB, " ") for x in line["reads"][-1][2:]] == ["Week of 2 Nov", week, "The average of 2 weigh-ins"]
+        assert line["dots"][-1].replace(NB, " ") == f"Week of 2 Nov: {week}, average of 2"
+        assert line["name"].replace(NB, " ").endswith(f" Latest weigh-in {said} on {when}.")
+    else:
+        assert line["reads"][-1][2:] == [when, value]
+        assert line["dots"][-1].replace(NB, " ") == f"{when}: {said}"
+        assert line["name"].replace(NB, " ").endswith(f" Latest {said} on {when}.")
+    assert signed_in.facts(card)["Latest"] == f"{said} on {when}"
+    if units:
+        assert said.endswith(" lb") and not KG_OR_KM.search(card.text() + line["name"] + str(line["reads"]))

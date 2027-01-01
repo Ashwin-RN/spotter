@@ -1015,3 +1015,43 @@ def test_each_function_the_goals_module_note_heads_names_its_own_parameters():
     for name, said in heads:
         params = [p.name for p in inspect.signature(getattr(goals, name)).parameters.values()]
         assert [p.split("=")[0].strip() for p in said.split(",")] == params, name
+
+
+# ---------------------------------------------------------------- the lines of today's pages, in lb and mi
+
+def test_the_weight_line_and_a_lifts_line_are_in_lb(pinned):
+    """The last read is the latest point in lb, at the weigh-in's own places, and no kg is left in either."""
+    uid = only_user().id
+    ago = lambda n: (date.fromisoformat(DAY) - timedelta(days=n)).isoformat()  # noqa: E731
+    for n, kg, lifted in ((20, "80.4", 100), (10, "80.2", 105), (0, "80.31", 110)):
+        assert "error" not in services.log_bodyweight(uid, {"kg": kg, "date": ago(n)}, "claude")
+        assert "error" not in services.log_lifts(uid, {"date": ago(n), "sets": [
+            {"exercise": "Back Squat", "weight_kg": lifted, "reps": 5}]}, "claude")
+    assert weight_line(pinned.get("/progress").text)["reads"][-1][2:] == ["10 Nov", "80.31\u00a0kg"]
+    set_units(uid, "lb", "mi")
+    weight = weight_line(pinned.get("/progress").text)
+    assert weight["reads"][-1][2:] == ["10 Nov", "177.05\u00a0lb"]
+    assert not KG_OR_KM.search(" ".join([weight["name"], *weight["dots"], *(read[3] for read in weight["reads"])]))
+    line = signed_in.lift(pinned.get("/progress/back-squat").text)
+    assert line["reads"][-1] == ("10 Nov", "282.9 lb")
+    assert not KG_OR_KM.search(" ".join([line["says"], *line["ends"], *(figure for _, figure in line["reads"])]))
+
+
+def test_a_goals_line_is_in_lb_and_a_waist_stays_in_cm(pinned, monkeypatch):
+    uid = only_user().id
+    ago = lambda n: (date.fromisoformat(DAY) - timedelta(days=n)).isoformat()  # noqa: E731
+    monkeypatch.setattr(db, "utcnow", lambda: FIXED_NOW - timedelta(days=27))  # both goals start 27 days back, at 80 kg and 90 cm
+    held = []
+    for n, kg, cm in ((27, 80, 90), (0, 79, 88)):
+        assert "error" not in services.log_bodyweight(uid, {"kg": kg, "date": ago(n)}, "claude")
+        assert "error" not in services.log_measurement(uid, {"kind": "waist", "value": cm, "date": ago(n)}, "claude")
+        held = held or [services.set_goal(uid, {**what, "target_date": BY}, "claude") for what in (
+            {"kind": "bodyweight", "target_value": 77}, {"kind": "measurement", "measurement_kind": "waist", "target_value": 80})]
+        assert not [one for one in held if "error" in one], held
+        monkeypatch.setattr(db, "utcnow", lambda: FIXED_NOW)
+    set_units(uid, "lb", "mi")
+    page = pinned.get("/goals").text
+    weight, waist = (signed_in.goal(page, one["id"])["path"] for one in held)
+    assert [figure for _, figure in weight["reads"]] == ["176.35\u00a0lb", "174.15\u00a0lb"] and weight["words"] == ["169.75\u00a0lb"]
+    assert [figure for _, figure in waist["reads"]] == ["90\u00a0cm", "88\u00a0cm"] and waist["words"] == ["80\u00a0cm"]
+    assert not KG_OR_KM.search(str(weight)) and "lb" not in str(waist)

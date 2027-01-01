@@ -527,7 +527,7 @@ CLAUDE_CAN_LABELS = {"log_delete": "Read, log and delete", "log": "Read and log"
 
 # Settings (section L): each of its three forms posts to its own card's anchor, and every redirect that answers one
 # names that anchor itself, so the person lands on the card that says it was saved. The automatic zone save
-# (base.html's #auto-time-zone) is not one of them: it posts to /settings too, with `next` only when its page was
+# (the frame's #auto-time-zone) is not one of them: it posts to /settings too, with `next` only when its page was
 # drawn without an error, so the Time zone card's form carries a field of its own (ZONE_CARD_FIELD, its value the
 # card's id) and only a post that carries it lands on the card. (the mark's kind, its card's id)
 SETTINGS_CARDS = {"time_zone": "zone", "claude_can": "assistant", "units": "units",
@@ -748,7 +748,7 @@ GOAL_SAVED = {"goal": "Goal set.", "hit": "Goal marked as hit.", "dropped": "Goa
 TARGETS_CARD = "targets"  # the daily and weekly amounts' own place on Goals, where their form stands
 # The fragment every redirect that answers a form low on its page ends in, Goals' Set a goal, Foods' Save a food and
 # the day page's fold-outs:
-# the id base.html gives body. Without one, the address after the redirect keeps the post's own fragment
+# the id the frame gives body. Without one, the address after the redirect keeps the post's own fragment
 # (#set-goal, #save-food) and lands on the form, out of sight of the strip. The status posts (Hit, Drop, Reopen), a
 # saved food's edit page, Delete and Undo carry no fragment, so their redirects carry none.
 POST_LANDS = "#top"
@@ -2542,7 +2542,7 @@ async def settings_page(request: Request) -> Response:
             mark = UNCHANGED if result.get("changed") == [] else ("saved", "time_zone")
             if form.get(ZONE_CARD_FIELD) == SETTINGS_CARDS["time_zone"]:  # the Time zone card's own form
                 return redirect(settings_landing("time_zone", mark))
-            # The automatic save (base.html), as it always was: back to `next`, the page the person was on
+            # The automatic save (the frame's form), as it always was: back to `next`, the page the person was on
             # (decision 1), else Settings with no anchor. A page drawn with an error sends no `next`.
             back = local_path(form.get("next"))
             if back is not None and urlsplit(back).path != "/settings":
@@ -5195,10 +5195,6 @@ GOAL_LEGEND = (
 # A limit's card: what its tag says, by kept, and the side it is past, in its own words. Never reached, and never behind.
 LIMIT_TAGS = {"kept": ("Kept", "tag-good"), "past": ("Not kept", "tag-behind"), "coming": ("On the way", "tag-nodata"),
               "not known": ("Not known", "tag-nodata")}
-LIMIT_LEGEND = (
-    (('<polyline class="series" ', '<circle class="dot is-latest" '), "key line", "Actual"),
-    (('<line class="goal" ',), "key line goal", "Limit"),
-)
 
 
 def limit_words(limit: dict, units=None) -> dict:
@@ -5207,12 +5203,6 @@ def limit_words(limit: dict, units=None) -> dict:
     tag, tag_class = LIMIT_TAGS[limit["stands"]]
     stands = limit["line"].removeprefix(limit["label"]).lstrip(":. ")
     return {"now": now_words(limit, units), "tag": tag, "tag_class": tag_class, "stands": f"{stands[:1].upper()}{stands[1:]}"}
-
-
-def limit_chart(limit: dict, today, units=None) -> dict:
-    """One limit's chart and its legend, as goal_chart gives a goal's."""
-    svg = charts.limit_svg(limit, today, units=units)
-    return {"svg": svg, "legend": [(key, words) for marks, key, words in LIMIT_LEGEND if any(m in str(svg) for m in marks)]}
 
 
 def goal_chart(goal: dict, today, units=None) -> dict:
@@ -5226,12 +5216,6 @@ def goal_chart(goal: dict, today, units=None) -> dict:
         if any(m in drawn for m in marks) and words not in (w for _, w in legend):
             legend.append((key, words))
     return {"svg": svg, "legend": legend if drawn else []}
-
-
-def goal_unit(goal: dict, units=None) -> str:
-    """The unit word after a goal's now figure: the person's weight unit for a lift or body weight goal (its stored
-    unit stays kg), else the goal's own (cm, bpm)."""
-    return goal_rules.unit_word(goal.get("unit"), units)
 
 
 def goal_from_form(form) -> dict:

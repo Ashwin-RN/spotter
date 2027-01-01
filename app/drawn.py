@@ -5,7 +5,7 @@ figures in, SVG out. Pure: nothing is read, and no figure a person reads is work
   bar(now, target, parts)      the same thing flat: protein, carbs and fat, and a week's targets
   water(points, ...)           a line over days, edge to edge: a goal's path, a limit
   weight(chart, ...)           the same for body weight: a line through the weigh-ins, each a dot on it
-  days(rows, target)           what was eaten on each of 7 days
+  days(rows, aims)             what was eaten on each of 7 days, by the target each day had
   spark(values, widest)        a lift's estimated max, beside its name
   strip(days, ...)             the last 7 days of a thing they track, small, beside its name
   way(goal)                    from a goal's start to its target: where it is, and where today's plan is
@@ -20,6 +20,7 @@ import json
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date
+from itertools import groupby
 
 from markupsafe import Markup, escape
 
@@ -183,23 +184,42 @@ def water(points: Iterable[tuple], name: str, title: str, desc: str, words, *, t
 # ---------------------------------------------------------------- 7 days, a lift, and the way to a goal
 
 DAYS_HIGH, ABOVE = 106, 1.25  # px, and the room over the tallest, where the goal's words stand
+UNDER_WORDS = 3  # how many of the last days those words reach over, on a phone 320 px wide
 
 
-def days(eaten: Sequence[tuple], target: float | None, target_words: str = "", target_desc: str = "") -> tuple[list[Markup], Markup]:
-    """(a bar for each day, the goal's line across them all). eaten: each day's (kcal or None, its day, its figure in words). The
-    same scale for each: the tallest, or the goal. A day of 0 kcal keeps a hair of a bar, so it is not taken for one with nothing
-    logged, which has none."""
-    top = max([k for k, _, _ in eaten if k] + [target or 0, 1]) * ABOVE
+def stretches(aims: Sequence[float | None]) -> list[tuple[int, int, float]]:
+    """(its first day's place, its last one's, the target) of each run of days that had the same target. A day with none is in no run."""
+    out = []
+    for aim, held in groupby(enumerate(aims), key=lambda one: one[1]):
+        places = [n for n, _ in held]
+        out += [(places[0], places[-1], aim)] if aim else []
+    return out
+
+
+def days(eaten: Sequence[tuple], aims: Sequence[float | None] | None, target_words: str = "", target_desc: str = "") -> tuple[list[Markup], Markup]:
+    """(a bar for each day, the goal's line across them all). eaten: each day's (kcal or None, its day, its figure in words). aims: the
+    target each of those days had, so where it moved the line steps, 1 joined line as a stair is, and a day that had none has no line.
+    target_words: today's. The same scale for each: the tallest, or the highest target. A day of 0 kcal keeps a hair of a bar, so it
+    is not taken for one with nothing logged, which has none."""
+    runs = stretches(aims or ())
+    top = max([k for k, _, _ in eaten if k] + [aim for _, _, aim in runs] + [1]) * ABOVE
     tall = [0 if k is None else max(DAYS_HIGH * k / top, 2) for k, _, _ in eaten]
     bars = [Markup(_svg(day, said, f'height="{DAYS_HIGH}"', f'<rect y="{_c(DAYS_HIGH - high)}" width="100%" height="{_c(high)}" '
                                                             f'rx="{_c(min(3, high / 2))}"/>'))
             for high, (_, day, said) in zip(tall, eaten)]
-    if not target:
+    if not runs:
         return bars, Markup("")
-    at = DAYS_HIGH * (1 - target / top)
-    return bars, Markup(_svg("Your target", target_desc, f'class="aim" height="{DAYS_HIGH}"',
-                             f'<line class="goal" x1="0" x2="100%" y1="{_c(at)}" y2="{_c(at)}"/>',
-                             f'<text class="goal-words end" x="100%" y="{_c(max(at - 6, 13))}">{escape(target_words)}</text>'))
+    line, before = [], None
+    for first, last, aim in runs:  # a step stands in the gap between 2 bars
+        at, start, end = DAYS_HIGH * (1 - aim / top), 100 * first / len(eaten), 100 * (last + 1) / len(eaten)
+        if before and before[0] == first - 1:
+            line.append(f'<line class="goal" x1="{_c(start)}%" x2="{_c(start)}%" y1="{_c(before[1])}" y2="{_c(at)}"/>')
+        line.append(f'<line class="goal" x1="{_c(start)}%" x2="{_c(end)}%" y1="{_c(at)}" y2="{_c(at)}"/>')
+        before = last, at
+    if target_words:  # over every line they reach, so none runs through them
+        over = min(DAYS_HIGH * (1 - aim / top) for _, last, aim in runs if last >= len(eaten) - UNDER_WORDS)
+        line.append(f'<text class="goal-words end" x="100%" y="{_c(max(over - 6, 13))}">{escape(target_words)}</text>')
+    return bars, Markup(_svg("Your target", target_desc, f'class="aim" height="{DAYS_HIGH}"', *line))
 
 
 def reach(lines: Iterable[Sequence[float]]) -> float:

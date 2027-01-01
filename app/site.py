@@ -1,5 +1,5 @@
 """The public pages (PAGES), and the frame that sign-in, the choices, the policies and every message share with them
-(templates/site, static/site). The signed-in pages keep base.html and style.css.
+(templates/site, static/site). The signed-in pages have a frame and a sheet of their own: signed_in.html and static/site/signed-in.css.
 
 What a page says and does lives in its template, the views in web.py, and how each app adds Spotter in site_apps.py. Here: the
 files' addresses with their versions, the public pages' names, and the values the pages share."""
