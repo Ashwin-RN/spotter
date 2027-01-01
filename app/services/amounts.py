@@ -53,6 +53,7 @@ ESTIMATED = ("web", "estimate")  # the sources a sum counts as estimated
 # What each number of a call is, for whoever sends it again.
 ASKED = {"amount": " as a number alone, such as 200.", "per": ", how many the label's amount is for, such as 2.",
          "count": ", how many they took, such as 2.", "one_is": ", how many of the unit it is kept in 1 of this unit is, such as 28.35."}
+COUNT_MOST = 1_000_000  # of a thing in one entry: what the table of entries takes (migrations/shapes_v1.py)
 NOT_ALL_KNOWN = "not every amount known"  # why a day is in no average of a thing, beside the whys of day_rules
 # What is added up, a thing that happened on a day, and what each is called: its own words, or the thing that was taken.
 ENTRIES = {FoodLog: FoodLog.description, Tally: Tally.thing_id}
@@ -102,10 +103,10 @@ class Plan(NamedTuple):
 def number(value, field: str, name: str | None = None, *, above: bool = False) -> tuple[float | None, dict | None]:
     """A number the database takes, as it was sent. field: its name in the call, one of ASKED. name: of the thing it is of. above: 0
     is refused too."""
-    held = rules.to_float(value)
-    if held is None or not 0 <= held <= MOST or above and held == 0:
-        most = formatting.show(MOST, "count")
-        ends = f"from 0 to {most}" if not above else f"up to {most}" if held is not None and held > MOST else "above 0"
+    held, limit = rules.to_float(value), COUNT_MOST if field == "count" else MOST
+    if held is None or not 0 <= held <= limit or above and held == 0:
+        most = formatting.show(limit, "count")
+        ends = f"from 0 to {most}" if not above else f"up to {most}" if held is not None and held > limit else "above 0"
         at = "" if name is None else f"{rules.quote(name)}: "
         return None, rules.error("out_of_range", f"{at}{field} '{rules.as_sent(value)}' is not a number {ends}.",
                                  f"{things.WROTE_NOTHING} Send {field}{ASKED[field]}")
