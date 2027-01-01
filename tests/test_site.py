@@ -93,7 +93,7 @@ def test_sign_in_and_the_policies_keep_the_frame(web_client, path):
 def test_every_message_keeps_the_frame(case, web_client, seam, monkeypatch):
     shown = render_error_page(case, web_client, seam, monkeypatch)
     page = Page(shown.address, shown.response.text, shown.signed_in, web_ready=shown.web_ready, message=True)
-    assert site_frame.drawn(page) and [f for rule in FRAME for f in rule(page)] == []
+    assert (site_frame.board if page.signed_in else site_frame.drawn)(page) and [f for rule in FRAME for f in rule(page)] == []
 
 
 def test_the_signed_in_pages_keep_their_own_frame(client):

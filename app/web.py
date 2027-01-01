@@ -5385,7 +5385,7 @@ async def goal_status_page(request: Request) -> Response:
         return message(request, "Not changed", GOAL_ERROR_WORDS[("too_many_goals", None)], status_code=400)
     if failed(result):
         return message(request, "Not changed", "That goal was not changed.",
-                       "Go back to Goals and use Hit, Drop or Reopen.", status_code=400)
+                       "Go back to Goals and use I reached it, Drop it or Reopen.", status_code=400)
     return redirect(saved_address(status, result))
 
 

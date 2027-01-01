@@ -1,5 +1,8 @@
-{% extends "site/base.html" %}{% set paint = "snack" %}
+{# Every message the web sends (web.message), in the frame of whoever reads it: the public pages' with its painting, or the signed-in
+   pages'. Nothing runs on the page of an account that is going (home_only). #}
+{% extends "site/base.html" if not signed_in else "signed_in.html" %}{% set paint = "snack" %}
 {% block title %}{{ title }} · Spotter{% endblock %}
+{% block scripts %}{% if not home_only %}{{ super() }}{% endif %}{% endblock %}
 {% block main %}
 <div class="card">
   <h1 class="title">{{ title }}</h1>

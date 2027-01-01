@@ -1,4 +1,4 @@
-"""The public pages (PAGES), and the frame that sign-in, the choices, the policies and every message share with them
+"""The public pages (PAGES), and the frame that sign-in, the choices, the policies and the messages to a person signed out share with them
 (templates/site, static/site). The signed-in pages have a frame and a sheet of their own: signed_in.html and static/site/signed-in.css.
 
 What a page says and does lives in its template, the views in web.py, and how each app adds Spotter in site_apps.py. Here: the

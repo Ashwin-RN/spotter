@@ -53,7 +53,7 @@
 .path svg { width: var(--pic); height: 84px; fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; } .path li + li::before { content: ""; position: absolute; top: 41px; height: 2px; background: #5b6270; left: calc(-100% - var(--gap) + var(--pic) + 14px); width: calc(100% + var(--gap) - var(--pic) - 28px); }
 .path > p { margin-top: 36px; color: var(--ink-2); }
 
-.sub { color: var(--ink-2); font-size: 16px; } :is(.do, .sub) a:not(.btn) { max-width: 100%; overflow-wrap: anywhere; color: var(--ink); text-underline-offset: 4px; display: inline-block; padding: 11px 0; margin: -11px 0; }
+.sub { color: var(--ink-2); font-size: 16px; } :is(.do, .sub) a:not(.btn) { max-width: 100%; overflow-wrap: anywhere; color: var(--ink); text-underline-offset: 4px; padding: 11px 0; }
 .next { display: grid; gap: 18px; justify-items: start; } .foot { margin-top: 0; } .foot a[aria-current] { color: var(--ink); } .foot small { font-size: 14px; }
 
 /* An app's steps, with pictures of its screens where there are some: its name and the address stay in view while they go by. */

@@ -2,7 +2,7 @@
 
 Written 29 December 2026, from the code. Change this page in the same commit as a public page.
 
-The public pages are what anybody can read without signing in, with sign-in, the consent choices a new person makes and every message in the same frame. They have a look of their own: black, two typefaces, painted pictures. The 4 pages behind the tabs share the black and one of the typefaces, Bebas Neue, from a style sheet of their own. The rest behind sign-in keep the older look: see `docs/pages.md`.
+The public pages are what anybody can read without signing in. Sign-in, the consent choices a new person makes, and the messages to a person who is signed out stand in the same frame. They have a look of their own: black, 2 typefaces, painted pictures. Every page behind sign-in shares the black and 1 of the typefaces, Bebas Neue, from a style sheet of its own: see `docs/pages.md`.
 
 ## The bar and the first load
 

@@ -1,10 +1,10 @@
-/* Sign in, Your choices, the 3 policies and every message, on class names of their own. Read after pages.css. Nothing moves here. */
+/* Sign in, Your choices, the 3 policies and the messages to a person signed out, on class names of their own. Read after pages.css. Nothing moves here. */
 .page { position: relative; isolation: isolate; padding: 96px var(--edge) clamp(56px, 10svh, 110px); }
 .page h1 { font-size: clamp(44px, min(6.4vw, 13svh), 112px); } .page .lede { margin-top: 16px; color: var(--ink-2); }
 .card { display: grid; gap: 20px; justify-items: start; } .card > *, .stack > * { max-width: 100%; }
 .stack { display: grid; gap: 22px; justify-items: start; } .form-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
 .small, .muted { color: var(--ink-2); font-size: 16px; line-height: 1.5; max-width: 62ch; text-wrap: pretty; } .muted { font-size: 18px; }
-.plain-link { color: var(--ink); text-underline-offset: 4px; display: inline-block; padding: 11px 0; margin: -11px 0; } .page p { text-wrap: pretty; overflow-wrap: break-word; }
+.plain-link { color: var(--ink); text-underline-offset: 4px; padding: 11px 0; } .page p { text-wrap: pretty; overflow-wrap: break-word; }
 .page button, .button { display: inline-flex; align-items: center; justify-content: center; min-height: 56px; padding: 0 28px; border-radius: 8px; text-decoration: none; }
 .page :is(.primary, .secondary) { background: #20252f; box-shadow: inset 0 0 0 1px #434a58; } .page :is(.primary, .secondary):hover { background: #2b313d; }
 .action { color: var(--ink); display: inline-flex; align-items: center; min-height: 44px; text-underline-offset: 4px; } .is-danger, div.error p { color: #ff8b9d; } div.error { border-left: 3px solid #ff8b9d; padding: 4px 0 4px 16px; font-weight: 560; }

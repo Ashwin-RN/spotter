@@ -73,6 +73,8 @@ The other signed-in pages keep the look they had. No migration, no new package.
 
 ## Changed since
 
+**1 January 2027, messages.** A page that is missing, a save that is refused and every other message stand in this frame for a person who is signed in, as 1 panel with the 4 tabs. Signed out, and after a crash, a message keeps the public pages' frame and its painting. The owner's.
+
 **30 December 2026, the graphs.** A line over days is 1 plain line, on Today, Progress and Goals, as on the cards in a chat. The 3 blocks of colour under it are gone. The dots, the goal, the plan, the words and what was going on stand where they stood.
 
 **30 December 2026, no red on a figure.** What is past a goal to stay under is cut into stripes that show the panel, and keeps the colour its part has: the area's, or gold for a picked meal. The words say how far over. Red is only an error, or a delete.

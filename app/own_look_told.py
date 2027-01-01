@@ -72,8 +72,8 @@ FOR = {
     "band": "across the top", "margin": "a line down the side", "corner": "beside a name", "runner": "on the day's bar, where the day stands",
 }
 
-EXAMPLE = {"colours": {"ground": "#f4ecd8", "panel": "#efe5cd", "ink": "#1d2a44", "soft": "#4a566d", "mine": "#1f3a8a", "before": "#7f93bd", "track": "#e2d8bd",
-                       "goal": "#66490f"}, "letters": "serif", "style": {"answer": {"size": 46}}}  # it passes
+EXAMPLE = {"colours": {"ground": "#0d1b2a", "panel": "#14263a", "ink": "#eef4f8", "soft": "#a9bccb", "mine": "#2ec4b6", "before": "#3c6180", "track": "#2a3f56",
+                       "goal": "#f1e8d2"}, "letters": "serif", "style": {"answer": {"size": 46}}}  # it passes
 
 
 def page() -> str:

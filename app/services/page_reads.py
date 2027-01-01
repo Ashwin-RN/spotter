@@ -1790,7 +1790,7 @@ def noted(text: str, note: str | None) -> str:
 
 
 def _food_line(m: _Moment, e: dict) -> str:
-    amount = f"{formatting.show(e['servings'], 'servings')} servings" if e["servings"] is not None else (
+    amount = _noun(formatting.show(e["servings"], "servings"), "servings") if e["servings"] is not None else (
         m.number(e["grams"], "grams") if e["grams"] is not None else e["portion"])
     guess = " estimated" if e["macros_estimated"] else ""
     macros = [f"{word} {m.number(e[key], 'grams')}{guess}" for key, word in
