@@ -218,6 +218,7 @@ class _Moment:
         self.whole: review.Review | None = None  # the review a ready page starts with, for an answer that is too long
         self.led: review.Lead | None = None  # what a ready page starts with of what they work towards, once it does
         self.page = True  # whether a page is drawn, or, False, an assistant is answered (_gather)
+        self.by = "web"  # who a drawing is for: the person on their own page, or claude for a card, which goes out through a chat
         self.hints: list[str] = []  # what to send for what could not be shown, for an answer's note and no page
 
     def left_out(self, name: str) -> bool:
@@ -1971,20 +1972,23 @@ def _days_lead(m: _Moment, first: date, last: date) -> tuple[str, ...]:
 
 # ------------------------------------------------ private notes
 
-def _notes(m: _Moment, on: date | None, page: bool) -> Read:
-    """The person's own on their page, whatever they chose about sharing; to an assistant one line, the same always, with
-    nothing read."""
+def _notes(m: _Moment, on: date | None, page: bool) -> list[Read]:
+    """The person's own on their page, whatever they chose about sharing, and on a card in a chat only while they share them,
+    else no part of it; to an assistant one line, the same always, with nothing read. memory's own gate says who may see one."""
+    from app.services import memory
     name = "notes" if on is None else f"notes:{on.isoformat()}"
     if not page:
-        return _read(m, name, (NOTES_LINE,), said="Notes")
-    from app.services import memory
-    held = memory.own_notes(m.user.id, today=m.today, session=m.s) if memory.choices(m.s, m.user.id)["keep"] else None
+        return [_read(m, name, (NOTES_LINE,), said="Notes")]
+    closed = memory.gate(m.s, m.user.id, "read", m.by) is not None
+    if closed and m.by == "claude":
+        return []
+    held = None if closed else memory.own_notes(m.user.id, today=m.today, session=m.s)
     rows = [] if held is None else held["active"] if on is None else [
         n for part in ("active", "history") for n in held[part] if on.isoformat() in (n["for_date"], n["effective_on"])]
     if not rows:
-        return _read(m, name, (pieces.piece("notes").empty,), state="empty", said="Notes")
-    return _read(m, name, entries=[{"text": n["text"], "heading": None, "date": n["for_date"] or n["effective_on"],
-                                    "kind": "note", "id": n["id"], "revision": n["revision"]} for n in rows], said="Notes")
+        return [_read(m, name, (pieces.piece("notes").empty,), state="empty", said="Notes")]
+    return [_read(m, name, entries=[{"text": n["text"], "heading": None, "date": n["for_date"] or n["effective_on"],
+                                     "kind": "note", "id": n["id"], "revision": n["revision"]} for n in rows], said="Notes")]
 
 
 # ------------------------------------------------ what the person said of a day
@@ -2945,7 +2949,7 @@ def _wanted(m: _Moment, want: Want, page: bool) -> list[Read]:
     name = pieces.link_name(replace(want, day=None))
     on = want.day or (m.ask.on[0] if m.ask.on and m.ask.on[0] == m.ask.on[1] and pieces._has_day(want.name) else None)
     if want.name == "notes":
-        return [_notes(m, on, page)]
+        return _notes(m, on, page)
     if want.name == "days-said":
         return [_days_said(m, on)]
     if want.name == "events":
@@ -3320,6 +3324,7 @@ def shown(user_id: int, ask: Ask, *, card: bool = False, today: date | None = No
     """card: with what only a card has. today: the day its answer had."""
     def work(s, user, today):
         m = _Moment(s, user, ask, today)
+        m.by = "claude" if card else "web"
         title, lead, drawings = _drawn(m, True)
         own = replace(ask, over=None)
         own_first = m.period(own)[0] if ask.over is not None and pieces.period(own) is None else None
