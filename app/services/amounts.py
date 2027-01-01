@@ -385,16 +385,21 @@ def _first(s, row, told: Iterable[Told], count: float | None, like: tuple[FoodLo
     return _write(s, row, told, count, None, made_of is not None) if told else (Wrote([], [], []), None)
 
 
-def moved(s, row, was: float, now: float, every: bool) -> tuple[dict[int, dict | None] | None, dict | None]:
-    """{the id of each figure of an entry: what it says for now of what there was, or None where it stays}. One that is still what 1 of
-    it holds is worked out from that again. An estimate, or with every each other one, goes by how much the count moved. Any other was
-    said of what there was, so it stays."""
+def _of_all_of_it(row, amount: Amount) -> bool:
+    """Whether the person stated a figure of the whole of a food, as no label and no serving of it has one."""
+    return isinstance(row, FoodLog) and amount.source == SAID_SO and amount.said_per is None
+
+
+def moved(s, row, was: float, now: float) -> tuple[dict[int, dict | None] | None, dict | None]:
+    """{the id of each figure of an entry: what it says for now of what there was, or None where it stays}. What the
+    person stated of the whole of what there was stays. Each other one goes by itself, whatever else the entry says: one that is still
+    what 1 of it holds is worked out from that again, and any other by how much the count moved."""
     made_of, roots, out = _made_of(s, row), things.roots(s, row.user_id), {}
     one_holds = {} if made_of is None else {roots[one.thing_id]: one.value for one in made_of[0] if one.value is not None}
     for amount in (amount for amount in amounts_of(s, [row])[row.id] if amount.value is not None):
         one = one_holds.get(roots[amount.thing_id])
         again = one is not None and isclose(one * was, amount.value)
-        if not again and not (was and (every or amount.source in ESTIMATED)):
+        if _of_all_of_it(row, amount) or not (again or was):
             out[amount.id] = None
             continue
         held = Decimal(str(one)) if again else Decimal(str(amount.value)) / Decimal(str(was))

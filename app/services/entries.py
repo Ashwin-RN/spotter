@@ -1006,7 +1006,7 @@ def _new_amount(e: Edit, of: tuple | None, sent_as: list[str], numbers: set) -> 
     if amount == getattr(row, field):
         return None
     values, stays, errors = food.reworked(e.s, row, amount)
-    e.moves, err = amounts.moved(e.s, row, getattr(row, field), amount, not food.by_its_food(e.s, row))
+    e.moves, err = amounts.moved(e.s, row, getattr(row, field), amount)
     errors += [err] if err else []
     if errors:
         return rules.combine(errors)
@@ -1104,7 +1104,7 @@ def _of_food(e: Edit) -> dict | None:
 def _of_taken(e: Edit) -> dict | None:
     """What it holds goes by the count."""
     if e.new.get("count", e.row.value) != e.row.value:
-        e.moves, err = amounts.moved(e.s, e.row, e.row.value, e.new["count"], True)
+        e.moves, err = amounts.moved(e.s, e.row, e.row.value, e.new["count"])
         if err:
             return err
     return _planned(e)
