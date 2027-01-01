@@ -379,7 +379,7 @@ def handed_to_home(client, monkeypatch) -> dict:
 def test_the_two_start_time_counts_equal_their_sources(client, monkeypatch):
     cases = json.loads(CASES.read_text(encoding="utf-8"))
     assert isinstance(cases, list) and cases
-    assert web.function_count() == OFFERED == 20
+    assert web.function_count() == OFFERED == 21
     assert web.EVAL_CASES == len(cases) == web.eval_case_count()
     # Read once at start: a render reads neither again.
     def read_again(*args):

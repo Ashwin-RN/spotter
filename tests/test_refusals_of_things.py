@@ -1,6 +1,6 @@
 """What an assistant is told when what it sent of a thing or an amount cannot be kept: which field of its call is wrong, that nothing
 was saved, and what to do next. Every name and figure is made up."""
-from datetime import timedelta
+from datetime import datetime, time, timedelta, timezone
 
 import pytest
 
@@ -158,6 +158,7 @@ REFUSALS = {
 
 @pytest.mark.parametrize("send, message, fix", REFUSALS.values(), ids=REFUSALS)
 def test_a_refusal_names_the_field_of_the_call_and_says_nothing_was_saved(s, me, monkeypatch, send, message, fix):  # noqa: F811
+    monkeypatch.setattr(db, "utcnow", lambda: datetime.combine(TODAY, time(12), timezone.utc))  # a day 12 months back is said with its year
     asked = (s, me, monkeypatch) if send in (past_the_most_things, past_the_most_names) else (s, me)
     out, err = send(*asked)
     assert out is None and (err["message"], err["fix"]) == (message, fix)

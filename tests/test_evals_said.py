@@ -214,14 +214,17 @@ def said(today, n, year=False):
 
 
 def stretch(today, first, last):
-    """Two days as a range: the month once when both are in it."""
+    """Two days as a range: the month once when both are in it, the year once, or at both ends when they are in two."""
     one, other = (today - dt.timedelta(days=n) for n in (first, last))
-    return f"{one.day if one.month == other.month else said(today, first)} to {said(today, last)}"
+    apart = one.year != other.year
+    start = f"{one.day}" if (one.month, one.year) == (other.month, other.year) else f"{one.day} {one:%b}"
+    return (start + (f" {one.year}" if apart else "") + f" to {other.day} {other:%b}"
+            + (f" {other.year}" if apart or other.year != today.year else ""))
 
 
 def test_before_and_after_the_flu_with_their_days_and_no_cause(asked):
     user_id, today, verdict, answer = asked("figures_flu")
-    d = lambda n: said(today, n)  # noqa: E731
+    d = lambda n: said(today, n, year=(today - dt.timedelta(days=n)).year != today.year)  # noqa: E731 - as Spotter says a day
     spotters = answer("bench around flu")
     # The constants and Spotter agree, each by its own sum, and the record has 28 days each side.
     (before, after), (last, first) = figures.flu_figures()[:2]

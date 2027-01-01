@@ -1487,8 +1487,8 @@ def test_every_function_on_everyone_s_list_is_some_case_s_must():
     core = [c for c in cases if c.get("core") is True]
     # log-and-guide.md N9: guide_how_food and log_plank_minutes join the core, so guide and log are each a must there.
     # routines-and-programs.md C5c (pick 19): program_saved joins it, so save_program is a must there.
-    # 2026-12-15: five core cases deleted (the owner's yes), guide_how_measure added
-    assert len(core) == 102 and everyone - {name for c in core for name in c["calls"]["must"]} == set()
+    # 2026-12-15: five core cases deleted (the owner's yes), guide_how_measure added; 2027-01-01: look_bigger_rounder, set_look's
+    assert len(core) == 103 and everyone - {name for c in core for name in c["calls"]["must"]} == set()
     # log-and-guide.md L6: the five are no longer registered, but a tag may name one as the routed name of log's kind
     # (the judge reads a log call as its kind's function too).
     named = {name for c in cases for key in ("must", "may", "must_not") for name in c["calls"][key]}

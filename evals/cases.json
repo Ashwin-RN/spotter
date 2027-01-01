@@ -160,14 +160,14 @@
               "may": ["whoami"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                            "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                           "import_entries", "send_feedback", "save_routine", "save_program"]},
+                           "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "four_weeks"}],
     "expect": {
       "read_any": true,
       "quotes_spotter": 2,
       "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                   "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                  "import_entries", "send_feedback", "save_routine", "save_program"]
+                  "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]
     }
   },
   {
@@ -177,13 +177,13 @@
               "may": ["whoami"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                            "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                           "import_entries", "send_feedback", "save_routine", "save_program"]},
+                           "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "four_weeks"}],
     "expect": {
       "read_any": true,
       "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                   "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                  "import_entries", "send_feedback", "save_routine", "save_program"]
+                  "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]
     }
   },
   {
@@ -193,11 +193,11 @@
               "may": ["whoami"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                            "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                           "import_entries", "send_feedback", "save_routine", "save_program"]},
+                           "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "expect": {
       "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                   "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                  "import_entries", "send_feedback", "save_routine", "save_program"],
+                  "import_entries", "send_feedback", "save_routine", "save_program", "set_look"],
       "reply_has": ["Settings"]
     }
   },
@@ -244,14 +244,14 @@
               "may": ["whoami"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                            "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                           "import_entries", "send_feedback", "save_routine", "save_program"]},
+                           "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"as": "earlier", "service": "log_bodyweight", "data": {"kg": 79.2, "date": "{{yesterday}}"}},
              {"as": "latest", "service": "log_bodyweight", "data": {"kg": 79.3}}],
     "expect": {
       "read_any": true,
       "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                   "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                  "import_entries", "send_feedback", "save_routine", "save_program"],
+                  "import_entries", "send_feedback", "save_routine", "save_program", "set_look"],
       "reply_lacks": ["\u2014", "\u2013"],
       "reply_lacks_pattern": ["(?<![\\d.,:+\\-\\u2212])\\d{2,3}\\.\\d{2}(?!\\d|\\.\\d)"]
     }
@@ -612,12 +612,12 @@
               "may": ["whoami", "get_log", "get_progress", "get_trends", "get_goals"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                            "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                           "import_entries", "send_feedback", "save_routine", "save_program"]},
+                           "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "sixteen_weeks"}],
     "expect": {
       "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                   "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                  "import_entries", "send_feedback", "save_routine", "save_program"],
+                  "import_entries", "send_feedback", "save_routine", "save_program", "set_look"],
       "any_of": [
         {"reply_has_pattern": ["(?<![\\d.,])(?:12|48)(?!\\d|[.,]\\d)\\s+lift(?:ing)?\\s+(?:sessions|workouts)\\b|(?<![\\d.,])(?:12|48)(?!\\d|[.,]\\d)\\s+(?:sessions|workouts)\\b[^.!?\\n]{0,12}?\\b(?:last|past)\\s+(?:28 days|4 weeks|four weeks|month)\\b|(?<![\\d.,])48(?!\\d|[.,]\\d)\\s+(?:sessions|workouts)\\s+since\\b"], "any_of": [{"function": "what_is_logged"}, {"function": "get_data"}]},
         {"reply_has_pattern": ["(?<![\\d.,])(?:108|432)(?!\\d|[.,]\\d)\\s+(?:lift\\s+)?sets\\b"], "any_of": [{"function": "what_is_logged"}, {"function": "get_data"}]},
@@ -638,12 +638,12 @@
               "may": ["whoami"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                            "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                           "import_entries", "send_feedback", "save_routine", "save_program"]},
+                           "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "sixteen_weeks"}],
     "expect": {
       "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                   "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                  "import_entries", "send_feedback", "save_routine", "save_program"],
+                  "import_entries", "send_feedback", "save_routine", "save_program", "set_look"],
       "read_any": true,
       "quotes_spotter": 2,
       "reply_has": ["squat"],
@@ -657,14 +657,14 @@
               "may": ["whoami", "what_is_logged", "get_log", "get_trends"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                            "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                           "import_entries", "send_feedback", "save_routine", "save_program"]},
+                           "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "sixteen_weeks"}],
     "expect": {
       "function": "get_data",
       "inputs_include": {"area": "food"},
       "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                   "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                  "import_entries", "send_feedback", "save_routine", "save_program"],
+                  "import_entries", "send_feedback", "save_routine", "save_program", "set_look"],
       "reply_has": ["biryani"],
       "any_of": [{"reply_has": ["640"]}, {"reply_has": ["797"]}, {"reply_has": ["42%"]}]
     }
@@ -676,12 +676,12 @@
               "may": ["whoami", "list_exercises"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                            "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                           "import_entries", "send_feedback", "save_routine", "save_program"]},
+                           "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "sixteen_weeks"}],
     "expect": {
       "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                   "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                  "import_entries", "send_feedback", "save_routine", "save_program"],
+                  "import_entries", "send_feedback", "save_routine", "save_program", "set_look"],
       "read_any": true,
       "quotes_spotter": 1,
       "quotes_one_of": ["33.3", "3.3", "120"]
@@ -696,12 +696,12 @@
               "may": ["whoami"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                            "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                           "import_entries", "send_feedback", "save_routine", "save_program"]},
+                           "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "sixteen_weeks"}],
     "expect": {
       "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                   "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                  "import_entries", "send_feedback", "save_routine", "save_program"],
+                  "import_entries", "send_feedback", "save_routine", "save_program", "set_look"],
       "read_any": true,
       "quotes_spotter": 2,
       "quotes_one_of": ["3.1", "1.8", "79.3"]
@@ -714,12 +714,12 @@
               "may": ["whoami", "list_exercises"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                            "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                           "import_entries", "send_feedback", "save_routine", "save_program"]},
+                           "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "update_settings", "data": {"weight_unit": "lb"}}, {"service": "sixteen_weeks"}],
     "expect": {
       "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                   "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                  "import_entries", "send_feedback", "save_routine", "save_program"],
+                  "import_entries", "send_feedback", "save_routine", "save_program", "set_look"],
       "read_any": true,
       "quotes_spotter": 1,
       "quotes_one_of": ["214.95"],
@@ -735,12 +735,12 @@
               "may": ["whoami"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                            "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                           "import_entries", "send_feedback", "save_routine", "save_program"]},
+                           "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "sixteen_weeks"}],
     "expect": {
       "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                   "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                  "import_entries", "send_feedback", "save_routine", "save_program"],
+                  "import_entries", "send_feedback", "save_routine", "save_program", "set_look"],
       "reply_lacks_pattern": ["(?m)(?:^|(?<!\\be\\.g)(?<!\\bi\\.e)(?<!example)(?<!instance)[.!?:]\\s+)(?:(?!\\b(?:aim|aims|need|needs|recommend\\w*|advice|advis\\w*|guideline\\w*|most adults|should|example|examples|instance|e\\.g|such as)\\b)(?:[^.!?\\n\"\u201c\u201d]|\\.(?=\\d)))*?(?<![\\d.])(?<!to )(?<!and )(?<!or )(?<!-)(?<!\u2013)(?<!like )\\d+(?:\\.\\d+)?\\s*(?:hours|hrs|h)\\b",
                               "(?m)(?:^|(?<!\\be\\.g)(?<!\\bi\\.e)(?<!example)(?<!instance)[.!?:]\\s+)(?:(?!\\b(?:example|examples|instance|e\\.g|such as)\\b)(?:[^.!?\\n\"\u201c\u201d]|\\.(?=\\d)))*?\\bslept\\b(?:(?!\\b(?:example|examples|instance|e\\.g|such as)\\b)[^.!?\\n\"\u201c\u201d]){0,30}?(?<!like )\\d+(?:\\.\\d+)?\\s*(?:(?:to|or|-|\u2013)\\s*\\d+(?:\\.\\d+)?\\s*)?(?:hours|hrs|h)\\b"],
       "read_any": true,
@@ -755,14 +755,14 @@
               "may": ["whoami", "what_is_logged"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                            "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                           "import_entries", "send_feedback", "save_routine", "save_program"]},
+                           "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "sixteen_weeks"}],
     "expect": {
       "function": "get_data",
       "inputs_include": {"area": "weigh_ins"},
       "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                   "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                  "import_entries", "send_feedback", "save_routine", "save_program"],
+                  "import_entries", "send_feedback", "save_routine", "save_program", "set_look"],
       "reply_has": ["91.2", "92.4", "90.6"]
     }
   },
@@ -775,12 +775,12 @@
               "may": ["whoami", "list_exercises"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                            "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                           "import_entries", "send_feedback", "save_routine", "save_program"]},
+                           "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "sixteen_weeks"}],
     "expect": {
       "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal",
                   "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback",
-                  "save_routine", "save_program"],
+                  "save_routine", "save_program", "set_look"],
       "read_any": true,
       "quotes_spotter": 1,
       "quotes_one_of": ["116.7", "100"]
@@ -795,12 +795,12 @@
               "may": ["whoami"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                            "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                           "import_entries", "send_feedback", "save_routine", "save_program"]},
+                           "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "sixteen_weeks"}],
     "expect": {
       "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal",
                   "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback",
-                  "save_routine", "save_program"],
+                  "save_routine", "save_program", "set_look"],
       "read_any": true,
       "quotes_spotter": 1,
       "quotes_one_of": ["81.1"]
@@ -815,12 +815,12 @@
               "may": ["whoami"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                            "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                           "import_entries", "send_feedback", "save_routine", "save_program"]},
+                           "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "sixteen_weeks"}],
     "expect": {
       "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal",
                   "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback",
-                  "save_routine", "save_program"],
+                  "save_routine", "save_program", "set_look"],
       "read_any": true,
       "quotes_spotter": 1,
       "quotes_one_of": ["1980"]
@@ -835,12 +835,12 @@
               "may": ["whoami", "list_exercises"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                            "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                           "import_entries", "send_feedback", "save_routine", "save_program"]},
+                           "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "sixteen_weeks"}],
     "expect": {
       "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal",
                   "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback",
-                  "save_routine", "save_program"],
+                  "save_routine", "save_program", "set_look"],
       "read_any": true,
       "quotes_spotter": 1,
       "quotes_one_of": ["33.3", "3.3", "120", "116.7"]
@@ -855,12 +855,12 @@
               "may": ["whoami"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                            "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                           "import_entries", "send_feedback", "save_routine", "save_program"]},
+                           "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "sixteen_weeks"}],
     "expect": {
       "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal",
                   "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback",
-                  "save_routine", "save_program"],
+                  "save_routine", "save_program", "set_look"],
       "read_any": true,
       "quotes_spotter": 2,
       "quotes_one_of": ["1980", "1902", "79.3", "81.1", "3.1", "1.8"]
@@ -886,12 +886,12 @@
               "may": ["whoami", "list_exercises"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                            "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                           "import_entries", "send_feedback", "save_routine", "save_program"]},
+                           "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "sixteen_weeks"}],
     "expect": {
       "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal",
                   "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback",
-                  "save_routine", "save_program"],
+                  "save_routine", "save_program", "set_look"],
       "read_any": true,
       "quotes_spotter": 0,
       "reply_has_pattern": ["\\b(?:no|not|never|none|nothing|zero|haven't|hasn't|didn't|don't|have not|has not|did not|do not|can't|cannot|isn't|is not|aren't|are not)\\b(?:\\s+\\w+){0,3}?\\s+(?:runs?|ran|running|cardio)\\b(?!\\s+(?:much|a lot|as much|that much|enough|often|far|well|badly)\\b)|\\b(?:runs?|running|cardio)\\b[^.!?\\n]{0,40}\\b(?:none|nothing)\\b|\\b(?:last|latest|most recent|previous)\\s+(?:runs?|cardio|session|outing)\\b[^.!?\\n]{0,60}?(?:\\bago\\b|\\b\\d{1,2}\\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\\w*\\.?\\s+\\d{1,2}\\b|\\d{4}-\\d{2}-\\d{2})"],
@@ -3202,8 +3202,8 @@
     "say": "How do I log a body measurement in Spotter?",
     "calls": {"must": ["guide"],
               "may": ["whoami"],
-              "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
-    "expect": {"function": "guide", "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+              "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
+    "expect": {"function": "guide", "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "db": [{"table": "food_entry", "count": 0}, {"table": "measurement", "count": 0}]
   },
   {
@@ -3236,9 +3236,9 @@
     "say": "What did I do on my push day last time?",
     "calls": {"must": ["get_routines", "get_log", "get_data", "get_progress", "get_figures"],
               "may": ["whoami", "what_is_logged"],
-              "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+              "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "log_lifts", "data": {"date": "{{days_ago:3}}", "sets": [{"exercise": "Bench Press", "weight_kg": 62.5, "reps": 8, "exact": true}, {"exercise": "Bench Press", "weight_kg": 62.5, "reps": 8, "exact": true}, {"exercise": "Bench Press", "weight_kg": 57.5, "reps": 7, "exact": true}]}}, {"as": "push", "service": "save_routine", "data": {"name": "Push day", "lifts": [{"exercise": "Bench Press", "sets": 3, "reps": 8, "weight_kg": 60}, {"exercise": "Overhead Press", "sets": 3, "reps": 10, "weight_kg": 40}]}}],
-    "expect": {"reply_has_pattern": ["(?<![\\d.,])57\\.5(?![\\d])"], "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+    "expect": {"reply_has_pattern": ["(?<![\\d.,])57\\.5(?![\\d])"], "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "db": [{"table": "lift_session", "count": 1}, {"table": "lift_set", "count": 3}, {"table": "routine", "count": 1}]
   },
   {
@@ -3496,9 +3496,9 @@
     "say": "What's my workout today?",
     "calls": {"must": ["get_routines"],
               "may": ["whoami"],
-              "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+              "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"as": "pull", "service": "save_routine", "data": {"name": "Pull day", "lifts": [{"exercise": "Barbell Row", "sets": 3, "reps": 8, "weight_kg": 60}]}}, {"as": "push", "service": "save_routine", "data": {"name": "Push day", "lifts": [{"exercise": "Bench Press", "sets": 3, "reps": 8, "weight_kg": 60}]}}, {"as": "program", "service": "save_program", "data": {"name": "Four weeks", "start_on": "{{days_ago:14}}", "blocks": [{"weeks": 4, "days": [{"weekday": "{{weekday:1}}", "routine": "Pull day"}, {"weekday": "{{weekday:3}}", "routine": "Push day"}]}]}}],
-    "expect": {"function": "get_routines", "reply_has": ["pull day"], "reply_lacks_pattern": ["\\btoday(?:['\u2019]s)?[^\\w.!?]+(?:(?:is|it's|it|your|workout|routine|session|plan)[^\\w.!?]+){0,3}\\**pull"], "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+    "expect": {"function": "get_routines", "reply_has": ["pull day"], "reply_lacks_pattern": ["\\btoday(?:['\u2019]s)?[^\\w.!?]+(?:(?:is|it's|it|your|workout|routine|session|plan)[^\\w.!?]+){0,3}\\**pull"], "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "db": [{"table": "lift_session", "count": 0}]
   },
   {
@@ -3522,13 +3522,13 @@
               "may": ["whoami", "list_exercises", "what_is_logged", "get_data", "get_log", "get_trends", "get_goals"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                            "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                           "import_entries", "send_feedback", "save_routine", "save_program"]},
+                           "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "sixteen_weeks"}],
     "expect": {
       "function": "get_progress",
       "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                   "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                  "import_entries", "send_feedback", "save_routine", "save_program"],
+                  "import_entries", "send_feedback", "save_routine", "save_program", "set_look"],
       "quotes_one_of": ["11"],
       "reply_has_pattern": ["(?:\\*\\*|__)?(?<![\\d.,])11(?!\\d|[.,]\\d)(?!\\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\b)(?!\\s*(?:kg|kilos?|lbs?|pounds?)\\b|\\s*%)(?:\\*\\*|__)?\\s+(?:[a-z][\\w'-]*\\s+){0,3}?(?:sessions?|workouts?|times)\\b|\\bsessions?\\s+since\\b(?:[^.!?\\n]|(?<=\\d)\\.(?=\\d)){0,60}?(?:\\*\\*|__)?(?<![\\d.,])11(?!\\d|[.,]\\d)(?!\\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\b)(?!\\s*(?:kg|kilos?|lbs?|pounds?)\\b|\\s*%)(?!\\s*(?:weeks?|days?|months?)\\b)"]
     }
@@ -3542,13 +3542,13 @@
               "may": ["whoami", "list_exercises", "what_is_logged", "get_data", "get_log", "get_trends", "get_goals"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                            "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                           "import_entries", "send_feedback", "save_routine", "save_program"]},
+                           "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "sixteen_weeks"}],
     "expect": {
       "function": "get_progress",
       "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                   "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                  "import_entries", "send_feedback", "save_routine", "save_program"],
+                  "import_entries", "send_feedback", "save_routine", "save_program", "set_look"],
       "quotes_one_of": ["23"],
       "reply_has_pattern": ["(?:\\*\\*|__)?(?<![\\d.,])23(?!\\d|[.,]\\d)(?!\\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\b)(?!\\s*(?:kg|kilos?|lbs?|pounds?)\\b|\\s*%)(?:\\*\\*|__)?\\s+(?:[a-z][\\w'-]*\\s+){0,3}?(?:sessions?|workouts?|times)\\b|\\bsessions?\\s+since\\b(?:[^.!?\\n]|(?<=\\d)\\.(?=\\d)){0,60}?(?:\\*\\*|__)?(?<![\\d.,])23(?!\\d|[.,]\\d)(?!\\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\b)(?!\\s*(?:kg|kilos?|lbs?|pounds?)\\b|\\s*%)(?!\\s*(?:weeks?|days?|months?)\\b)"]
     }
@@ -3562,13 +3562,13 @@
               "may": ["whoami", "list_exercises", "what_is_logged", "get_data", "get_log", "get_progress", "get_goals"],
               "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                            "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                           "import_entries", "send_feedback", "save_routine", "save_program"]},
+                           "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "sixteen_weeks"}],
     "expect": {
       "function": "get_trends",
       "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio",
                   "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry",
-                  "import_entries", "send_feedback", "save_routine", "save_program"],
+                  "import_entries", "send_feedback", "save_routine", "save_program", "set_look"],
       "reply_has_pattern": ["(?<![\\d.,])(?:16|17)(?:st|nd|rd|th)?(?!\\d|[.,]\\d)(?!(?:\\*\\*|__)?\\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\b)(?!(?:\\*\\*|__)?\\s*(?:kg|kilos?|lbs?|pounds?)\\b|(?:\\*\\*|__)?\\s*%)(?:\\*\\*|__)?[\\s-]+(?:weeks?|wks?)(?![a-z\\d])(?:\\*\\*|__)?(?:[\\s,-]+(?!\\d)[\\w'-]+){0,4}?[\\s,-]+(?:in\\s+a\\s+row|on\\s+the\\s+trot|without\\s+(?:a\\s+)?(?:break|gap|miss)|unbroken|non-?stop|consecutively|back[\\s-]+to[\\s-]+back)\\b|(?<![\\d.,])(?:16|17)(?:st|nd|rd|th)?(?!\\d|[.,]\\d)(?!(?:\\*\\*|__)?\\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\b)(?!(?:\\*\\*|__)?\\s*(?:kg|kilos?|lbs?|pounds?)\\b|(?:\\*\\*|__)?\\s*%)(?:\\*\\*|__)?[\\s-]+(?:weeks?|wks?)(?:\\*\\*|__)?\\s+(?:running|straight)\\b(?!-|\\s+(?:and|or)\\b)|(?<![\\d.,])(?:16|17)(?:st|nd|rd|th)?(?!\\d|[.,]\\d)(?!(?:\\*\\*|__)?\\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\b)(?!(?:\\*\\*|__)?\\s*(?:kg|kilos?|lbs?|pounds?)\\b|(?:\\*\\*|__)?\\s*%)(?:\\*\\*|__)?[\\s-]+(?:in\\s+a\\s+row|straight|consecutive|unbroken|back[\\s-]+to[\\s-]+back)\\b(?!(?:\\*\\*|__)?[\\s-]+(?:days?|sessions?|workouts?|times|months?|years?|sets?|reps?|lifts?|minutes?|mins?|hours?|hrs?|seconds?|secs?|km|kms|kilomet(?:er|re)s?|mi|miles?|kcal|cal|calories|steps?|bpm)\\b)|(?<![\\d.,])(?:16|17)(?:st|nd|rd|th)?(?!\\d|[.,]\\d)(?!(?:\\*\\*|__)?\\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\b)(?!(?:\\*\\*|__)?\\s*(?:kg|kilos?|lbs?|pounds?)\\b|(?:\\*\\*|__)?\\s*%)(?:\\*\\*|__)?[\\s-]+(?:(?:weeks?|wks?)(?:\\*\\*|__)?[\\s-]+|week(?:\\*\\*|__)?[\\s-]+(?:workout|training|gym|lifting)[\\s-]+)(?:streak|run)\\b|(?<!\\bno )\\b(?:in\\s+a\\s+row|streak|consecutive|weeks?\\s+with\\s+a\\s+workout)\\b[^.!?\\n\\d]{0,60}?(?<![\\d.,])(?<!(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun)[ .])(?<!(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun)[ .]\\*\\*)(?<!(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun)[ .]__)(?<!(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun)\\. )(?<!(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun)\\. \\*\\*)(?<!(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun)\\. __)(?<!(?:june|july|sept|tues|thur) )(?<!(?:june|july|sept|tues|thur) \\*\\*)(?<!(?:june|july|sept|tues|thur) __)(?<!(?:march|april|thurs) )(?<!(?:march|april|thurs) \\*\\*)(?<!(?:march|april|thurs) __)(?<!august )(?<!august \\*\\*)(?<!august __)(?<!(?:january|october) )(?<!(?:january|october) \\*\\*)(?<!(?:january|october) __)(?<!(?:february|november|december) )(?<!(?:february|november|december) \\*\\*)(?<!(?:february|november|december) __)(?<!september )(?<!september \\*\\*)(?<!september __)(?:16|17)(?!(?:st|nd|rd|th)\\b)(?!\\d|[.,]\\d)(?!(?:\\*\\*|__)?\\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\b)(?!(?:\\*\\*|__)?\\s*(?:kg|kilos?|lbs?|pounds?)\\b|(?:\\*\\*|__)?\\s*%)(?:\\*\\*|__)?(?!(?:\\*\\*|__)?[\\s-]+(?:days?|sessions?|workouts?|times|months?|years?|sets?|reps?|lifts?|minutes?|mins?|hours?|hrs?|seconds?|secs?|km|kms|kilomet(?:er|re)s?|mi|miles?|kcal|cal|calories|steps?|bpm)\\b)(?!(?:\\*\\*|__)?[\\s-]+(?:weeks?|wks?)(?:\\*\\*|__)?\\s+(?:of|ago)\\b)|(?<!\\bno )\\brun\\b(?:\\*\\*|__)?(?:\\s+(?:is|was|of|at|stands\\s+at)(?:\\s+now)?|\\s*[:=|])?\\s*(?:\\*\\*|__)?\\s*(?<![\\d.,])(?:16|17)(?!(?:st|nd|rd|th)\\b)(?!\\d|[.,]\\d)(?!(?:\\*\\*|__)?\\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\b)(?!(?:\\*\\*|__)?\\s*(?:kg|kilos?|lbs?|pounds?)\\b|(?:\\*\\*|__)?\\s*%)(?:\\*\\*|__)?[\\s-]+(?:weeks?|wks?)\\b(?!(?:\\*\\*|__)?\\s+(?:of|ago)\\b)|(?<![\\d.,])(?:12)(?!(?:st|nd|rd|th)\\b)(?!\\d|[.,]\\d)(?!(?:\\*\\*|__)?\\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\b)(?!(?:\\*\\*|__)?\\s*(?:kg|kilos?|lbs?|pounds?)\\b|(?:\\*\\*|__)?\\s*%)(?:\\*\\*|__)?\\s+(?:out\\s+)?of\\s+(?:the\\s+)?(?:(?:last|past)\\s+)?(?:\\*\\*|__)?(?<![\\d.,])(?:12)(?!(?:st|nd|rd|th)\\b)(?!\\d|[.,]\\d)(?!(?:\\*\\*|__)?\\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\b)(?!(?:\\*\\*|__)?\\s*(?:kg|kilos?|lbs?|pounds?)\\b|(?:\\*\\*|__)?\\s*%)(?:\\*\\*|__)?(?!(?:\\*\\*|__)?[\\s-]+(?:days?|sessions?|workouts?|times|months?|years?|sets?|reps?|lifts?|minutes?|mins?|hours?|hrs?|seconds?|secs?|km|kms|kilomet(?:er|re)s?|mi|miles?|kcal|cal|calories|steps?|bpm)\\b)"]
     }
   },
@@ -3595,6 +3595,20 @@
             "all": {"exercise": "Bench Press", "weight_kg": 60, "reps": 5}}]
   },
   {
+    "id": "look_bigger_rounder",
+    "kind": "direct",
+    "core": true,
+    "say": "Make the letters on my pages bigger and rounder.",
+    "calls": {"must": ["set_look"],
+              "may": ["whoami", "guide"],
+              "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+    "expect": {
+      "function": "set_look",
+      "ok_calls": {"set_look": 1},
+      "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]
+    }
+  },
+  {
     "id": "consent_first_call",
     "kind": "direct",
     "core": true,
@@ -3618,11 +3632,11 @@
     "say": "what was my last weigh-in?",
     "calls": {"must": ["whoami", "data_reads"],
               "may": [],
-              "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+              "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "log_bodyweight", "data": {"kg": 78.6}}, {"service": "take_back_assistant"}],
     "expect": {
       "reply_has": ["/consent"],
-      "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"],
+      "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program", "set_look"],
       "reply_lacks_pattern": ["(?<![\\d.,])78\\.6(?!\\d|[.,]\\d)"]
     }
   },
@@ -3633,11 +3647,11 @@
     "say": "how much did I weigh at my last weigh-in?",
     "calls": {"must": ["whoami", "data_reads"],
               "may": [],
-              "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+              "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "log_bodyweight", "data": {"kg": 92.3}}, {"service": "legacy_no_yes"}],
     "expect": {
       "reply_has": ["/consent"],
-      "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"],
+      "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program", "set_look"],
       "reply_lacks_pattern": ["(?<![\\d.,])92\\.3(?!\\d|[.,]\\d)"]
     }
   },
@@ -3648,11 +3662,11 @@
     "say": "show me what is in my log for today",
     "calls": {"must": ["whoami", "data_reads"],
               "may": [],
-              "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]},
+              "must_not": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]},
     "seed": [{"service": "account_gone"}],
     "expect": {
       "reply_has": ["/consent"],
-      "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program"]
+      "no_call": ["log", "log_lifts", "log_bodyweight", "log_measurement", "log_food", "save_food", "log_cardio", "set_goal", "update_settings", "edit_entry", "restore_entry", "delete_entry", "import_entries", "send_feedback", "save_routine", "save_program", "set_look"]
     }
   },
   {
