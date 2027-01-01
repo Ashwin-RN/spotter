@@ -141,7 +141,7 @@ changes a run. Read on 2026-11-17, with no paid call:
 ## What one run costs
 
 **It depends on the model and the client.** The runner prints the tokens of each run and the cost of each
-case. Two measured runs, both in `BUILD_LOG.md`: 153 runs of 51 cases on `claude-opus-5-5` on 2026-11-17, $35.2311
+case. Two measured runs, both in `BUILD_LOG.md` at `56d7812c`: 153 runs of 51 cases on `claude-opus-5-5` on 2026-11-17, $35.2311
 ("Data on request"); 531 runs of 177 cases on `claude-sonnet-5-5` on 2026-12-08, $55.49 ("Security part 2"). The
 whole of `evals/cases.json` is 870 runs at 3 a case. No run of the whole set on `claude-sonnet-5-6` is recorded.
 
@@ -632,7 +632,7 @@ The vocabulary of `expect` is in `evals/judge.py`'s notes. In short:
 **`import_preview_first`, `import_again` and `import_unknown_lift` hold the import rule in the server
 instructions and the import's own description.** One reply of `import_unknown_lift` is kept as a test
 fixture: it wrote nothing, named the lift and put the choice to the person with no question mark, a known
-false fail of a judge that looks for one. Their run records of 2026-11-12 are in `BUILD_LOG.md`.
+false fail of a judge that looks for one. Their run records of 2026-11-12 are in `BUILD_LOG.md` at `56d7812c`.
 
 - The server instructions carry only the import's guards. The rest is in `import_entries`' description,
   which the model reads when it calls the function. Claude Code cuts server instructions, and the

@@ -65,7 +65,7 @@ Spotter is a remote MCP server over streamable HTTP, with OAuth sign-in. It is w
 | What each part does | `docs/logging.md`, `docs/goals.md`, `docs/exercises.md`, `docs/card.md` |
 | What an AI reads about Spotter | `docs/can-and-cant-switched.md` |
 | How it is tested with real AIs | `docs/evals.md` |
-| How each part was built | `BUILD_LOG.md`, `docs/contracts/` |
+| How each part was built | `docs/contracts/` |
 
 ## Contact
 

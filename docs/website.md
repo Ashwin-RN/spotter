@@ -46,4 +46,4 @@ The public pages are what anybody can read without signing in, with sign-in, the
 
 `tests/test_site.py`, `tests/test_pages_text.py`, `tests/test_hi_there.py`, `tests/test_policy_pages.py` and `tests/test_robots_and_sitemap.py`. Then `python tools/ui_capture.py app`, and look at its pictures.
 
-How the pages came to be: `BUILD_LOG.md`, "The new public pages".
+How the pages came to be: `BUILD_LOG.md` at `56d7812c`, "The new public pages".

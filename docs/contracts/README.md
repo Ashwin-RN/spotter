@@ -2,6 +2,8 @@
 
 A contract is what was agreed for one piece of work, written before it was built. It stays as a record: a later change adds a dated note at its top or its end, so read the notes first. Where a contract and the code disagree, the code is what runs.
 
+20 older contracts and the build log left the repo on 1 January 2027. Where a file names one, it is in git: `git show 56d7812c:docs/contracts/<name>.md`, or `56d7812c:BUILD_LOG.md`.
+
 Sorted on 28 December 2026. **Start here** names what to read first in an area; most jobs need nothing more.
 
 ## Website and being found
@@ -12,8 +14,6 @@ Sorted on 28 December 2026. **Start here** names what to read first in an area; 
 |---|---|
 | [icon-addresses](icon-addresses.md) | The icon at `/favicon.ico` and on the server's card |
 
-Read these only for how a thing came to be: [hi-there](hi-there.md). Each says at its top what took its place.
-
 ## The pages behind sign-in
 
 **Start here:** `docs/pages.md`.
@@ -23,8 +23,6 @@ Read these only for how a thing came to be: [hi-there](hi-there.md). Each says a
 | [drawn-chart-card](drawn-chart-card.md) | The body weight card and the chart card of a lift |
 | [time-frames](time-frames.md) | 1W, 1M, 3M, 1Y and All on those two charts |
 | [signed-in-look](signed-in-look.md) | The look of Today, Progress, Goals and Settings, and where the amounts are set |
-
-Read these only for how a thing came to be: [new-look-slice-1](new-look-slice-1.md), [stage-3](stage-3.md), [stage-6](stage-6.md). Each says at its top what took its place.
 
 ## Notes, and what goes along with an answer
 
@@ -37,7 +35,7 @@ Read these only for how a thing came to be: [new-look-slice-1](new-look-slice-1.
 | [first-chat](first-chat.md) | The 3 questions of a first chat, and what an answer starts with |
 | [first-time-set-up](first-time-set-up.md) | Every question Spotter may ask, missed targets, the next step |
 
-Read these only for how a thing came to be: [first-day](first-day.md), [context-pilot](context-pilot.md). Each says at its top what took its place.
+Read this only for how a thing came to be: [first-day](first-day.md). It says at its top what took its place.
 
 ## The record and the figures
 
@@ -54,8 +52,6 @@ Read these only for how a thing came to be: [first-day](first-day.md), [context-
 | [macros-and-asking](macros-and-asking.md) | Protein, carbs and fat, the portion asked first, saved meals |
 | [plateau-read](plateau-read.md) | How a lift has moved, and for how long it has not |
 | [workout-streak](workout-streak.md) | Weeks in a row with a workout |
-
-Read these only for how a thing came to be: [figures-phase-0](figures-phase-0.md), [logic-audit](logic-audit.md), [no-sample](no-sample.md), [single-rep-and-pages](single-rep-and-pages.md), [stage-4](stage-4.md), [stage-5](stage-5.md). Each says at its top what took its place.
 
 ## Goals
 
@@ -82,8 +78,6 @@ Read these only for how a thing came to be: [figures-phase-0](figures-phase-0.md
 | [inputs](inputs.md) | What is refused, and the words |
 | [usda-steady](usda-steady.md) | The food lookup at USDA |
 
-Read these only for how a thing came to be: [function-list](function-list.md), [routines](routines.md). Each says at its top what took its place.
-
 ## Privacy and security
 
 **Start here:** `consent-and-policy.md`.
@@ -95,8 +89,6 @@ Read these only for how a thing came to be: [function-list](function-list.md), [
 | [security-part-2](security-part-2.md) | Sign-in, floods, the account pages |
 | [safety](safety.md) | Limits on writes, reads and pages |
 
-Read these only for how a thing came to be: [hardening](hardening.md), [head-writes](head-writes.md), [stage-2](stage-2.md). Each says at its top what took its place.
-
 ## Running it, the owner's pages, the evals
 
 **Start here:** `docs/building.md`, `docs/evals.md`.
@@ -107,5 +99,3 @@ Read these only for how a thing came to be: [hardening](hardening.md), [head-wri
 | [owner-pages](owner-pages.md) | `/owner/calls` and `/owner/feedback` |
 | [owner-accounts](owner-accounts.md) | The list of accounts, and suspending one |
 | [feedback](feedback.md) | `send_feedback` |
-
-Read these only for how a thing came to be: [spotter-rebuild](spotter-rebuild.md), [stage-1](stage-1.md), [tidy](tidy.md), [without-spotter](without-spotter.md). Each says at its top what took its place.

@@ -84,7 +84,7 @@ nothing switched or some areas only, keeps the old one byte for byte.
   whether notes were asked for, the number of queries, a cursor). Off until their wording and how long they are kept
   are reviewed.
 - Every eval run is on a database with every store switched, as the live site is. `python -m evals.run --switched` runs
-  the rebuild's own cases (`evals/switched_cases.json`) there, on Claude or on Codex. What was measured is in `BUILD_LOG.md`, stages 9 and 10.
+  the rebuild's own cases (`evals/switched_cases.json`) there, on Claude or on Codex. What was measured is in `BUILD_LOG.md` at `56d7812c`, stages 9 and 10.
 
 ## Stage 9, package P1: the bound import (2026-12-20)
 

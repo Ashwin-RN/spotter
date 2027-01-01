@@ -7,7 +7,7 @@ or a migration.
 
 | Kind | Example | Check |
 |---|---|---|
-| Docs only | README, a contract, BUILD_LOG | The tests that read docs: `test_docs`, `test_mcp`, `test_web`, `test_switch`, `test_text_rules` (README), `test_evals`, `test_switch` (`docs/evals.md`), `test_data` (`docs/contracts/data-on-request.md`), `test_policy_pages`, `test_web` (`docs/contracts/consent-and-policy.md`), `test_kept_and_offered` (`library/wants.md`), `tests/browser/test_import_p5.py` (`docs/rebirth.md`), `test_rebirth_review_fixes` (`CONTEXT.md`), `test_rebirth_agent_surface` (`playbooks/plateau.md`) |
+| Docs only | README, a contract | The tests that read docs: `test_docs`, `test_mcp`, `test_web`, `test_switch`, `test_text_rules` (README), `test_evals`, `test_switch` (`docs/evals.md`), `test_data` (`docs/contracts/data-on-request.md`), `test_policy_pages`, `test_web` (`docs/contracts/consent-and-policy.md`), `test_kept_and_offered` (`library/wants.md`), `tests/browser/test_import_p5.py` (`docs/rebirth.md`), `test_rebirth_review_fixes` (`CONTEXT.md`), `test_rebirth_agent_surface` (`playbooks/plateau.md`) |
 | Code | A service, a page | The tests that read what changed, each once, with `-W error`. A merge or a wide change runs the whole suite once too |
 | Model-read text | A function's description, the server's instructions, `docs/can-and-cant-switched.md`, text inside a result such as a note or a fix line | As code. When `python -m evals.need main` says yes, an eval run is owed at the release. That command does not read `CONTEXT.md` or `playbooks/plateau.md`: a change to either always needs a `--switched` run |
 | Migration | A new table or column | As code. And one run on a local Postgres that already holds a written row: migrate up, down, then up again |
@@ -73,7 +73,7 @@ holding the old function list breaks otherwise.
 ## The stores, and what `/ready` says
 
 **Note, 2026-12-26.** The move to the new stores is done and its code is gone. The live site moved on 2026-12-24, onto a new
-empty database (`BUILD_LOG.md`, "The rebuild: the live move"), and migration 0038 drops the 16 tables it left. `app/move.py`,
+empty database (`BUILD_LOG.md` at `56d7812c`, "The rebuild: the live move"), and migration 0038 drops the 16 tables it left. `app/move.py`,
 the six writer variables and `SPOTTER_REBUILD` are last in commit `4e4ba23`, with the steps of the move in this file. A
 variable of them that is still set on the server is ignored: it can be taken out at any time.
 
