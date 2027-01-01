@@ -79,6 +79,9 @@ all_exercises(kind=None, retired=False)
     the exercises resource and the web's forms. retired=True takes retired rows too, for the pages' lift slugs, so a
     lift that left the list keeps its page.
 
+names_offered(kind, user_id=None, fits=None)
+    The names of a kind that the web's forms offer: Spotter's list and the person's own.
+
 mark_delete(user_id)
     The first step of a delete (consent-and-policy.md, decision 18): user.delete_started_at set and committed, under
     the lock. From then on the account is refused everywhere until the delete finishes. A mark already set stays.
@@ -1097,6 +1100,13 @@ def all_exercises(kind: str | None = None, retired: bool = False) -> dict:
     retired: retired rows too (the pages' lift slugs)."""
     with db.new_session() as s:
         return {"exercises": [_item(e) for e in _rows(s, kind or None, retired)]}
+
+
+def names_offered(kind: str, user_id: int | None = None, fits: Callable[[str], bool] | None = None) -> list[str]:
+    """The names of a kind that a form offers a person: Spotter's list in its order, then their own but those they hid. fits: which
+    of them the form can take, asked while their own are loaded (rules.OWN)."""
+    with db.new_session() as s:
+        return [e.name for e in _listed(common_exercises(s, kind, user_id)) if fits is None or fits(e.name)]
 
 
 def _search(rows: list[Exercise], search: str, key: str, mine: rules.Own = rules.NO_ONE) -> list[Exercise]:

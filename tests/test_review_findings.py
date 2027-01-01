@@ -1,8 +1,15 @@
 """What a review of b37f4b83 says goes wrong, one test a finding, by doing it as a person or an assistant would. Each says what is
 right, so it is red while its finding is true. Every name and figure is made up. No network; in-process clients only."""
-from app import services
-from app.fitness_store import PlanGoal
+import re
+from html import unescape
+
+import pytest
+
+from app import db, services
+from app.fitness_store import ActivityCardio, ActivitySession, PlanGoal
+from app.services import exercises_own
 from app.thing_store import Thing
+from tests.test_cards import chat, run  # noqa: F401 - chat is a fixture
 from tests.test_food_holds import food_of, held
 from tests.test_rebirth_memory import ok, site, switched  # noqa: F401 - fixtures
 from tests.test_saved_food_holds import eat, save  # noqa: F401 - fixtures
@@ -50,3 +57,42 @@ def test_6b_each_amount_goes_by_itself_and_only_what_was_stated_of_the_whole_sta
     save(kcal_per_serving=500, holds=holds(4))
     out = ok(send("edit_entry", kind="food", entry_id=at, revision=food_of(send, at).revision, servings=2))
     assert sorted(amounts_now(send, at)) == [8, 9] and "Quell stayed as the person stated" in out["note"]
+
+
+def sent_by_a_browser(html: str) -> dict:
+    """What a browser posts of the edit form with nothing touched: a list with no choice marked sends its first."""
+    form = re.search(r'<form class="stack" method="post" action="/entries.*?</form>', html, re.S)[0]
+    tags = [dict(re.findall(r'([\w-]+)="([^"]*)"', tag)) for tag in re.findall(r"<input[^>]*>", form)]
+    out = {tag["name"]: unescape(tag.get("value", "")) for tag in tags if "name" in tag}
+    out |= {name: unescape(text) for name, text in re.findall(r'<textarea[^>]*name="([^"]+)"[^>]*>(.*?)</textarea>', form, re.S)}
+    for name, options in re.findall(r'<select[^>]*name="([^"]+)"[^>]*>(.*?)</select>', form, re.S):
+        marked = re.search(r'<option value="([^"]*)" selected', options) or re.search(r'<option value="([^"]*)"', options)
+        out[name] = unescape(marked[1])
+    return out
+
+
+def test_n13b_saving_the_form_with_nothing_touched_changes_nothing(chat):  # noqa: F811
+    ok(exercises_own.create(chat.uid, "Zorbo Paddle", kind="cardio"))
+    chat.send(**run(5, 30, name="Zorbo Paddle"))
+    [row] = every(ActivityCardio, chat.uid)
+    address = f"/entries/cardio_entry/{row.id}/edit"
+    chat.client.post(address, data=sent_by_a_browser(chat.client.get(address).text), follow_redirects=False)
+    with db.new_session() as s:
+        now = s.get(ActivityCardio, row.id)
+        assert (now.exercise.name, now.revision) == ("Zorbo Paddle", row.revision)
+
+
+@pytest.mark.parametrize("kind, name", [("cardio", "Zorbo Paddle"), ("lift", "Zorbo Carry"), ("cardio", "Outdoor Run")])
+def test_n13_an_entry_keeps_their_own_exercise_when_something_else_is_edited_on_the_site(chat, kind, name):  # noqa: F811
+    if name != "Outdoor Run":
+        ok(exercises_own.create(chat.uid, name, kind=kind))
+    chat.send(**(run(5, 30, name=name) if kind == "cardio" else chat.lifts(name, 50)))
+    [row] = every(ActivityCardio if kind == "cardio" else ActivitySession, chat.uid)
+    address = f"/entries/{'cardio_entry' if kind == 'cardio' else 'lift_session'}/{row.id}/edit"
+    form = sent_by_a_browser(chat.client.get(address).text)
+    form |= {"minutes": "45"} if kind == "cardio" else {"notes": "zorb"}
+    posted = chat.client.post(address, data=form, follow_redirects=False)
+    with db.new_session() as s:
+        now = s.get(type(row), row.id)
+        held_now = (now.exercise.name, now.minutes) if kind == "cardio" else (now.sets[0].exercise.name, now.notes)
+    assert posted.status_code == 303 and held_now == (name, 45 if kind == "cardio" else "zorb")

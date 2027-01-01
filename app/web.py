@@ -3345,7 +3345,7 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
     else:
         prev_day = on - timedelta(days=1) if on - timedelta(days=1) > date.min else None
     next_day = on + timedelta(days=1) if on < today else next((d for d in later if d > on), None)
-    activities = await cardio_names()
+    activities = await cardio_names(user.id)
     cardio = day.get("cardio") or []
     food = day.get("food")
     # The first 2 are for today's page alone, so no other day reads them. Their look is for every day: today it comes with them.
@@ -3386,7 +3386,7 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
                 # with its unit), and whether any cardio row says No estimate, for the footnote.
                 kind_word=measurements.kind_word, kind_choices=measurement_kinds(), mode_choices=MEASURE_MODES,
                 mode_words=measure_mode_words(),
-                activity_choices=[(name, name) for name in activities],
+                activity_choices=offered(activities),
                 lacks_estimate=any(not c.get("estimate") for c in cardio),
                 # The Food card: each entry's lines, the estimates row's condition, the fold-out's choices,
                 # what was typed into it before an error, and the marks that send it open (?add=food).
@@ -3539,10 +3539,15 @@ def macro_line(entry: dict, day_holds: bool) -> str | None:
     return text[:1].upper() + text[1:]
 
 
-async def cardio_names() -> list[str]:
-    """The cardio activities, every one, in the list's order."""
-    result = await _db(services.all_exercises, "cardio")
-    return [e["name"] for e in result.get("exercises", [])]
+async def cardio_names(user_id: int | None = None) -> list[str]:
+    """The cardio activities a form offers: exercise_names."""
+    return await exercise_names("cardio", user_id)
+
+
+def offered(names, stored: str | None = None) -> list[tuple[str, str]]:
+    """A drop-down's choices. stored: what the entry in the form has. It is among them whatever became of it since, hidden or off the
+    list: a browser sends the first choice where none is marked, and a save would change what nobody touched."""
+    return [(name, name) for name in dict.fromkeys((*names, *([stored] if stored else ())))]
 
 
 def written_strips(words: dict) -> dict:
@@ -3952,7 +3957,7 @@ async def edit_page(request: Request, user: User) -> Response:
         drawn = [*(form_field(f, units) for f in FIELDS_OF[kind]), *(x.name for x in bounded(kind, entry))]
         # What they typed, as typed. A form that drew no notes field shows the stored note, so the next save keeps it.
         values = {f: values[f] if f == "notes" and f not in form else str(form.get(f) or "") for f in drawn}
-    activities = await cardio_names() if kind == "cardio_entry" else []
+    activities = await cardio_names(user.id) if kind == "cardio_entry" else []
     # The day the entry is on, as stored: the back link and Cancel go there, whatever date was typed, or to the page the
     # person came from.
     on, today = date.fromisoformat(entry["date"]), users.today_for(user)
@@ -3969,7 +3974,7 @@ async def edit_page(request: Request, user: User) -> Response:
                 value_inputmode="numeric" if whole else "decimal",
                 revision=revision, event_words=event_words(entry) if kind == "measurement" else None,
                 meal_choices=MEAL_CHOICES,
-                activity_choices=[(name, name) for name in activities],
+                activity_choices=offered(activities, entry.get("exercise")),
                 whose=lambda entry: food_service.whose(entry, FORM_SOURCE_LINES), estimate_kcal=estimate["kcal"] if estimate else None,
                 shows_estimate=estimate is not None, portion_limit=rules.TEXT_LIMITS["portion"],
                 notes_box=NOTES_BOX)
@@ -5117,10 +5122,9 @@ def saved_address(saved: str, result: dict) -> str:
     return links.page("goals") + f"?saved={saved}" + (f"&notes={','.join(codes)}" if codes else "")
 
 
-async def exercise_names(kind: str) -> list[str]:
-    """Every name of a kind, as the Goals page's form lists them."""
-    result = await _db(services.all_exercises, kind)
-    return [e["name"] for e in result.get("exercises", [])]
+async def exercise_names(kind: str, user_id: int | None = None, fits=None) -> list[str]:
+    """Every name of a kind that a signed-in form offers this person: the one reader of them, for every drop-down."""
+    return await _db(services.names_offered, kind, user_id, fits)
 
 
 async def goal_reads(user_id: int, units=None) -> dict:
@@ -5165,10 +5169,10 @@ async def goals_view(request: Request, user: User, kind: str = GOAL_KIND_FIRST, 
                 closed=charted.get("closed") or [], errors=errors or {}, loose=loose or [], typed=typed or {},
                 saved=saved, kinds=GOAL_KINDS, kind=kind,
                 shows_start="start_value" in (errors or {}) or bool((typed or {}).get("start_value")),
-                lift_choices=[(n, n) for n in await exercise_names("lift") if set(goal_rules.KINDS[kind].measures)
-                              <= set(rules.measures_of(n)) and (kind == "reps" or rules.takes_lift_goal(n))]
+                lift_choices=offered(await exercise_names("lift", user.id, lambda n: set(goal_rules.KINDS[kind].measures)
+                                     <= set(rules.measures_of(n)) and (kind == "reps" or rules.takes_lift_goal(n))))
                 if goal_rules.KINDS[kind].exercise == "lift" else [],  # only the lifts set_goal takes (exercise-list.md, note (bo))
-                activity_choices=[(n, n) for n in await cardio_names()]
+                activity_choices=offered(await cardio_names(user.id))
                 if goal_rules.KINDS[kind].exercise == "cardio" else [],
                 scale_choices=[(x, x) for x in grades.SCALES] if kind == "climb" else [],
                 measurement_choices=[(k, kind_with_unit(k)) for k in GOAL_MEASUREMENTS],

@@ -45,7 +45,7 @@ Every write locks the user row first, then checks the write limit (common.WRITE_
 """
 
 from app.services.account import (
-    account_empty, all_exercises, delete_account, list_exercises, set_claude_can, set_delete_in_chat, update_settings,
+    account_empty, all_exercises, delete_account, list_exercises, names_offered, set_claude_can, set_delete_in_chat, update_settings,
     whoami,
 )
 from app.services.body import log_bodyweight
@@ -75,7 +75,7 @@ __all__ = [
     "account_empty", "all_exercises", "delete_account", "delete_entry", "edit_entry", "entry_kinds", "entry_to_delete", "export_data",
     "find_food",
     "get_cardio", "get_data", "get_days", "get_entry", "get_goals", "get_log", "goal_charts", "get_progress",
-    "get_routines", "get_trends", "import_entries", "list_exercises", "list_saved_foods",
+    "get_routines", "get_trends", "import_entries", "list_exercises", "list_saved_foods", "names_offered",
     "log_bodyweight", "log_cardio", "log_food", "log_lifts", "log_measurement", "owner_accounts", "owner_calls",
     "owner_delete_feedback", "owner_feedback", "restore_entry", "save_food", "save_program", "save_routine",
     "send_feedback", "set_look",
