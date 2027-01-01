@@ -1161,7 +1161,7 @@ def page(request: Request, name: str, status_code: int = 200, **context) -> Resp
                               and user.delete_started_at is None and logging_on(request)),
         # Where the automatic zone save brings the person back to. Never set on an error page, so a
         # 404 never repeats the address it was given.
-        "next_path": back_to(request, user) if status_code < 400 else None,
+        "next_path": request.url.path if status_code < 400 else None,
         # Rule 15: the one footer line naming the Compendium, on a page that shows a cardio estimate only.
         "attribution": ATTRIBUTION if context.pop("shows_estimate", False) else None,
         # The person's own date, for the date filters. A view passes the date its read was worked out on.
@@ -1182,13 +1182,6 @@ def today_is(user: User) -> tuple[str, int]:
     now = users.now_for(user)
     ends = datetime.combine(now.date() + timedelta(days=1), datetime.min.time(), now.tzinfo)
     return links.page("day", date=now.date()), int((ends.astimezone(timezone.utc) - now.astimezone(timezone.utc)).total_seconds())
-
-
-def back_to(request: Request, user: User | None) -> str:
-    """The path that leads back to this page. Their own today is /today and not its date, which a time zone saved on the way changes."""
-    path = request.url.path
-    own_today = user is not None and urlsplit(today_is(user)[0]).path == path
-    return urlsplit(links.page("today")).path if own_today else path
 
 
 def message(request: Request, title: str, text: str, fix: str | None = None, status_code: int = 200,
@@ -3367,7 +3360,9 @@ async def day_page(request: Request, form_error: dict | None = None, status_code
     on_it, *beside = await _db(_together, partial(on_the_day.of, user.id, on), *(
         (partial(_trend, user.id, today), partial(trend_rules.training_weeks, user.id, today)) if glance else ()))
     weighed, training_weeks = beside or ({"bodyweight": None}, None)
-    return page(request, "day.html", status_code=status_code, look=held, panels=signed_in_web.panels(held), day=day, on=on, today=today, import_note=import_note,
+    # Their own today is /today to come back to, not its date: a time zone saved on the way may make today another day.
+    own_today = {"next_path": page_path("today")} if on == today and status_code < 400 else {}
+    return page(request, "day.html", status_code=status_code, **own_today, look=held, panels=signed_in_web.panels(held), day=day, on=on, today=today, import_note=import_note,
                 on_it=on_it,  # what was taken or done, and what the foods hold
                 said_label=lambda about: getattr(shapes.named(about), "label", about),  # what was said of the day
                 glance=glance, eaten=signed_in_web.eaten(food, held),
