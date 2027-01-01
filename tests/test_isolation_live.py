@@ -792,7 +792,6 @@ PAGES = {
         go("/settings/exercises", "refused", action="make", name=f"{b.word}press", kind="lift", records="reps")],  # B has it
     "POST /settings/import": lambda b: [
         go(PAGE, action="stage", rows=rows_sent(b, weighed(b, ago(115), 190))),
-        go(PAGE, action="paste", pasted=f"kind,date,weight\nbodyweight,{ago(116)},{b.number_of(190)}", weight_unit="kg"),
         go(PAGE, action="choose", scope="day", on=ago(1), kind="bodyweight", choice="spotter", **batch(b, "batch_staged")),
         go(PAGE, action="confirm", **batch(b, "batch_staged")), go(PAGE, action="cancel", **batch(b, "batch_staged")),
         go(PAGE, "answers", action="again", **batch(b, "batch_staged")),  # its preview still stands

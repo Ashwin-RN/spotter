@@ -1,6 +1,6 @@
 {# The frame of every signed-in page (contract signed-in-look.md): the 4 behind the tabs, Today, Progress, Goals and Settings, and
    what hangs under them, in the public pages' capitals and black, always dark. Its sheet and script are static/site/signed-in.css
-   and tabs.js. Everything works with scripts off. The site's foot is the last row, closed, and holds the credit for cardio's calories.
+   and tabs.js. Everything but the import works with scripts off. The site's foot is the last row, closed, and holds the credit for cardio's calories.
    A page of the person's record says so, {% set of_record = true %} beside its look (web.record_look), and wears a look in their own
    words. One that says nothing never does: Settings, what hangs under it, and a question that deletes. -#}
 {% set worn = look.page if of_record and look else none -%}

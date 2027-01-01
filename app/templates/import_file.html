@@ -5,7 +5,7 @@
 {% block main %}
 {# The import page (app/services/import_file.py). With no batch: the file is read on the
    person's device by /static/import.js, which shows the drop zone (hidden until it runs), the mapping and the send.
-   With scripts off, only the paste form works, and the server reads the pasted text. With a batch: its preview,
+   With scripts off nothing is read, and the page says so. With a batch: its preview,
    its held days side by side (review), or its status. #}
 {{ rows.title("Import", "Settings", "/settings") }}
 {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
@@ -349,23 +349,14 @@
   <input type="hidden" name="rows" id="import-rows" value="">
   <input type="hidden" name="key" value="{{ form_key() }}">
 </form>
-<form method="post" action="/settings/import" class="panel stack" id="import-paste" aria-labelledby="paste-title">
+<noscript><p class="notice">To import a file or paste rows here, turn on JavaScript in your browser. Then load this page again.</p></noscript>
+{# No name on the box: what is pasted is read on this device, and no post carries it. #}
+<form method="post" action="/settings/import" class="panel stack" id="import-paste" aria-labelledby="paste-title" hidden>
   <h2 id="paste-title">Or paste rows</h2>
   <div class="field">
     <label for="pasted">Rows, as CSV or tab separated text</label>
-    <textarea id="pasted" name="pasted" rows="6" spellcheck="false"></textarea>
-    <p class="hint" id="paste-plain">The first line names the columns: kind and date, then each kind's own. A weigh-in:
-      weight. A measurement: measurement_kind and value. A lift set: exercise, weight and reps. Food: description,
-      kcal and meal. Cardio: exercise, minutes and distance. With scripts off, the pasted text is sent to Spotter and
-      read there. Nothing is saved until you say yes to its preview.</p>
-  </div>
-  <div class="field-row" id="paste-units">
-    <div class="field"><label for="paste-weight">Weight unit</label>
-      <select id="paste-weight" name="weight_unit"><option value="">No weights</option><option>kg</option><option>lb</option><option value="st">stones</option><option value="st_lb">st and lb</option></select></div>
-    <div class="field"><label for="paste-distance">Distance unit</label>
-      <select id="paste-distance" name="distance_unit"><option value="">No distances</option><option>km</option><option>mi</option></select></div>
-    <div class="field"><label for="paste-length">Body size unit</label>
-      <select id="paste-length" name="length_unit"><option value="">No body sizes</option><option>cm</option><option>in</option></select></div>
+    <textarea id="pasted" rows="6" spellcheck="false"></textarea>
+    <p class="hint">Paste rows with a first line of column names. They are read on this device too, and you say what each column is next.</p>
   </div>
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <div class="form-actions"><button class="primary" name="action" value="paste">Preview</button></div>

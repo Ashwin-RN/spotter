@@ -297,7 +297,7 @@ def test_a_shape_with_anything_but_names_and_fields_is_dropped_and_a_value_never
 def test_a_shape_is_counted_only_once_a_preview_is_made_and_never_for_pasted_rows(person):
     data, _ = import_file.posted(json.dumps({"rows": [weigh("2026-12-14", 80)], "units": {}, "shapes": [SHAPE]}))
     assert "error" in import_file.stage(person, data) and seen_rows() == []  # no unit: no preview, nothing counted
-    data, _ = import_file.pasted("kind,date,weight\nbodyweight,2026-12-14,80\n", {"weight_unit": "kg"})
+    data, _ = import_file.posted(json.dumps({"rows": [weigh("2026-12-14", 80)], "units": {"weight_unit": "kg"}}))
     ok(import_file.stage(person, data))
     assert data["shapes"] == [] and seen_rows() == []
     shaped(person)

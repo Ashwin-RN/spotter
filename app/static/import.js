@@ -43,10 +43,7 @@
   var NOTE_LENGTH = 2000; // an entry's notes (rules.text)
   var RECORDS_WORDS = { reps: "Weight and reps", time: "A time, as a hold", "distance and time": "A distance and a time, as a carry" };
   card.hidden = false;
-  var plainHint = document.getElementById("paste-plain");
-  var pasteUnits = document.getElementById("paste-units");
-  if (plainHint) plainHint.textContent = "Paste rows with a first line of column names. They are read on this device too, and you say what each column is next.";
-  if (pasteUnits) pasteUnits.hidden = true;
+  if (pasteForm) pasteForm.hidden = false;
 
   // ------------------------------------------------------------ small pieces
 

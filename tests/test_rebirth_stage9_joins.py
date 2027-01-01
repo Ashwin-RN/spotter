@@ -217,9 +217,9 @@ def test_a_set_in_stones_is_converted_and_the_page_says_stones(person):
     assert next(g for g in view["groups"] if g["key"] == "invalid")["rows"] == 0
 
 
-def test_pasted_rows_in_stones_and_pounds_read_with_the_script_off(person):
-    data, why = import_file.pasted("kind,date,weight\nbodyweight,2026-12-01,12 st 4 lb\n",
-                                   {"weight_unit": "st_lb", "distance_unit": "", "length_unit": ""})
+def test_a_weigh_in_in_stones_and_pounds_reads_from_the_page(person):
+    data, why = import_file.posted(json.dumps({"rows": [{"kind": "bodyweight", "date": "2026-12-01", "weight": "12 st 4 lb"}],
+                                               "units": {"weight_unit": "st_lb"}}))
     assert why is None, why
     batch = ok(import_file.stage(person, data))["batch"]
     view = import_file.view(person, batch)

@@ -321,16 +321,16 @@ def test_more_than_a_third_of_the_days_clashing_is_said_above_the_yes(site):
 
 # ---------------------------------------------------------------- the page with scripts off, and the off states
 
-def test_with_scripts_off_pasted_rows_are_read_by_the_server_and_previewed(site):
+def test_with_scripts_off_the_page_says_to_turn_them_on_and_shows_no_box(site):
     client, _, uid, _ = site
     page = client.get(PAGE)
     assert page.status_code == 200 and "read on this device" in page.text and 'id="import-file"' in page.text
     assert re.search(r'<section class="panel" id="import-file"[^>]*hidden', page.text)
-    text = "kind,date,weight\nbodyweight,2026-12-14,176\nbodyweight,not a date,80\n"
-    batch = batch_of(post(client, action="paste", pasted=text, weight_unit="lb"))
-    view = shown(uid, batch)
-    assert view["writes"] == 1 and group(view, "left_out")["rows"] == 1 and "weights in lb" in view["units"]
-    assert stages(uid) == 1
+    assert re.search(r'<form [^>]*id="import-paste"[^>]* hidden>', page.text)
+    [said] = re.findall(r"<noscript>(.*?)</noscript>", page.text)
+    assert "turn on JavaScript in your browser. Then load this page again." in said
+    assert post(client, action="paste", pasted="kind,date,weight\nbodyweight,2026-12-14,80\n").status_code == 400
+    assert batches(uid) == [] and stages(uid) == 0
 
 
 def test_a_yes_once_health_consent_is_taken_back_saves_nothing(person):
@@ -339,31 +339,6 @@ def test_a_yes_once_health_consent_is_taken_back_saves_nothing(person):
     consent.take_back(person, "health")
     assert import_file.confirm(person, batch, version)["error"] == "consent_required"
     assert live(store.Weight, person) == 0
-
-
-def test_a_pasted_line_is_read_by_its_kind_or_left_out_with_its_reason():
-    text = """Kind,date,WEIGHT,exercise,reps,description,kcal,meal
-bodyweight,2026-12-14T07:00:00+05:30,80,,,,,
-bodyweight,2026-12-14T07:00:00,80,,,,,
-bodyweight,14/12/2026,80,,,,,
-bodyweight,,80,,,,,
-dance,2026-12-14,80,,,,,
-lift_session,2026-12-14,60,Back Squat,5,,,
-lift_session,2026-12-14,65,Back Squat,4,,,
-food_entry,2026-12-14,,,,Oats,350, Snacks
-food_entry,2026-12-14,,,,Oats,350,brunch
-bodyweight,2026-12-14,80
-"""
-    data, why = import_file.pasted(text, {"weight_unit": " kg "})
-    assert why is None and data["units"] == {"weight_unit": "kg"}
-    assert data["rows"] == [
-        {"kind": "bodyweight", "date": "2026-12-14T07:00:00+05:30", "weight": "80"},
-        {"kind": "lift_session", "date": "2026-12-14", "sets": [
-            {"exercise": "Back Squat", "weight": "60", "reps": "5"}, {"exercise": "Back Squat", "weight": "65", "reps": "4"}]},
-        {"kind": "food_entry", "date": "2026-12-14", "entries": [{"description": "Oats", "kcal": "350", "meal": "snack"}]}]
-    assert {x["reason"]: x["rows"] for x in data["left_out"]} == {
-        "Use an ISO date or timestamp with its offset.": 2, "Missing date.": 1, "This row kind is not supported.": 1,
-        "Use a standard meal: breakfast, lunch, dinner or snack.": 1, "A line does not have one cell for each column": 1}
 
 
 def test_a_send_too_large_for_one_post_is_refused_by_the_request_limit_not_raised(site):

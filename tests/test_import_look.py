@@ -45,8 +45,7 @@ def test_a_held_day_marks_the_side_that_stands_and_says_it(site):
 
 
 def test_what_the_script_hides_is_hidden():
-    """The script hides the units of pasted rows, and a wide file's columns behind their button: a grid may not bring one back."""
-    assert "pasteUnits.hidden = true" in SCRIPT
+    """The script hides a wide file's columns behind their button, and the page what only the script can use: a grid may not bring one back."""
     assert re.search(r"\[hidden\] \{ display: none !important; \}", SHEET)
 
 

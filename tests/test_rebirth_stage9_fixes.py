@@ -327,7 +327,7 @@ def test_a_cancelled_or_ended_preview_takes_away_the_hidden_own_exercise_it_made
 
 
 def test_only_a_spotter_export_may_send_a_hidden_mark(person):
-    """Another app's file, a send with no source and a pasted file never carry the mark: the server refuses it.
+    """Another app's file and a send with no source, as pasted rows are, never carry the mark: the server refuses it.
     The chat's import takes names only. A Spotter export's send takes it."""
     for source in ("hevy", None):
         for hidden in (True, False):
@@ -337,9 +337,6 @@ def test_only_a_spotter_export_may_send_a_hidden_mark(person):
     assert data is None and why
     data, why = import_file.posted(hidden_send(pressed("2026-12-10")))
     assert why is None and data["own"][0]["hidden"] is True
-    data, why = import_file.pasted("kind,date,exercise,weight,reps,hidden\nlift_session,2026-12-10,"
-                                   f"{HIDDEN},50,8,true\n", {"weight_unit": "kg"})
-    assert data is None or data["own"] == []
     out = services.import_entries(person, {"rows": [pressed("2026-12-10")], "dry_run": True, "weight_unit": "kg",
                                            "own": [{"name": HIDDEN, "hidden": True}]}, "claude")
     assert "error" in out, out

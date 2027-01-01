@@ -431,10 +431,7 @@ def test_a_stored_preview_from_before_exact_was_kept_says_not_exact(person, engi
 def test_each_kind_of_batch_says_what_its_counts_count(site):
     client, _, uid, _ = site
     chat = imported(uid, weigh("2026-12-01", 80), weigh("2026-12-02", 80.2))["batch"]["id"]
-    data, why = import_file.pasted("kind,date,weight\nbodyweight,2026-12-03,80.1\nbodyweight,2026-12-04,80.3\n",
-                                   {"weight_unit": "kg", "distance_unit": "", "length_unit": ""})
-    assert why is None, why
-    pasted = ok(import_file.stage(uid, data))["batch"]
+    pasted = staged(uid, [weigh("2026-12-03", 80.1), weigh("2026-12-04", 80.3)])
     before = staged(uid, [weigh("2026-12-05", 80)])  # a page from before it sent lines
     filed = staged(uid, [session("2026-12-06", a_set("Back Squat"), a_set("Bench Press"))],
                    left_out=[{"reason": "An empty row", "rows": 3}], row_lines=[[[2, 3]]], line_sets=[])
@@ -525,24 +522,15 @@ def on_page(uid, rows):
     return next(g for g in view["groups"] if g["key"] == "invalid")["examples"], view
 
 
-def in_paste(uid, weight):
-    data, why = import_file.pasted(f"kind,date,weight\nbodyweight,2026-12-10,{weight}\n",
-                                   {**UNIT, "distance_unit": "", "length_unit": ""})
-    assert why is None, why
-    return import_file.view(uid, ok(import_file.stage(uid, data))["batch"])
-
-
 GOOD = [(12, 168), ("12", 168), ("12st4lb", 172), ("12 st 4 lb", 172)]
 WRONG = [12.4, "12.4", "172 lb", 1250]
 
 
 @pytest.mark.parametrize("weight, pounds", GOOD)
-def test_a_weigh_in_reads_alike_in_chat_on_the_page_and_pasted(person, weight, pounds):
+def test_a_weigh_in_reads_alike_in_chat_and_on_the_page(person, weight, pounds):
     rows = [weigh("2026-12-10", weight)]
     failed, out = in_chat(person, rows)
     assert failed == [] and out["counts"]["bodyweight"]["written"] == 1
-    if isinstance(weight, str):
-        assert in_paste(person, weight)["writes"] == 1
     refused, view = on_page(person, rows)
     assert refused == [] and view["writes"] == 1 and "weights in stones and pounds." in view["units"]
     yes(person, view["batch"])
@@ -556,7 +544,6 @@ def test_a_weigh_in_that_does_not_read_is_refused_and_nothing_is_written(person,
     assert failed["message"] == f"Row 1: {said}" and out["counts"]["bodyweight"]["written"] == 0, failed
     [refused], view = on_page(person, [weigh("2026-12-10", weight)])
     assert refused == f"Row 1: {said}" and view["writes"] == 0
-    assert in_paste(person, weight)["writes"] == 0
     assert held(person) == 0
 
 

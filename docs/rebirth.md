@@ -156,6 +156,7 @@ Live only on the switched surface. With the rebuild off there is no import page,
   person's entries of that day and kind through the delete's own path, recorded on the batch, so the batch's undo
   puts them back. When more than a third of the file's days clash, the page says so above the yes.
 - With scripts off, the paste box posts its text and the server reads it, with Spotter's own column names.
+  (2027-01-01: no more. With scripts off the page says to turn them on, and the server reads no pasted text.)
 - Migration 0030 adds `import_mapping` (a person's saved mappings, by a SHA-256 of the headers in order; headers and
   choices only, never a value; at most 50 a person) and `import_choice` (a batch's clash choices). The purge and the
   account delete remove both; a batch's choices go with it.

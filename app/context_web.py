@@ -428,13 +428,9 @@ async def import_page(request: Request):
             if done["error"] == "not_found":
                 return _no_import(web, request)
             error, batch_id = done.get("message") or "Spotter could not undo that import. Reload the page.", batch
-        elif action in ("stage", "paste"):
+        elif action == "stage":
             # Up to 8 MiB of rows (P6) read in a worker thread, as the database calls are: never on the event loop
-            if action == "stage":
-                data, error = await web._db(import_file.posted, _text(form, "rows"))
-            else:
-                data, error = await web._db(import_file.pasted, _text(form, "pasted"),
-                                            {f: _text(form, f) for f in import_file.UNIT_FIELDS})
+            data, error = await web._db(import_file.posted, _text(form, "rows"))
             if data is not None:
                 # No form key: the same rows sent again answer their one batch (import_file._stage), and another file
                 # picked on the same page is a new send, never a key used twice

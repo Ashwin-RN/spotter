@@ -2,8 +2,8 @@
 published as one batch.
 
 The file never reaches Spotter. app/static/import.js reads it on the person's device, the person maps its columns, and
-the page posts only the mapped rows, as JSON in a form field, in the shape import_entries takes (posted). With scripts
-off, pasted text is read here instead (pasted): a header naming Spotter's fields (PASTED_FIELDS).
+the page posts only the mapped rows, as JSON in a form field, in the shape import_entries takes (posted). Pasted rows
+are read on the device too.
 
 stage(user_id, data) -> {batch} | {error, message}
     Every row checked and decided by import_entries' own code (imports._run): the six counts, a held day kept
@@ -71,13 +71,11 @@ preview whose token ended while its rows live is offered again (again) from them
 stage hold, then the batch, then the run.
 """
 
-import csv
 import hashlib
 import json
 import logging
 import re
 from datetime import date, datetime, timedelta
-from io import StringIO
 
 from sqlalchemy import delete, func, or_, select, update
 
@@ -107,16 +105,6 @@ EXAMPLES = 3
 REVIEW_DAYS = 60  # held days the review lists
 LIFT_DAYS = 365  # how far back a lift's heaviest set in Spotter is read
 LIFT_HIGH, LIFT_LOW = 1.5, 0.5  # a file's heaviest set past these times the person's own is flagged
-PASTE_CHARACTERS = 1_000_000
-PASTE_COLUMNS = 160
-PASTED_FIELDS = {  # beside kind and date, what each kind's line gives; any other column is not read
-    "lift_session": ("exercise", "weight", "reps"),
-    "bodyweight": ("weight",),
-    "measurement": ("measurement_kind", "value"),
-    "food_entry": ("description", "kcal", "meal"),
-    "cardio_entry": ("exercise", "minutes", "distance"),
-}
-PASTED_MEALS = {"breakfast": "breakfast", "lunch": "lunch", "dinner": "dinner", "snack": "snack", "snacks": "snack"}
 UNIT_FIELDS = tuple(imports.UNITS)
 SHAPE = re.compile(r"[a-z0-9_]{1,32}")
 MAPPING_KEYS = ("headers", "shape", "kind", "fields", "date_format", "zone", "units", "options", "names")
@@ -487,100 +475,6 @@ def _text(value) -> str:
 def fingerprint(headers: list[str]) -> str:
     """SHA-256 of a file's headers, in order, as canonical JSON: what a saved mapping is found by."""
     return hashlib.sha256(json.dumps(headers, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
-
-
-class _Unread(ValueError):
-    """A pasted line that cannot be read as a row: its message is the reason, as the person reads it."""
-
-
-def _word(text: str) -> str:
-    return " ".join(text.strip().casefold().split())
-
-
-def _filled(line: dict, column: str) -> str:
-    value = line.get(column, "")
-    if not value:
-        raise _Unread(f"Missing {column}.")
-    return value
-
-
-def _pasted_date(value: str) -> str:
-    """A date alone, or a timestamp with its offset, as import_entries takes it."""
-    try:
-        if len(value) == 10:
-            return date.fromisoformat(value).isoformat()
-        moment = datetime.fromisoformat(value)
-        if moment.utcoffset() is not None:
-            return moment.isoformat()
-    except ValueError:
-        pass
-    raise _Unread("Use an ISO date or timestamp with its offset.")
-
-
-def _pasted_row(line: dict) -> dict:
-    """One pasted line ({column: text}) as the row import_entries takes, or _Unread."""
-    kind = _word(_filled(line, "kind"))
-    if kind not in PASTED_FIELDS:
-        raise _Unread("This row kind is not supported.")
-    row = {"kind": kind, "date": _pasted_date(_filled(line, "date"))}
-    fields = {k: line[k] for k in PASTED_FIELDS[kind] if line.get(k)}
-    if kind == "lift_session":
-        return {**row, "sets": [fields]}
-    if kind != "food_entry":
-        return {**row, **fields}
-    if "meal" in fields:
-        fields["meal"] = PASTED_MEALS.get(_word(fields["meal"]))
-        if fields["meal"] is None:
-            raise _Unread("Use a standard meal: breakfast, lunch, dinner or snack.")
-    return {**row, "entries": [fields]}
-
-
-def pasted(text, units: dict) -> tuple[dict | None, str | None]:
-    """Pasted rows, read here when the page's script is off: CSV or tab separated, the first line naming Spotter's
-    fields (kind, date, and each kind's own, PASTED_FIELDS). Lift sets of one date are one session. A
-    line that cannot be read is left out, with its reason. Pasted text is not a file: nothing of it is kept but rows."""
-    if not isinstance(text, str) or not text.strip():
-        return None, "Paste rows first."
-    if len(text) > PASTE_CHARACTERS or any(ord(c) < 32 and c not in "\t\r\n" for c in text):
-        return None, "That text cannot be read as rows. Paste plain CSV or tab separated text."
-    text = text.lstrip(chr(0xFEFF))
-    if not text.strip():  # a byte-order mark and nothing else: an empty paste
-        return None, "Paste rows first."
-    first = text.splitlines()[0]
-    try:
-        reader = csv.reader(StringIO(text, newline=""), delimiter="\t" if "\t" in first else ",", strict=True)
-        header = [_word(h) for h in next(reader, [])]
-        if not header or not all(header) or len(set(header)) != len(header) or len(header) > PASTE_COLUMNS:
-            return None, "The first line must name each column once: kind, date, then each kind's fields."
-        rows, sessions, left = [], {}, {}
-        for cells in reader:
-            if not any(c.strip() for c in cells):
-                continue
-            if len(cells) != len(header):
-                reason = "A line does not have one cell for each column"
-                left[reason] = left.get(reason, 0) + 1
-                continue
-            try:
-                row = _pasted_row({k: v.strip() for k, v in zip(header, cells)})
-            except _Unread as e:
-                left[str(e)[:REASON_CHARACTERS]] = left.get(str(e)[:REASON_CHARACTERS], 0) + 1
-                continue
-            if row["kind"] == "lift_session" and row["date"] in sessions:
-                sessions[row["date"]]["sets"] += row["sets"]
-                continue
-            if row["kind"] == "lift_session":
-                sessions[row["date"]] = row
-            rows.append(row)
-            if len(rows) > ROWS[1]:
-                return None, f"Paste at most {formatting.show(ROWS[1], 'count')} rows at once."
-    except csv.Error:
-        return None, "That text cannot be read as rows. Check its quotes."
-    if not rows:
-        return None, "No row could be read. " + (next(iter(left)) + "." if left else "")
-    chosen = {f: v.strip() for f, v in units.items() if f in UNIT_FIELDS and isinstance(v, str) and v.strip()}
-    return {"rows": rows, "units": chosen, "source": None, "mappings": [], "shapes": [], "own": [], "aliases": [],
-            "notes_cut": {"entries": 0, "characters": 0},
-            "left_out": [{"reason": r, "rows": n} for r, n in list(left.items())[:LEFT_OUT]]}, None
 
 
 # ---------------------------------------------------------------- staging
@@ -1814,7 +1708,7 @@ IN_FILE, NOT_EXACT, AS_SENT = "rows of the file", "rows of the file, not exact",
 def counts_said(batch) -> tuple[dict, str]:
     """(the batch's counts, what they count), the one reading of them for the page and the export: in the file's rows
     where its preview counted them so (keep_file_counts), exact or not (missing reads as not: a batch bound before it
-    was kept), else the rows as sent (a chat's import, rows pasted with scripts off, a batch from before file counts
+    was kept), else the rows as sent (a chat's import, rows the server once read from a paste, a batch from before file counts
     were kept). left_out is always the file's rows, as the page counted them before sending. by_row, only when there
     are any: of the held rows, those left out for another row of the file (BY_ROW)."""
     page = json.loads(batch.page) if batch.page else {}

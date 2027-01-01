@@ -340,21 +340,6 @@ def test_sa14_a_send_that_would_pass_the_import_limit_on_a_fresh_account_is_refu
     assert out == {"batch": batch, "accepted": True}, out
 
 
-def test_sa15_sn5_a_paste_of_only_a_byte_order_mark_is_refused_in_words(site):
-    """SA15, SN5: a paste holding only U+FEFF is refused as an empty paste, never a server error."""
-    try:
-        data, why = import_file.pasted("\ufeff", {})
-    except IndexError as e:
-        raise AssertionError(f"pasted('\\ufeff') raised IndexError: {e}") from None
-    assert data is None and why
-    client, _, _, _ = site
-    try:
-        r = post(client, action="paste", pasted="\ufeff")
-    except IndexError as e:
-        raise AssertionError(f"POST action=paste with a lone BOM raised IndexError: {e}") from None
-    assert r.status_code == 400, r.status_code
-
-
 # ---------------------------------------------------------------- the person's own exercises
 
 def test_sa7_two_cancelled_previews_leave_no_name_neither_kept(person):
