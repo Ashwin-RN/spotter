@@ -110,7 +110,7 @@ REFUSALS = {
                      "Nothing was saved. Send per, how many the label's amount is for, such as 2."),
     "per too large": (adding(ZORB._replace(per=10 ** 16)), f"Zorbium: per '10000000000000000' is not a number up to {MOST}.",
                       "Nothing was saved. Send per, how many the label's amount is for, such as 2."),
-    "count": (adding(ZORB, count="two"), f"count 'two' is not a number from 0 to {MOST}.",
+    "count": (adding(ZORB, count="two"), "count 'two' is not a number from 0 to 1,000,000.",
               "Nothing was saved. Send count, how many they took, such as 2."),
     "no unit": (adding(ZORB._replace(unit=None)), "Zorbium: unit is missing.", "Nothing was saved. Send unit, such as mg."),
     "no unit, a new name": (adding(Told("Quell", "label", 1)), "Quell: unit is missing.", "Nothing was saved. Send unit, such as mg."),
