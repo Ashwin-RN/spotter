@@ -857,6 +857,7 @@ SERVICE_REFUSALS = {
     ("set_goal", "<_at>", "text"): [("invalid_field", "text")],
     ("set_goal", "invalid_field", "status"): NOT_FROM_THE_FORM + ": the form sends no status",
     ("set_goal", "<not_found>", None): NO_GOAL_ID,
+    ("set_goal", "<joined_since>", None): NO_GOAL_ID,
     ("set_goal", "nothing_to_change", None): NO_GOAL_ID,
     ("set_goal", "cannot_change_kind", "kind"): NO_GOAL_ID,
     ("set_goal", "cannot_change_kind", "amount_of"): NO_GOAL_ID,
@@ -894,6 +895,7 @@ OUTSIDE_CODES = {"check_by": {"invalid_by"}, "check_data": {"invalid_field"}, "c
                  "one_of": {"invalid_field", "missing_field"},  # units.md R6: the pair's check
                  "goal_lift": {"pick_lift"},  # exercise-list.md note (bp)
                  "amount": {"invalid_field", "missing_field"}, "amount_of": {"invalid_field"},
+                 "joined_since": {"stale_revision"},
                  "words": {"invalid_date", "invalid_field", "missing_field", "no_account", "not_allowed", "not_found",
                            "time_zone_not_set", "too_many_writes"}}  # a note's own, as it is saved
 

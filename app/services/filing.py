@@ -243,9 +243,7 @@ def _ignored(data: dict) -> list[str]:
 
 
 def amount(s, user, thing: str, data: dict, by: str, row=None) -> dict:
-    """row: the amount's own, for a call that names it by goal_id. That call changes this row and no other."""
-    if row is not None and (stands := targets.row(s, user.id, thing)).id != row.id:
-        return _joined_since(s, user, row, stands)
+    """row: the amount's own, for a call that names it by goal_id, after joined_since. That call changes this row and no other."""
     if thing not in targets.OF:
         return own_amount(s, user, data, by, row)
     target, status, today = targets.OF[thing], data.get("status") or None, users.today_for(user)
@@ -291,8 +289,12 @@ def amount(s, user, thing: str, data: dict, by: str, row=None) -> dict:
             "links": {"goals": links.page("goals")}}
 
 
-def _joined_since(s, user, row, stands) -> dict:
-    """The refusal of a change by the id of an amount whose thing is read as another since, and the one that stands for both is another row."""
+def joined_since(s, user, row) -> dict | None:
+    """The refusal of a change by the id of an amount whose thing is read as another since, where the one that stands for both is another
+    row. Else None."""
+    stands = targets.row(s, user.id, targets.thing_of(row))
+    if stands.id == row.id:
+        return None
     called = rules.quote(targets.every(s, user)[targets.thing_of(stands)].called)
     return rules.error("stale_revision", f"This target changed: what it is of was joined to {called}, which has a target of its own.",
                        f"{things.WROTE_NOTHING} The target of {called} now: goal_id {stands.id}, revision {stands.revision}.")

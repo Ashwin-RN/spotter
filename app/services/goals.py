@@ -2161,7 +2161,7 @@ def set_goal(user_id: int, data: dict | None, by: str) -> dict:
                 return rules.error("cannot_change_kind", f"goal_id names something else than {thing if thing != filing.OWN else rules.quote(data['amount_of'])}.",
                                    "For an amount send amount_of alone, with no goal_id.", field="amount_of")
             if goal.kind == fitness_store.AMOUNT:
-                return filing.amount(s, user, targets.thing_of(goal), data, by, goal)
+                return filing.joined_since(s, user, goal) or filing.amount(s, user, targets.thing_of(goal), data, by, goal)
             kind, measurement_kind, asked, aim = goal.kind, goal.measurement_kind, aim, aim_of(goal)
             if kind in KINDS and KINDS[kind].far and aim == REACH:
                 data, said_in = _far(data, said_in)
