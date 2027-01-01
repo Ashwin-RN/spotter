@@ -184,11 +184,18 @@ def food_dict(f: SavedFood) -> dict:
             "items": meal_items(f), **{mark: True for mark in MARKS if getattr(f, mark)}, "revision": f.revision}
 
 
+def serving_of(e: FoodEntry) -> SavedFood | None:
+    """The saved food that says what 1 serving of an entry is. None where it was changed after the entry was logged: what a serving was
+    then is kept nowhere. A use of a saved food is no change of it."""
+    saved = e.saved_food if e.saved_food_id is not None else None
+    return saved if saved is not None and saved.updated_at <= e.created_at else None
+
+
 def saved_parts(e: FoodEntry) -> dict:
     """The saved food an entry came from, by name and serving, for showing it as "Roti × 2" with its
-    serving (decision 14). Both null for an entry not logged from a saved food."""
-    food = e.saved_food if e.saved_food_id is not None else None
-    return {"saved_food_name": food.name if food else None, "serving_label": food.serving_label if food else None}
+    serving (decision 14). Both null for an entry not logged from a saved food, and the serving where it is not known (serving_of)."""
+    food, serving = e.saved_food if e.saved_food_id is not None else None, serving_of(e)
+    return {"saved_food_name": food.name if food else None, "serving_label": serving.serving_label if serving else None}
 
 
 def entry_key(on, rows: list[tuple]) -> str:

@@ -994,7 +994,7 @@ def _new_amount(e: Edit, of: tuple | None, sent_as: list[str], numbers: set) -> 
                      f"Send {of[0]} alone: Spotter works out the kcal and the macros.")
     amount, field = e.new[sent_as[0]], of[0]
     if sent_as != [field]:
-        saved = e.s.get(SavedFood, row.saved_food_id) if field == "servings" else None
+        saved = food.serving_of(row) if field == "servings" else None
         if saved is None or not saved.grams_per_serving:
             return error("invalid_field", f"{sent_as[0]} was sent, and this entry is kept in {field}.",
                          f"Send {field}. It has {formatting.show(getattr(row, field), field)} now.")

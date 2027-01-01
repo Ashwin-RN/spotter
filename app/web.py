@@ -3502,10 +3502,10 @@ def food_note(entry: dict) -> str | None:
 
 def serving_words(entry: dict) -> str:
     """How much was eaten, after the kcal on line two: a saved food's servings in its own words, a USDA
-    food's grams. Servings whose saved food is gone (its link cleared) are counted:
+    food's grams. Servings whose saved food is gone (its link cleared), or was changed since, are counted:
     "3 servings", "1 serving". Nothing for a number stated or estimated."""
-    if entry.get("saved_food_name") is not None and entry.get("servings"):
-        return serving_text(entry["servings"], entry.get("serving_label"), page=True)
+    if entry.get("serving_label") and entry.get("servings"):
+        return serving_text(entry["servings"], entry["serving_label"], page=True)
     if entry.get("servings"):
         amount = formatting.show(entry["servings"], "servings")
         return f"{amount}{NBSP}{'serving' if amount == '1' else 'servings'}"

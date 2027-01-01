@@ -320,7 +320,8 @@ def of_food(before: list, mine: list, day: dict, look: Look, undrawn: frozenset[
 
 def much(e) -> str:
     """How much of a food was eaten, as it was said."""
-    label = e.saved_food.serving_label if e.saved_food_id is not None and e.saved_food else "serving"
+    serving = food.serving_of(e)
+    label = serving.serving_label if serving else "serving"
     return e.portion or (formatting.show(e.grams, "grams") if e.grams else
                          f"{formatting.show(e.servings, 'servings')} × {label}" if e.servings else "amount not logged")
 
