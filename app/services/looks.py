@@ -189,7 +189,7 @@ def _shown(held: Look) -> dict:
 
 def told(s, user_id: int, out: dict) -> Look:
     held = out["look"]
-    quick = Look(**held | {"colour": None if held["colour"] == "standard" else held["colour"], "hide": tuple(held["hide"])})
+    quick = Look(follows=follows(s, user_id), **held | {"colour": None if held["colour"] == "standard" else held["colour"], "hide": tuple(held["hide"])})
     if "own" in out:
         return _in(own_look_card.card(own_look.checked(out["own"])[0]) if out["own"] else None, quick)
     return _in(None if "own" in out["changed"] else own_looks.worn(s, user_id), quick)  # changed: standard takes theirs off
