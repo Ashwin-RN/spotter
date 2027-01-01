@@ -247,8 +247,8 @@ def _aim_through(held: targets.Held, name: str, first: date, last: date) -> floa
 
 def _made_good(held: targets.Held, name: str, then: tuple[date, float], now: tuple[date, float | None], seen: Callable[[float], float]) -> bool:
     """Whether nothing is missed of a target of a week. then and now: the last day of each week and what it came to. What was to be reached
-    can still be reached this week. A limit that last week broke stays broken, however little there is of this one."""
-    judged = [then, now] if held.least(name, then[0]) else [then]
+    can still be reached this week, where it is still to be reached. A limit that last week broke stays broken, however little there is of this one."""
+    judged = [then, now] if held.least(name, then[0]) and held.least(name) else [then]
     return any(held.met(name, {day: figure}, seen)[0] for day, figure in judged if figure is not None)
 
 
@@ -279,10 +279,11 @@ def _last_week(s, user, today: date, by_days: Mapping[str, Mapping[date, Decimal
         return None
     number = lambda n, unit=True: formatting.show(float(n), quantity, unit=unit, units=units)  # noqa: E731
     logged, left = f"{number(done, False)} of {number(aim)} logged", held.aim(name) - now
+    met = held.met(name, {today: now}, seen)[0]
     ahead = (f"{number(left)} to go by Sunday" if held.least(name) else
-             f"{number(max(left, 0))} left" if held.met(name, {today: now}, seen)[0] else f"{number(-left)} over")
+             f"{number(max(left, 0))} left" if met else f"{number(-left)} over")
     return Miss(name, OFF[held.side(name, last)], f"{name} last week, {logged}", f"{name.capitalize()} last week: {logged}.",
-                f"This week: {number(now, False)} so far, {ahead}." if is_known else "")
+                f"This week: {number(now, False)} so far, {ahead}." if is_known and not (met and held.least(name)) else "")
 
 
 def _own_last_week(s, user, today: date, held: targets.Held, name: str, target: targets.Target, first: date, last: date) -> Miss | None:
@@ -292,9 +293,10 @@ def _own_last_week(s, user, today: date, held: targets.Held, name: str, target: 
     if not then.known or _made_good(held, name, (last, then.held.value), (today, now.held.value), seen):
         return None
     aim, logged = held.aim(name), f"{target.show(then.held.value, False)} of {target.show(held.aim(name, last))} logged"
-    left = "" if now.held.value is None else target.show(abs(targets.apart(target, aim, now.held.value)))
+    met = now.held.value is not None and held.met(name, {today: now.held.value}, seen)[0]
+    left = "" if now.held.value is None or met and held.least(name) else target.show(abs(targets.apart(target, aim, now.held.value)))
     ahead = (targets.about(now.held, f"{left} to go by Sunday") if held.least(name) else
-             targets.about(now.held, f"{left} left") if left and held.met(name, {today: now.held.value}, seen)[0] else f"{left} over")
+             targets.about(now.held, f"{left} left") if left and met else f"{left} over")
     return Miss(name, OFF[held.side(name, last)], f"{target.noun} last week, {logged}", f"{target.noun[:1].upper()}{target.noun[1:]} last week: {logged}.",
                 f"This week: {targets.so_far(target, now.held)}, {ahead}." if left else "", target.noun)
 
