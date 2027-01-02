@@ -5,7 +5,7 @@ what_is_logged(user_id)
     the first and last dates, the rows in the 28 days ending today and the 28 before, each field as one list in
     FIELD_COLUMNS' order (its name in the person's units, meaning, unit word, stored or derived, its totals, filter,
     group, and the rows that hold a value, all time), and the names logged by field, most used first, at most
-    NAMES_MOST a field (a fanned field's keys; for muscle, by weighted sets). What a person may say of an entry
+    NAMES_MOST a field (a fanned field's keys; for muscle, by weighted sets). An area with no entry lists no field. What a person may say of an entry
     (Field.missing) is listed for one who has said it. The database counts the rows, and none is read (fields.every).
     An area whose entries can hold a time of day says how many do (Area.timed). never_kept is what Spotter has no place for,
     in one line, from the sentences get_figures refuses it by (pieces.NOT_KEPT and ELSEWHERE).
@@ -232,11 +232,12 @@ def never_kept() -> str:
 
 
 def _logged(s, user: User, area: Area, today: date, units, timed: int | None) -> dict:
-    """One area as what_is_logged gives it. timed: how many of its entries have a time of day, None where none can."""
+    """One area as what_is_logged gives it. One with no entry lists no field: there is nothing in it to ask get_data for. timed: how
+    many of its entries have a time of day, None where none can."""
     rows = every(s, user, area, today)
     held = [one for one in rows if area.entry(one.row)]
     listed = []
-    for f in area.fields:
+    for f in area.fields if held else ():
         filled = sum(one.n for one in rows if f.value(one.row) is not None)
         if filled or not f.missing:
             listed.append([column(f, units), f.meaning, unit_word(f, units), "stored" if f.stored else "derived",
