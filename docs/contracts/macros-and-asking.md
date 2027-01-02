@@ -393,3 +393,7 @@ No merge, deploy or eval run without the owner's word.
 - Confirmed on its entry at the number it has, an estimate becomes the person's and the entry stays of its food. The saved food keeps its mark until it is saved again.
 - Foods saved before 0041 are not marked: nothing says which of them were guessed. The way down refuses while a mark would be lost.
 - `food._marks` has the rule, `food.whose` the words.
+
+## Note, 2027-01-02: the estimated part of a macro
+
+Each macro of `FoodDay.macros` also holds `estimated_g`, the part of `g` that is an estimate, left out when none is. The day's sentence says it, as it does for kcal: "Protein 37 g, 17 g of it estimated.", or "Protein 17 g, estimated." when all of it is.

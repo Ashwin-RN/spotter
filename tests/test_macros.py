@@ -261,10 +261,10 @@ def test_the_day_s_macros_sum_what_entries_hold_and_say_so_far_while_one_has_non
     eat(user, WRAP, {"description": "Eggs", "kcal": 156, "protein_g": 12.5, "estimated": True, "portion": "2"})
     r = eat(user, {"description": "Tea", "kcal": 40})
     macros = r["day"]["macros"]
-    assert macros == {"protein": {"g": 44.5, "target_g": None, "left_g": None, "entries_without": 1},
+    assert macros == {"protein": {"g": 44.5, "target_g": None, "left_g": None, "entries_without": 1, "estimated_g": 12.5},
                       "carbs": {"g": 48, "target_g": None, "left_g": None, "entries_without": 2},
                       "fat": {"g": 18, "target_g": None, "left_g": None, "entries_without": 2}}
-    assert r["summary"].endswith(" Protein 44.5 g so far, 1 entry with none. Carbs 48 g so far, 2 entries with none. "
+    assert r["summary"].endswith(" Protein 44.5 g so far, 12.5 g of it estimated, 1 entry with none. Carbs 48 g so far, 2 entries with none. "
                                  "Fat 18 g so far, 2 entries with none.")
     assert tr.check(r["summary"], tr.SUMMARY) == []
     assert services.get_log(user.id)["days"][0]["food"]["macros"] == macros  # get_log reads the same helper
@@ -303,7 +303,7 @@ def test_left_g_keeps_one_place_and_at_the_goal_it_is_reached(user):
     goals(user, protein_target_g=150, carbs_target_g=48)
     r = eat(user, WRAP, {"description": "Eggs", "kcal": 156, "protein_g": 12.3, "estimated": True, "portion": "2"})
     assert (r["day"]["macros"]["protein"]["left_g"], r["day"]["macros"]["carbs"]["left_g"]) == (105.7, 0)
-    assert "Protein 44.3 g, 105.7 g left of the 150 g target." in r["summary"]
+    assert "Protein 44.3 g, 12.3 g of it estimated, 105.7 g left of the 150 g target." in r["summary"]
     assert "Carbs 48 g so far, 1 entry with none, the 48 g target is reached." in r["summary"]
 
 

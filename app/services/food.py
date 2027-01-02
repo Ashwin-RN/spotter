@@ -222,7 +222,7 @@ def times(per: float | None, amount: float, of: float = 1) -> float | None:
 
 def day_sums(food_rows: list) -> dict[str, whole.Sum]:
     """What the entries come to in kcal and in each macro, by its column: how much of it is an estimate, and how many of them
-    have no figure. An answer has a macro's estimated part nowhere: a card does."""
+    have no figure."""
     return {"kcal": whole.added((int(e.kcal), bool(e.estimated)) for e in food_rows),
             **{m: whole.added((getattr(e, m), bool(e.macros_estimated)) for e in food_rows) for m in rules.MACROS}}
 
@@ -243,7 +243,8 @@ def day_macros(user, food_rows: list, targets: dict | None = None, known: bool =
         g = None if held.value is None else rules.keep(held.value, 1)
         out[MACRO_NAMES[m]] = {"g": g, "target_g": goal,
                                "left_g": rules.keep(goal - (g or 0), 1) if goal is not None and known else None,
-                               "entries_without": held.without, **_side(targets, MACRO_NAMES[m])}
+                               "entries_without": held.without, **({"estimated_g": rules.keep(held.estimated, 1)} if held.estimated else {}),
+                               **_side(targets, MACRO_NAMES[m])}
     return out
 
 
@@ -628,7 +629,7 @@ def day_text(day: dict) -> str:
 
 
 def macros_text(macros: dict | None) -> str:
-    """The day's macros in words, one sentence a macro that an entry holds: " Protein 92 g so far, 1 entry with none,
+    """The day's macros in words, one sentence a macro that an entry holds: " Protein 92 g so far, 30 g of it estimated, 1 entry with none,
     58 g left of the 150 g target." "so far" only while an entry of the day has none; the target's part only with a target
     set, worded as the calorie target's is: "the 150 g target is reached.", and "12 g over the 150 g target." of one they said to stay
     under. "" for a day with no macro."""
@@ -638,9 +639,10 @@ def macros_text(macros: dict | None) -> str:
         if not held or held["g"] is None:
             continue
         out += f" {word} {formatting.show(held['g'], 'grams')}"
-        n = held["entries_without"]
+        n, guess = held["entries_without"], whole.guessed(held["g"], held.get("estimated_g", 0), lambda g: formatting.show(g, "grams"))
+        out += (" so far" if n else "") + (f", {guess.lower()}" if guess else "")
         if n:
-            out += f" so far, {formatting.show(n, 'count')} {'entry' if n == 1 else 'entries'} with none"
+            out += f", {formatting.show(n, 'count')} {'entry' if n == 1 else 'entries'} with none"
         if held.get("left_g") is not None:
             left, target = held["left_g"], formatting.show(held["target_g"], "grams")
             if reached(held, MACRO_NAMES[m]):

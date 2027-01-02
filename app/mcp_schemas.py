@@ -1276,6 +1276,7 @@ class MacroDay(BaseModel):
         default=None, description="The target minus g, with g as 0 while null; below 0 past it. Null without a target.")
     target_side: str | None = Field(default=None, description=TARGET_SIDE_WORDS)
     entries_without: int = Field(description="The day's entries with no grams of it: g is so far while above 0.")
+    estimated_g: float | None = Field(default=None, description="The part of g that is an estimate, left out when none is.")
 
 
 class DayMacros(BaseModel):

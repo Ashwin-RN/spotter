@@ -59,12 +59,15 @@ def _missing(without: int, of: int) -> str | None:
     return f"{without} of {of} {NOT_KNOWN}" if without else None
 
 
+def guessed(value: float | None, estimated: float, say: Callable[[float], str]) -> str | None:
+    """How much of a figure is an estimate, in words, None where none of it is."""
+    return None if not estimated else "Estimated" if _all_a_guess(value, estimated) else f"{say(estimated)} of it estimated"
+
+
 def note(held: Sum, say: Callable[[float], str]) -> str | None:
     if held.value is None:
         return None  # its words say it
-    guess = (None if not held.estimated else "Estimated" if _all_a_guess(held.value, held.estimated)
-             else f"{say(held.estimated)} of it estimated")
-    return ", ".join(filter(None, (guess, _missing(held.without, held.of)))) or None
+    return ", ".join(filter(None, (guessed(held.value, held.estimated, say), _missing(held.without, held.of)))) or None
 
 
 def figure(held: Sum, unit: str, say: Callable[[float], str]) -> dict:

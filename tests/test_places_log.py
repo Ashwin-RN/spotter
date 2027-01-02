@@ -45,7 +45,7 @@ def test_each_meal_of_the_day_has_its_own_foods_and_figure_and_the_answer_says_t
     assert meals(kcal) == [("Breakfast", "490 kcal", ["Oats", "Milk"]), ("Lunch", "233 kcal", ["Soup"]), ("This dinner", "592 kcal", ["Salmon", "Potatoes"])]
     assert [figure for _, figure, _ in meals(protein)] == ["20.4 g", "9.7 g", "37 g"]
     assert (kcal["day"]["words"], kcal["left"]["words"], protein["day"]["words"], protein["left"]["words"]) == ("1,315 kcal", "685 kcal", "67.1 g", "about 52.9 g")
-    assert "Day total 1,315 kcal. 685 kcal left of the 2,000 kcal target. Protein 67.1 g, 52.9 g left of the 120 g target" in chat.said["summary"]
+    assert "Day total 1,315 kcal. 685 kcal left of the 2,000 kcal target. Protein 67.1 g, estimated, 52.9 g left of the 120 g target" in chat.said["summary"]
 
 
 def test_only_past_a_limit_is_over_and_the_answer_says_how_far(chat):
