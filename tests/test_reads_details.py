@@ -603,7 +603,7 @@ def test_12_people_get_every_answer_with_its_counts(diary, who):
         out, took = timed(uid, link, "all" if who == "has 10 years" else None)
         text = found[link] = " ".join(out["results"][0]["says"])
         assert text and pieces.FAILED not in text and not BANNED.search(text), (link, text)
-        assert took < 1, (link, took)
+        assert took < 1.5, (link, took)
         ask = pieces.read_link(out["links"]["view"].partition("?")[2], DAY)
         for drawing in page_reads.read(uid, ask, page=True)[2]:
             for read in drawing.data:

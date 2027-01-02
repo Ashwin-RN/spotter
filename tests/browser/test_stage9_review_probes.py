@@ -16,6 +16,7 @@ import zipfile
 from datetime import date, timedelta
 
 import pytest
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from sqlalchemy import func, select
 
 from app import db, import_store, services
@@ -794,8 +795,8 @@ def test_PN14_a_slow_file_read_after_a_newer_pick_does_not_replace_it(page, serv
     }""", list(big))
     p.wait_for_selector("#import-map:not([hidden])", timeout=30_000)
     try:
-        p.wait_for_function("document.getElementById('import-status').textContent.includes('big.zip')", timeout=15_000)
-    except Exception:  # noqa: BLE001 - the older read never drew: what the probe wants
+        p.wait_for_function("() => document.getElementById('import-status').textContent.includes('big.zip')", timeout=15_000)
+    except PlaywrightTimeout:  # the older read never drew: what the probe wants
         pass
     heads = p.locator(".map-file h3").all_inner_texts()
     order = [x for x in p.evaluate("window.__said") if x.startswith("Read ")]

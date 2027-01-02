@@ -655,6 +655,7 @@ def _item_answer(c: dict, i: int, refused: bool) -> dict:
     """What a call of items answered for one of them, as a call of its own would have been answered: is_error, result
     and error. held_back: the call was refused for other items, and says nothing of this one. A refusal that names no
     item (the list itself, a limit) is every item's."""
+    from app.services import memory
     answer = c.get("result") if isinstance(c.get("result"), dict) else {}
     if refused:
         errors = [e for e in answer.get("errors") or [] if isinstance(e, dict)] or ([answer] if "error" in answer else [])
@@ -664,6 +665,8 @@ def _item_answer(c: dict, i: int, refused: bool) -> dict:
         return {"is_error": True, "result": mine[0] if len(mine) == 1 else {**mine[0], "errors": mine},
                 "error": mine[0].get("error")}
     row = next((r for r in answer.get("results") or [] if isinstance(r, dict) and r.get("item") == i), None)
+    if row is None and answer == memory.saved_privately():  # a note is answered with the fixed words alone, sent in a list or not
+        row = answer
     if row is None:  # the answer does not say that it was written
         return {"is_error": True, "result": None, "error": None}
     if row.get("waiting"):

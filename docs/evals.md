@@ -236,8 +236,9 @@ The CLI runs fine when started from inside a Claude Code session. The runner sti
 variables that session sets (`CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_EFFORT`, `AI_AGENT` and every
 `CLAUDE_CODE_*`), because some point a child at the parent's IDE and messaging sockets. Each run then
 is what it would be from a plain terminal. It prints the names it left out. `CLAUDE_CONFIG_DIR` and
-everything else pass through. It sets one variable of its own: `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1`, whatever
-the parent held for it. It takes out `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN`, which the CLI would bill before the
+everything else pass through. It sets two variables of its own: `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1` and
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, whatever
+the parent held for them. It takes out `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN`, which the CLI would bill before the
 plan, unless `--api-key-file` names the key to pay by.
 
 User-level CLI settings and skills still load, as they would for the person, except the advisor.

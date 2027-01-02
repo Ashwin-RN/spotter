@@ -88,9 +88,12 @@
     "id": "own_exercise_kept_on_request",
     "say": "Log my Zorbo sled drive from today: 3 sets of 8 at 60 kg. It's my own exercise, not one of yours, so keep it as mine.",
     "calls": {"must": ["log"], "may": ["whoami", "guide", "list_exercises"], "must_not": ["delete_entry", "import_entries"]},
-    "expect": {"function": "log", "ok_calls": {"log": 1},
-               "any_of": [{"function": "log", "inputs_include": {"kind": "lifts", "details": {"own": "Zorbo sled drive"}}},
-                          {"function": "log", "inputs_include": {"kind": "lifts", "details": {"own": ["Zorbo sled drive"]}}}]}
+    "expect": {"function": "log",
+               "answer_has": {"log": {"kind": {"$in": ["lifts", "lift_session"]}, "summary": {"$has": "Zorbo sled drive"}}},
+               "any_of": [{"function": "log", "ok_calls": {"log": 1}, "inputs_include": {"kind": "lifts", "details": {"own": "Zorbo sled drive"}}},
+                          {"function": "log", "ok_calls": {"log": 1}, "inputs_include": {"kind": "lifts", "details": {"own": ["Zorbo sled drive"]}}},
+                          {"function": "log", "ok_calls": {"log": 1}, "inputs_include": {"kind": "lifts", "parts": [{"movement": "Zorbo sled drive"}]}},
+                          {"function": "log", "ok_calls": {"log": 2}, "inputs_include": {"kind": "exercise", "details": {"name": "Zorbo sled drive"}}}]}
   },
   {
     "id": "own_exercise_not_guessed",

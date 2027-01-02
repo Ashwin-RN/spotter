@@ -205,7 +205,7 @@ def test_the_claude_command_tells_the_model_it_is_a_plain_chat():
     for words in ("no tools", "no files", "no working directory"):
         assert words in without.PLAIN_CHAT
     assert without.claude_command("claude", None, None)[-2:] == ["--append-system-prompt", without.PLAIN_CHAT]
-    assert run.CHILD_SETS == {"CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"}  # the env the runs get: run.child_env
+    assert run.CHILD_SETS == {"CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}  # the env the runs get: run.child_env
 
 
 def test_the_codex_command_is_codex_client_s_without_the_server_and_reads_stdin():

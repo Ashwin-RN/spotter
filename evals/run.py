@@ -55,7 +55,9 @@ SESSION_PREFIX = "CLAUDE_CODE_"
 # advisorModel (https://code.claude.com/docs/en/advisor.md, "Turn the advisor off";
 # https://code.claude.com/docs/en/env-vars.md). The second is NO_ADVISOR_SETTINGS in cli_command, an empty
 # advisorModel: it worked on CLI 2.1.326, but no doc names it as a switch. --disallowedTools advisor did not.
-CHILD_SETS = {"CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"}
+# The second variable, since 2027-01-02: CLI 2.1.358 gives a small model (claude-haiku-5-5) a side job once functions run,
+# and modelUsage then names it beside the one asked for.
+CHILD_SETS = {"CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
 NO_ADVISOR_SETTINGS = json.dumps({"advisorModel": ""})
 
 # A zone for each common offset, when the machine's own IANA name cannot be read (Windows).

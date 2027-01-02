@@ -1140,9 +1140,9 @@ def test_every_command_carries_the_empty_advisor_setting_as_one_argument(model):
 def test_the_cli_s_environment_turns_the_advisor_tool_off_whatever_the_parent_held():
     """The documented switch (https://code.claude.com/docs/en/advisor.md, "Turn the advisor off"). It starts with
     CLAUDE_CODE_, which is dropped, so it is set on top, and a parent's own value is replaced, not named as dropped."""
-    assert child_env({"PATH": "/bin"}) == ({"PATH": "/bin", "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"}, [])
+    assert child_env({"PATH": "/bin"}) == ({"PATH": "/bin", "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}, [])
     env, dropped = child_env({"CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "0", "CLAUDE_CODE_SSE_PORT": "1"})
-    assert env == {"CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"} and dropped == ["CLAUDE_CODE_SSE_PORT"]
+    assert env == {"CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"} and dropped == ["CLAUDE_CODE_SSE_PORT"]
 
 
 ANOTHER, MORE = "another model took part: ", "more than one model took part: "
@@ -1283,7 +1283,7 @@ def test_each_run_is_cut_off_at_300_seconds_well_inside_its_token():
 def test_child_env_drops_the_session_markers_only():
     env, dropped = child_env({"CLAUDECODE": "1", "CLAUDE_CODE_SSE_PORT": "1", "CLAUDE_PID": "2", "AI_AGENT": "x",
                               "CLAUDE_CONFIG_DIR": "/c", "PATH": "/bin"})
-    assert env == {"CLAUDE_CONFIG_DIR": "/c", "PATH": "/bin", "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"}  # the one it sets
+    assert env == {"CLAUDE_CONFIG_DIR": "/c", "PATH": "/bin", "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}  # the one it sets
     assert dropped == ["AI_AGENT", "CLAUDECODE", "CLAUDE_CODE_SSE_PORT", "CLAUDE_PID"]
 
 
@@ -2875,8 +2875,8 @@ def test_tool_search_on_takes_the_parent_s_value_out_and_off_sets_it_false():
     parent = {"PATH": "/bin", "ENABLE_TOOL_SEARCH": "true", "CLAUDE_CODE_SSE_PORT": "1"}
     env, dropped = child_env(parent)
     assert env["ENABLE_TOOL_SEARCH"] == "true" and dropped == ["CLAUDE_CODE_SSE_PORT"]  # child_env passes it on
-    assert run.tool_search_env(env, "on") == {"PATH": "/bin", "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"}
-    assert run.tool_search_env(env, "off") == {"PATH": "/bin", "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1",
+    assert run.tool_search_env(env, "on") == {"PATH": "/bin", "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+    assert run.tool_search_env(env, "off") == {"PATH": "/bin", "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
                                                "ENABLE_TOOL_SEARCH": "false"}
     assert env["ENABLE_TOOL_SEARCH"] == "true"  # a new dict: child_env's own is left as it was
     with pytest.raises(ValueError):
