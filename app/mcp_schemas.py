@@ -3796,6 +3796,15 @@ class Standing(BaseModel):
     nearest: NearestGoal | None = Field(description="The open goal with the largest share done, or null.")
 
 
+def beside_a_plan(base: type[BaseModel]) -> type[BaseModel]:
+    """get_routines' result with what any plan has to fit (services/bears_on.PARTS, those that bind), in the words Figures has for
+    each."""
+    held = {name: Figures.model_fields[name] for name in ("limits", "notes", "going_on", "more_notes", "notes_off")}
+    note = Field(default=None, description="Present when no routine is saved, or when something could not be read. Say it.")
+    return create_model(f"Bound{base.__name__}", __base__=base, note=(str | None, note),
+                        **{name: (field.annotation, field) for name, field in held.items()})
+
+
 def with_standing(base: type[BaseModel]) -> type[BaseModel]:
     """get_log's result with standing: present when its days end today."""
     return create_model(f"Standing{base.__name__}", __base__=base, standing=(Standing | None, Field(

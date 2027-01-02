@@ -122,7 +122,7 @@ from app.mcp_schemas import (
     PROGRAM_BLOCKS, PROGRAM_NAME, PROGRAM_START_ON, RESULTS, ROUTINE_LIFTS, SAID_ARGUMENTS, SHAPE_RESULTS, STEP_ARGUMENTS, LogClimbResult, LogTakenResult,
     EditEntryResult, ExercisesResult, Figures, FoodEntryIn, HeldIn, Key, LogSetIn, LoggedItemsResult, LooseNoteSaveResult, MealItemIn,
     LimitIn, Number, NumberedPartIn, ProgramBlockIn, ProgramDayIn, RoutineLiftIn, Said, SendFeedbackResult, SetIn, SetLookResult,
-    UpdateSettingsResult, WhatIsLoggedResult, WhoamiResult, Whole, folded_import, folded_whoami, note_edit, note_entry,
+    UpdateSettingsResult, WhatIsLoggedResult, WhoamiResult, Whole, beside_a_plan, folded_import, folded_whoami, note_edit, note_entry,
     left_out_said_once, nulls_left_out, revised, shaped, shortly, showing_notes, untitled, viewed, whole_in, with_about, with_ask_field, with_climbs, with_context, with_day_facts,
     with_earlier_targets, with_entry_notes, with_first_log, with_held, with_import_note, with_items, with_left_out,
     with_next, with_older, with_queries, with_repeat, with_review, with_said, with_standing, with_told, with_worth_saying,
@@ -1059,8 +1059,8 @@ def cards_unwanted(subject: str | None) -> frozenset[str]:
 
 def may_hold_notes(function: str) -> bool:
     """Whether an answer of this function can hold a private note: it takes context true, or it has a note call of its
-    own (memory.gate_for)."""
-    return function in CONTEXT_READS or memory.gate_for(function, {"kind": "context", "area": "context"}) is not None
+    own (memory.gate_for), or it gives a plan (bears_on.beside_a_plan)."""
+    return function in (*CONTEXT_READS, "get_routines") or memory.gate_for(function, {"kind": "context", "area": "context"}) is not None
 
 
 def closed_now(function: str, subject: str | None, account_id: int, before: dict | None) -> dict | None:
@@ -2383,6 +2383,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     log_result = with_day_facts(log_result, agent_text.KIND_OF_DAY_WORDS, agent_text.HELD_WORDS)
     log_result = with_import_note(with_older(log_result), agent_text.IMPORT_NOTE_WORDS)
     log_result = nulls_left_out(viewed(with_next(with_standing(log_result), agent_text.NEXT_STEP_WORDS)))
+    routines_result = beside_a_plan(RESULTS["get_routines"])
     # One entry's answer, a note's too, or the answer to items.
     edit_result = with_held(note_edit(revised(RESULTS["edit_entry"])), agent_text.HELD_WORDS)
     restore_result = note_entry(revised(RESULTS["restore_entry"]))
@@ -2972,9 +2973,9 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                                   lambda account: services.save_program(account, data, "claude"))
 
     @listed("get_routines")
-    async def get_routines() -> Annotated[CallToolResult, RESULTS["get_routines"]]:
-        return await wrapper.call("get_routines", RESULTS["get_routines"],
-                                  lambda account: services.get_routines(account))
+    async def get_routines() -> Annotated[CallToolResult, routines_result]:
+        return await wrapper.call("get_routines", routines_result,
+                                  lambda account: bears_on.beside_a_plan(account, services.get_routines(account)))
 
     # Data on request's two (contract data-on-request.md), after get_routines, last in the list. Neither
     # description names an area or a field: what_is_logged's answer does.

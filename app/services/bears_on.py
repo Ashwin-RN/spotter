@@ -31,7 +31,7 @@ from app import around, chance, db, formatting, pieces, rules, times, users
 from app.fitness_store import ActivityCardio, ActivitySession, ActivitySet
 from app.measure_store import Event
 from app.models import Exercise, User
-from app.services import (asks, by_name, common, compare, fields, food, happened, lifts, memory, page_reads, reads_around, reads_worked, review,
+from app.services import (asks, by_name, common, compare, due, fields, food, happened, lifts, memory, page_reads, reads_around, reads_worked, review,
                           routines, spells, subjects, targets, towards)
 
 log_ = logging.getLogger("spotter.bears_on")
@@ -797,24 +797,25 @@ class Part(NamedTuple):
     """field: its name in the answer. read: what gives it, None or empty for nothing to say. about: what it is about, None for
     a part that always goes. broad: whether a broad question gets it. of: the figure all of it is about, so that with that one
     unsaid there is none of it. lead: whether it stands before the figures, for a broad question and for one that is about
-    something."""
+    something. binds: whether whatever is put to the person has to fit it, so that it goes with a plan too (beside_a_plan)."""
     field: str
     read: Callable[[_Beside], object]
     about: tuple[str, ...] | None = None
     broad: bool = True
     of: str | None = None
     lead: tuple[bool, bool] = (False, False)
+    binds: bool = False
 
 
 PARTS = (
-    Part("limits", _limits, lead=(True, True)),
-    Part("notes", lambda b: b.notes.lines, lead=(False, True)),  # what they said of it binds the whole answer, whatever its kind
-    Part("going_on", _going_on, lead=(False, True)),
+    Part("limits", _limits, lead=(True, True), binds=True),
+    Part("notes", lambda b: b.notes.lines, lead=(False, True), binds=True),  # what they said of it binds the whole answer, whatever its kind
+    Part("going_on", _going_on, lead=(False, True), binds=True),
     Part("calories", _calories, ("figure:food",), broad=False, of="food", lead=(False, True)),
     Part("working_towards", _working_towards, lead=(True, False)),
     Part("then_and_now", _then_and_now),
-    Part("more_notes", _more_notes),
-    Part("notes_off", lambda b: None if b.m.sends_notes else NOT_SENT),
+    Part("more_notes", _more_notes, binds=True),
+    Part("notes_off", lambda b: None if b.m.sends_notes else NOT_SENT, binds=True),
     Part("usual_meals", _usual_meals, FOOD),
     Part("food_today", _food_today, FOOD),
     Part("higher_eating_days", _higher_days, FOOD, of="food"),
@@ -849,6 +850,31 @@ def _hold_back(m: page_reads._Moment, unsaid: frozenset[str]) -> None:
     m.asked = {pieces.link_name(want) for want in m.ask.wants if not want.out}
 
 
+def beside_a_plan(user_id: int, out: dict) -> dict:
+    """An answer that is itself a plan, such as the saved workouts, and before it what the person told Spotter that any plan has to
+    fit: the parts that bind, as a broad question gets them. An assistant changes a plan from its answer alone, and asks for no
+    advice first. The plan is whole without them: where they cannot be read, the note says so."""
+    if "error" in out:
+        return out
+
+    def work(s, user, today) -> dict:
+        m = page_reads._Moment(s, user, due.NO_ASK, today)
+        b, unread = _Beside(Asked((), frozenset(), None, ()), m), []
+        _hold_back(m, b.unsaid)
+        return _noted({part.field: held for part in PARTS if part.binds and (held := _read(b, part, unread)) is not None}, unread, out)
+    try:
+        first = page_reads._open(user_id, work)
+    except Exception as error:  # noqa: BLE001 - the plan is read, and is given
+        log_.error("What binds a plan could not be read: %s.", type(error).__name__)
+        first = _noted({}, [part.field.replace("_", " ") for part in PARTS if part.binds], out)
+    return {**first, **{name: held for name, held in out.items() if name not in first}}
+
+
+def _noted(first: dict, unread: list[str], out: dict) -> dict:
+    """What stands first, and before all else what could not be read, so that nobody takes what is missing for none."""
+    return {"note": " ".join(filter(None, (UNREAD.format(", ".join(unread)), out.get("note")))), **first} if unread else first
+
+
 def begin_quiet(show, m: page_reads._Moment) -> Callable[[dict], dict]:
     """begin for an answer with no question: nothing is put beside it, and what the person never wants brought up is left out of it
     as of any other. show: as it was sent, with the passes of the card that sent it."""
@@ -870,8 +896,7 @@ def begin(asked_: Asked, m: page_reads._Moment) -> Callable[[dict], dict]:
         b.out, unread = out, []
         found = [(part, value) for part in PARTS if _goes(b, part) and (value := _read(b, part, unread)) is not None]
         first = {part.field: value for part, value in found if part.lead[not b.broad]}
-        if unread:  # before all else, so that nobody takes what is missing for none
-            first = {"note": " ".join(filter(None, (UNREAD.format(", ".join(unread)), out.get("note")))), **first}
+        first = _noted(first, unread, out)
         return {**first, **{name: held for name, held in out.items() if name not in first},
                 **{part.field: value for part, value in found if part.field not in first}}
     return beside
