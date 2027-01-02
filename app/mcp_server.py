@@ -3111,7 +3111,8 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
     log_schema["$defs"][part_model.__name__]["properties"]["movement"]["description"] = agent_text.MOVEMENT_WORDS
     for name in WITH_ITEMS:
         agent_text.show_items(server._tool_manager.get_tool(name).parameters)
-        left_out_said_once(server._tool_manager.get_tool(name).output_schema)  # room for the fields, which it shows twice
+    for name in (*WITH_ITEMS, *NULLS_LEFT_OUT):  # room for the fields: the first show each twice, and most of the others' can be left out
+        left_out_said_once(server._tool_manager.get_tool(name).output_schema)
     for tool in server._tool_manager.list_tools():
         for published in filter(None, (tool.parameters, tool.output_schema)):
             published.pop("title", None)  # the model's own name: the function's stands above it

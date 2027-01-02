@@ -3329,9 +3329,9 @@ def with_queries(base: type[BaseModel]) -> type[BaseModel]:
 def with_older(base: type[BaseModel]) -> type[BaseModel]:
     """get_log's result with before, the cursor of the page of older days, and complete."""
     return create_model(f"Paged{base.__name__}", __base__=base, before=(str | None, Field(default=None, description=(
-        "Send it as before, with the same days, for the days before this page. Absent when no older day can hold "
-        "an entry."))), complete=(bool | None, Field(default=None, description=(
-            "True when no older day can hold an entry: before is absent."))))
+        "Send it as before, with the same days, for the days before this page. Null when no older day can hold an "
+        "entry."))), complete=(bool | None, Field(default=None, description=(
+            "True when no older day can hold an entry: before is null."))))
 
 
 @functools.cache
