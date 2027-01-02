@@ -4594,6 +4594,7 @@ def delete_words(kind: str, found: dict, today, units) -> str:
     if found.get("summary"):
         return found["summary"]
     entry = found["entry"]
+    guessed = "an estimated " if entry.get("estimated") else ""  # a food's kcal, logged or saved
     if kind == CLIMB:
         return climb_words(entry, today)
     if kind == "measurement":
@@ -4602,9 +4603,9 @@ def delete_words(kind: str, found: dict, today, units) -> str:
                 f"{formatting.day(entry['date'], today)}.")
     if kind == "food_entry":
         meal = f", {entry['meal']}" if entry.get("meal") else ""
-        return (f"{entry['description']}, {formatting.show(entry['kcal'], 'kcal')}{meal}, on "
+        return (f"{entry['description']}, {guessed}{formatting.show(entry['kcal'], 'kcal')}{meal}, on "
                 f"{formatting.day(entry['date'], today)}.")
-    return f"{entry['name']}, {entry['serving_label']}: {formatting.show(entry['kcal_per_serving'], 'kcal')}."
+    return f"{entry['name']}, {entry['serving_label']}: {guessed}{formatting.show(entry['kcal_per_serving'], 'kcal')}."
 
 
 climb_words = context_activity.climb_words
