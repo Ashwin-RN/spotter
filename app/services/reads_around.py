@@ -10,8 +10,9 @@ asked(by) -> Side | None, as pieces reads a link: which reader, the spells by Sp
     off, off:14d                            before and after the time off that lasted about so long, or the last there was
     quiet                                   the 4 weeks before each time off against the other days
 
-The spells are the whole record's (spells.compared), whatever period is asked over. Of the private notes only what the person
-tries is one of them.
+The spells are the whole record's (spells.compared), whatever period is asked over. Since when a thing is level is as of the
+last day asked for: nothing after it is read, and a past one is named where today's answer says now.
+Of the private notes only what the person tries is one of them.
 The days are cut by app/around.py and judged by app/chance.py. No sentence says why.
 
 What is done on some days (lifting, cardio, climbs) counts 0 on a day without it in a week, Monday to Sunday, that somebody
@@ -98,14 +99,14 @@ def _all_told(m) -> Mapping[date, str]:
         days.said(m.s, m.user.id, rules.EARLIEST, m.today, m.today).get(days.TRAINING, {})))
 
 
-def _spoken(m, own: Mapping[date, object], unsure: Iterable[date]) -> set[date]:
-    """The days whose training is known: those of the weeks somebody spoke for. Today is one once it has some, or the person
-    said that there is none."""
+def _spoken(m, own: Mapping[date, object], unsure: Iterable[date], last: date) -> set[date]:
+    """The days up to last whose training is known: those of the weeks somebody spoke for. Today is one once it has some, or the
+    person said that there is none."""
     trained, told = m.trained, _all_told(m)
     every = [*trained, *told]
     if not every:
         return set()
-    weeks = trends.known(trained, told, metrics.week_start(min(every)), m.today, own=own, unsure=set(unsure))
+    weeks = trends.known(trained, told, metrics.week_start(min(every)), last, own=own, unsure=set(unsure))
     open_ = set() if m.today in own or told.get(m.today) in (days.REST, days.MISSED) else {m.today}
     return {a + n * _DAY for a, b in weeks for n in range((b - a).days + 1)} - open_
 
@@ -117,28 +118,29 @@ def _record(m, name: str) -> Iterable[date]:
     return _thing(m, name).every
 
 
-def _thing(m, name: str, spans: Iterable[tuple[date, date]] = (), since: date | None = None) -> _Thing:
+def _thing(m, name: str, spans: Iterable[tuple[date, date]] = (), since: date | None = None, last: date | None = None) -> _Thing:
     """spans: the stretches a lift's one measure is chosen by, since days outside them choose nothing. Nothing else has a
-    choice, so it is worked out once. since: the first day that is read of it, None for all there are."""
+    choice, so it is worked out once. since and last: the first and the last day that are read of it, None for all there are."""
+    last = last or m.today
     if name.startswith("lift:"):
-        return _worked_out(m, name, spans, since)
-    return fields.kept(m.s, m.user, m.today, ("around", name, since), lambda: _worked_out(m, name, (), since))
+        return _worked_out(m, name, spans, since, last)
+    return fields.kept(m.s, m.user, m.today, ("around", name, since, last), lambda: _worked_out(m, name, (), since, last))
 
 
-def _worked_out(m, name: str, spans: Iterable[tuple[date, date]], since: date | None) -> _Thing:
+def _worked_out(m, name: str, spans: Iterable[tuple[date, date]], since: date | None, last: date) -> _Thing:
     exercise = m.exercise(name) if name.startswith("lift:") else None
-    lift = lifts.by_day(m.lifts_ever(exercise), exercise, since, m.today, spans) if exercise else None
+    lift = lifts.by_day(m.lifts_ever(exercise), exercise, since, last, spans) if exercise else None
     if lift:
         logged, left = {day: Fraction(str(value)) for day, value in lift["days"].items()}, {}
-        every = _record(m, name)
+        every = {day for day in _record(m, name) if day <= last}
     else:
         logged, left = ({day: Fraction(value) for day, value in some.items()} for some in compare.amounts(
-            m.s, m.user, name, since, m.today, today=m.today))
+            m.s, m.user, name, since, last, today=m.today))
         every = {*logged, *left}
     head, figure, quantity = page_reads._said_as(m, name, lift)
     piece = pieces.piece(name.partition(":")[0])
     done = pieces.done(piece)
-    by_day = _with_none(m, logged, compare.unsure(name, m.trained, m.s, m.user, today=m.today)) if done else logged
+    by_day = _with_none(m, logged, compare.unsure(name, m.trained, m.s, m.user, today=m.today), last) if done else logged
     return _Thing(name, head, by_day, logged, left, frozenset({*every, *by_day}), quantity, figure,
                   lambda usual: _least_a_day(name, usual, lift and lift["measure"], done), done, not lift, piece.daily == "level")
 
@@ -151,21 +153,21 @@ def _least_a_day(name: str, usual, measure: str | None, done: bool) -> Fraction 
     return None if small is None else small / trends.WEEK_DAYS
 
 
-def _with_none(m, logged: Mapping[date, Fraction], unsure: Iterable[date]) -> dict[date, Fraction]:
-    known = _spoken(m, logged, unsure)
+def _with_none(m, logged: Mapping[date, Fraction], unsure: Iterable[date], last: date) -> dict[date, Fraction]:
+    known = _spoken(m, logged, unsure, last)
     return dict(sorted({**dict.fromkeys(known, Fraction(0)), **logged}.items()))
 
 
-def _sets(m, exercise: str, since: date) -> _Thing | None:
+def _sets(m, exercise: str, since: date, last: date) -> _Thing | None:
     """The sets for the muscles a lift works in full, from a day on, or None for one with no muscle listed."""
     muscles = frozenset(x for x, weight in page_reads._muscle_weights(exercise) if weight == 1)
     if not muscles:
         return None
     logged: dict[date, Fraction] = {}
-    for row in areas.sets(m.s, m.user, since, m.today, today=m.today):
+    for row in areas.sets(m.s, m.user, since, last, today=m.today):
         if n := areas.counted(row, muscles):
             logged[row["day"]] = logged.get(row["day"], Fraction(0)) + n
-    by_day = _with_none(m, logged, days.unsure(m.trained))
+    by_day = _with_none(m, logged, days.unsure(m.trained), last)
     return _Thing("sets", f"Sets for {formatting.joined(sorted(muscles))}", by_day, logged, {}, frozenset(by_day), "count_avg",
                   lambda value, average=True: page_reads._sets_text(m, value),
                   lambda usual: Fraction(chance.SMALL_SETS, trends.WEEK_DAYS), True, True, False)
@@ -719,16 +721,22 @@ STOOD = {"lift": ", its best of 28 days,", "cardio_best": ", its best of 28 days
          "measurement": ""}
 
 
+def _spells_then(m) -> list[Spell]:
+    """The spells begun by the last day asked for, each with no last day yet where that came after it."""
+    held = spells.compared(m.s, m.user, today=m.today)
+    return [x._replace(last=x.last if x.last and x.last <= m.last else None) for x in held if x.first <= m.last] if m.past else held
+
+
 def _stood(m, name: str) -> tuple[_Thing, str, list[tuple[date, float]]]:
     """(the thing, the kind of goal it would be, how it stood on each day it was logged since its record last broke off)."""
-    thing = _thing(m, name)
-    run = day_rules.current_run(thing.logged, m.today)
+    thing = _thing(m, name, last=m.last)
+    run = day_rules.current_run(thing.logged, m.last)
     points = [(day, float(thing.logged[day])) for day in run]
     if name.startswith("lift:"):
-        kind = BASIS[lifts.by_day(m.lifts_ever(m.exercise(name)), m.exercise(name), None, m.today)["better"]]
+        kind = BASIS[lifts.by_day(m.lifts_ever(m.exercise(name)), m.exercise(name), None, m.last)["better"]]
     else:
         kind = "bodyweight" if name == "weight" else "measurement"
-    return thing, kind, metrics.goal_now_series(kind, points, m.today, run[0]) if run else []
+    return thing, kind, metrics.goal_now_series(kind, points, m.last, run[0]) if run else []
 
 
 def _goes_on(stood: list[tuple[date, float]], today: date, days_: int, small: Fraction) -> tuple[int, Fraction, Fraction] | None:
@@ -758,9 +766,10 @@ class _Still(NamedTuple):
 def _still(m, name: str) -> _Still:
     """The one judgement of it, of a thing by itself and of each lift in turn."""
     thing, kind, stood = _stood(m, name)
+    has, now_, by = ("had", f"on {m.on(m.last)}", f" by {m.on(m.last)}") if m.past else ("has", "now", "")
     if not stood:
-        return _Still((f"{m.said(name)}: none logged since {m.on(max(thing.every))}, so nothing can be said of it now." if thing.logged
-                       else f"{m.said(name)}: no figure to go by.",))
+        return _Still((f"{m.said(name)}: none logged since {m.on(max(thing.every))}, so nothing can be said of it {now_}." if thing.logged
+                       else f"{m.said(name)}: no figure to go by{f", up to {m.on(m.last)}" if m.past else ""}.",))
     now = Fraction(str(stood[-1][1]))
     small = thing.least(now) or Fraction(0)
     low = high = now
@@ -778,23 +787,24 @@ def _still(m, name: str) -> _Still:
     head, least = f"{thing.head}{STOOD[kind]}", f" by more than {thing.figure(small)}" if small else ""
     if since == stood[-1][0]:
         moved = f"{thing.figure(last)} that day" if kind == "bodyweight" else f"from {thing.figure(was[1])} to {thing.figure(now)}" if was else ""
-        return _Still((f"{head} moved{least} as late as {m.on(since)}, its latest figure: {moved}." if was else
-                       f"{head} has a figure on {m.on(since)} alone since its record last began, "
+        return _Still((f"{head} moved{least} as late as {m.on(since)}, its latest figure{by}: {moved}." if was else
+                       f"{head} {has} a figure on {m.on(since)} alone{by} since its record last began, "
                        "so nothing can be said of it standing still.", around.NOT_WHY))
-    apart = (m.today - since).days
-    n, on = page_reads._count(apart, "days"), _goes_on(stood, m.today, apart, small)
-    answer = f"{head} has not moved{least} since {m.on(since)}, {n} ago."
+    apart = (m.last - since).days
+    n, on = page_reads._count(apart, "days"), _goes_on(stood, m.last, apart, small)
+    answer = f"{head} {has} not moved{least} since {m.on(since)}, {n} {f'before {m.on(m.last)}' if m.past else 'ago'}."
     rest = [f"In that time {thing.figure(min(held))} at the lowest, {thing.figure(max(held))} at the highest, "
-            f"{thing.figure(last)} now.",
+            f"{thing.figure(last)} {now_}.",
             f"It stood at {thing.figure(own[was[0]])} on {m.on(was[0])}, before that." if was else
             "That is as far back as its entries go without a break."]
-    cut = around.cut(Spell("level", 0, since, None, "", ""), spells.compared(m.s, m.user, today=m.today), thing.every, m.today)
+    cut = around.cut(Spell("level", 0, since, None, "", ""), _spells_then(m), thing.every, m.last)
     if not cut.stretches:
         return _Still((answer, *_why_none(m, cut)), (*rest, around.NOT_WHY), since)
     if on:
         many, *moves = on
         late, early = (f"{'up' if x > 0 else 'down'} {thing.figure(abs(x))}" for x in moves)
-        return _Still((f"{head} has not stalled: {late} in the last {page_reads._count(many, 'days')}, {early} in the "
+        span = page_reads._count(many, "days")
+        return _Still((f"{head} {has} not stalled: {late} in the {f'{span} to {m.on(m.last)}' if m.past else f'last {span}'}, {early} in the "
                        f"{formatting.show(many, 'count')} before.",), (answer, *rest), thing=thing)
     return _Still((answer,), tuple(rest), since, cut, thing, thing.figure(last))
 
@@ -819,16 +829,19 @@ def level(m, want) -> list:
 
 def _every_lift(m, want) -> list:
     """The same for each lift logged: those that are level for long enough to be looked at, the longest first, then the others."""
-    names = [m.lift(exercise) for exercise in sorted(m.whole_history.sets)]
+    names = [m.lift(exercise) for exercise in sorted(m.history.sets)]
     title = "Every lift, since when it is level"
+    on = m.on(m.last)
     if not names:
-        return [page_reads._read(m, _name(want.name, want.by), (pieces.NOTHING,), state="empty", said=title)]
+        none = f"No lift was logged by {on}." if m.past and m.whole_history.sets else pieces.NOTHING
+        return [page_reads._read(m, _name(want.name, want.by), (none,), state="empty", said=title)]
     held = {name: _still(m, name) for name in names}
     order = sorted(names, key=lambda name: (held[name].cut is None, held[name].since or m.today))
     still = [name for name in order if held[name].cut]
-    lead = (f"{formatting.show(len(still), 'count')} of {page_reads._count(len(names), 'lifts')} "
-            f"{'has' if len(still) == 1 else 'have'} not moved, the longest {m.said(still[0])}, since "
-            f"{m.on(held[still[0]].since)}." if still else f"None of {page_reads._count(len(names), 'lifts')} is at a standstill.")
+    lead = (f"{f'By {on}, ' if m.past else ''}{formatting.show(len(still), 'count')} of {page_reads._count(len(names), 'lifts')} "
+            f"{'had' if m.past else 'has' if len(still) == 1 else 'have'} not moved, the longest {m.said(still[0])}, since "
+            f"{m.on(held[still[0]].since)}." if still else f"None of {page_reads._count(len(names), 'lifts')} "
+            f"{f'was at a standstill on {on}' if m.past else 'is at a standstill'}.")
     return [page_reads._read(m, _name(want.name, want.by), (lead,), said=title, rest=[
         *(held[name].says[0] for name in order), around.NOT_WHY])]
 
@@ -900,8 +913,8 @@ def _nearby(m, name: str, since: date) -> list[_Thing]:
     other by its own name. since: as _thing has it."""
     out = []
     for near in NEAR:
-        thing = (_sets(m, m.exercise(name), since) if name.startswith("lift:") else None) if near == "sets" else (
-            _thing(m, near, since=since) if near != name else None)
+        thing = (_sets(m, m.exercise(name), since, m.last) if name.startswith("lift:") else None) if near == "sets" else (
+            _thing(m, near, since=since, last=m.last) if near != name else None)
         out += [thing] if thing else []
     return out
 
