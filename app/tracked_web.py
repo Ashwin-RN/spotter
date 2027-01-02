@@ -59,7 +59,7 @@ def count(user_id: int) -> int:
     """How many rows the page has, for the row on Progress."""
     with db.reading() as s:
         user = s.get(User, user_id)
-        return len(tracking.shown(s, user, users.today_for(user)).shown)
+        return tracking.count(s, user, users.today_for(user))
 
 
 def read(user_id: int) -> dict:
