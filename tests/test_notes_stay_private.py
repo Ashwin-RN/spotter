@@ -206,7 +206,7 @@ def test_no_word_of_a_private_note_is_in_any_answer_card_refusal_or_call_log_row
 
 # Where notes belong: their own calls, the answers that take notes along, and a log, which says the notes that bear on it.
 BELONG = {"log", "write_log", "get_data", "edit_entry", "delete_entry", "restore_entry", "get_figures", "get_progress",
-          "get_trends", "get_goals"}
+          "get_trends", "get_goals", "get_routines"}
 
 
 def test_with_sharing_on_the_same_calls_give_the_notes_where_they_belong_and_the_call_log_none(person, caplog):

@@ -51,7 +51,7 @@ SWITCHED_TOOLS = {
     "send_feedback": "3857a5203138c9aab550d9bb32f20f98404aaca0c596795da57a3a2810526cc1",
     "save_routine": "a24735f13ccaab0901a6418e661d9adcff6f3e86d7c6321f7cb29dab77bccef5",
     "save_program": "9129cd1b90dd5def140219575f06d6844dee74cdd4cf6078bedc9ab5c6d4ccf5",
-    "get_routines": "f3b63f9a997444486c7fc082d81a43a5f0d9840654c1393786095e8c469db0cc",
+    "get_routines": "cc986b9165b85547c66012e99d86bada3db2398a26e17c4860be1ab02fcefdef",
     "what_is_logged": "3d03c436d3b23443e7151b44db11edf71e0cdebcf12ec19e397cb448e4dbbd50",
     "get_data": "2d14f7bba6e27676dbd7f5da0ab13b79b590eee008a42962bda1a1d0b786a8b4",
 }

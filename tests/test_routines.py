@@ -844,7 +844,11 @@ def test_the_published_words_arguments_results_and_annotations_are_the_contract_
                     "saved."),  # C5c: the summary leads with the program's words
         "program": ("The person's program, present only when one is saved: this week's number, today's routine, the "
                     "next one and this week's days."),  # C5c, the note of 2026-11-23: optional
-        "note": "Present when no routine is saved.", "links": "Pages to offer the person. Put links last in a reply."}
+        "note": "Present when no routine is saved.", "links": "Pages to offer the person. Put links last in a reply.",
+        # what any plan has to fit: test_what_binds_a_plan.py
+        "limits": "What they cannot do or do not want. Keep to every one.",
+        "notes": "What they said of themselves. A plan has to fit it.", "going_on": "What is happening now, or is to come.",
+        "more_notes": "How many more notes, and how to read them.", "notes_off": "Present when notes are not shared."}
     assert {k: v["description"] for k, v in got["$defs"]["RevisedRoutineToLog"]["properties"].items()} == {
         "id": ID_WORDS, "name": NAME_IN, "saved_on": "The person's date when the routine was last saved.",
         "lifts": LIFTS_IN, "words": ("The routine's items in words, each lift with the weight to log, in the person's "

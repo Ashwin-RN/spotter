@@ -641,6 +641,7 @@ def import_rows(today: date) -> list[dict]:
 # The fields a result gained on the stores the site uses (docs/rebirth.md): the one answer shape (Stage 8: a write's id,
 # revision and summary, a read's summary), the reads folded in (Stage 8), the bound import (Stage 9), notes, items, the
 # standing and the link (Stage 10), and the questions setting and earlier targets (figures-phase-1.md, 1n and 1b).
+BINDS_A_PLAN = {"limits", "notes", "going_on", "more_notes", "notes_off"}  # test_what_binds_a_plan.py
 CONTEXT_FIELDS = {"context", "context_complete", "context_cursor", "context_filters"}
 GAINED = {
     "whoami": {"notes_note", "suggest_questions", "summary", "wants"}, "list_exercises": {"summary"}, "guide": {"summary"},
@@ -649,6 +650,7 @@ GAINED = {
     "edit_entry": {"revision", "day", "undo", "proposal", "expires_at", "results", "held"},
     "restore_entry": {"revision", "day", "undo", "proposal", "expires_at", "results"},
     "delete_entry": {"revision", "matches"}, "find_food": {"repeat"}, "save_food": {"revision"}, "save_routine": {"revision"},
+    "get_routines": BINDS_A_PLAN,
     "save_program": {"revision"}, "get_trends": {"import_note", "not_known", "wishes", *CONTEXT_FIELDS},
     "get_goals": {"wishes", *CONTEXT_FIELDS}, "get_figures": CONTEXT_FIELDS,  # first-time-set-up.md: the notes with it
     "import_entries": {"token", "expires_at", "batch", "changed", "more_changed", "accepted", "weight_review"},
@@ -767,6 +769,7 @@ MET_ELSEWHERE = {
     "set_goal": {"limit", "offer"},  # with limits, and a goal that is reached: test_goal_aims.py
     "edit_entry": {*BIG_CHANGE, *SEVERAL, "held"}, "restore_entry": {*BIG_CHANGE, *SEVERAL},  # held: test_asks.py
     "find_food": {"repeat"},  # test_rebirth_folded.py
+    "get_routines": BINDS_A_PLAN,
     "import_entries": {"accepted", "weight_review"},  # test_import_parts.py, test_rebirth_import_batch.py
     # queries: test_rebirth_folded.py; area context: test_rebirth_memory.py; earlier_targets: test_targets_held.py
     "get_data": {"results", "view", "markdown", "returned", "complete", "cursor", "exercises", "relevant",
