@@ -31,8 +31,8 @@ from app import around, chance, db, formatting, pieces, rules, times, users
 from app.fitness_store import ActivityCardio, ActivitySession, ActivitySet
 from app.measure_store import Event
 from app.models import Exercise, User
-from app.services import (asks, by_name, common, compare, fields, food, lifts, memory, page_reads, reads_around, reads_worked, review, routines,
-                          spells, subjects, targets, towards)
+from app.services import (asks, by_name, common, compare, fields, food, happened, lifts, memory, page_reads, reads_around, reads_worked, review,
+                          routines, spells, subjects, targets, towards)
 
 log_ = logging.getLogger("spotter.bears_on")
 
@@ -336,6 +336,13 @@ def _working_towards(b: _Beside) -> list[str]:
         elif not said:
             out.append(review.goal_line(kept, b.m.today) if kept else f"{review.called(one.held, b.m.today)}.")
     return out
+
+
+def _going_on(b: _Beside) -> list[str]:
+    """What the person said is happening, or is to come: every event that is not over, by its first day."""
+    return [f"{x.said}, {happened.between(x.first, x.last, b.m.today)}"
+            for x in spells.compared(b.m.s, b.m.user, today=b.m.today)
+            if x.source == "event" and (x.last is None or x.last >= b.m.today) and not subjects.quiet(x.called, b.unsaid)]
 
 
 def _more_notes(b: _Beside) -> str | None:
@@ -802,11 +809,12 @@ class Part(NamedTuple):
 PARTS = (
     Part("limits", _limits, lead=(True, True)),
     Part("notes", lambda b: b.notes.lines, lead=(False, True)),  # what they said of it binds the whole answer, whatever its kind
+    Part("going_on", _going_on, lead=(False, True)),
     Part("calories", _calories, ("figure:food",), broad=False, of="food", lead=(False, True)),
     Part("working_towards", _working_towards, lead=(True, False)),
     Part("then_and_now", _then_and_now),
     Part("more_notes", _more_notes),
-    Part("notes_off", lambda b: None if b.m.tried("notes_off", lambda: b.m.sends_notes, True) else NOT_SENT),
+    Part("notes_off", lambda b: None if b.m.sends_notes else NOT_SENT),
     Part("usual_meals", _usual_meals, FOOD),
     Part("food_today", _food_today, FOOD),
     Part("higher_eating_days", _higher_days, FOOD, of="food"),

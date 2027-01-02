@@ -127,12 +127,16 @@ def _moment_words(moment: str | None) -> str:
 
 
 def dates(row, today: date) -> str:
+    return between(row.on_date, row.until, today)
+
+
+def between(first: date, last: date | None, today: date) -> str:
     """'8 to 12 Nov', 'Sun 14 Mar, 79 days to go' or 'from 8 Nov, no last day said'."""
-    if row.until is None:
-        text = f"from {formatting.days(row.on_date, row.on_date, today)}, {around.NO_LAST}"
+    if last is None:
+        text = f"from {formatting.days(first, first, today)}, {around.NO_LAST}"
     else:
-        text = formatting.day(row.on_date, today) if row.until == row.on_date else formatting.days(row.on_date, row.until, today)
-    return text + (f", {formatting.count(to_go, 'day')} to go" if (to_go := (row.on_date - today).days) > 0 else "")
+        text = formatting.day(first, today) if last == first else formatting.days(first, last, today)
+    return text + (f", {formatting.count(to_go, 'day')} to go" if (to_go := (first - today).days) > 0 else "")
 
 
 def sentence(row, today: date) -> str:

@@ -392,8 +392,12 @@ class _Moment:
 
     @property
     def sends_notes(self) -> bool:
-        """Whether an assistant gets the person's notes at all, by their own choice."""
-        return self._notes_told is not None
+        """Whether an assistant gets the person's notes at all, by their own choice. True where they cannot be read: what needs
+        them says that."""
+        try:
+            return self._notes_told is not None
+        except Exception:  # noqa: BLE001 - it is the error of the things that need them, and is raised to each
+            return True
 
     @property
     def _notes_told(self) -> list | None:

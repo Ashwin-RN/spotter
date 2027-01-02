@@ -3848,6 +3848,7 @@ class Figures(BaseModel):
     links: ViewLinks | None = Field(default=None, description=VIEW_LINKS)
     # What bears on a question, each present when there is something to say (services/bears_on.PARTS). A note is the person's words.
     limits: list[str] | None = Field(default=None, description="What they cannot do or do not want. Keep to every one.")
+    going_on: list[str] | None = Field(default=None, description="What is happening in their life now, or is to come. The answer has to fit it.")
     calories: list[str] | None = Field(
         default=None, description="What to eat for their goal, and the ways to it, worked out: do no sums. Pick the way that fits "
                                   "what you know of them, and say why.")
