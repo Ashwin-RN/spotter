@@ -157,6 +157,7 @@ def said(thing: str, value: float, side: str) -> str:
 # ---------------------------------------------------------------- which there are
 
 SPAN = "days"  # in the details of a row of their own thing: for how many days it is, where that is not 1
+STARTED = "started"  # the same: that its thing was made or brought back for it. A change of the target takes this away
 
 
 def _of_thing(row: PlanGoal, thing: Thing) -> Target:
@@ -275,17 +276,24 @@ def _moved(s, row: PlanGoal, today: date, by: str, **new) -> bool:
     return True
 
 
-def put_own(s, user: User, thing: Thing, row: PlanGoal | None, value: float | None, by: str, side: str = "", span: int = 1) -> bool:
-    """thing: as it is read now. row: the one that is changed, None for a first target. side and span: what it is from now on, for one that is set."""
+def put_own(s, user: User, thing: Thing, row: PlanGoal | None, value: float | None, by: str, side: str = "", span: int = 1,
+            started: bool = False) -> bool:
+    """thing: as it is read now. row: the one that is changed, None for a first target. side and span: what it is from now on, for one that is set.
+    started: whether its thing is there only for this."""
     today = users.today_for(user)
     if value is None:
         return row is not None and _moved(s, row, today, by, status="dropped")
-    new = {"target_value": value, "status": "open", "direction": WAY_OF[side], "details": details.dump({SPAN: span} if span != 1 else {})}
+    new = {"target_value": value, "status": "open", "direction": WAY_OF[side], "details": details.dump({**({SPAN: span} if span != 1 else {}), **({STARTED: True} if started else {})})}
     if row is not None:
         return _moved(s, row, today, by, **new)
     s.add(PlanGoal(user_id=user.id, kind=AMOUNT, unit="own", thing_id=thing.id, start_value=0.0, start_date=today, text="", **new))
     s.flush()
     return True
+
+
+def started(row: PlanGoal) -> bool:
+    """Whether a target stands as it did when its thing was made for it."""
+    return bool(details.load(row.details).get(STARTED))
 
 
 def settings(user: User) -> dict[str, int | None]:

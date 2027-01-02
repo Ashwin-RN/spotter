@@ -179,6 +179,12 @@ def named(s, user_id: int, name, sort: str, *, deleted: bool = False) -> Thing |
     return s.scalar(query if deleted else query.where(Thing.deleted_at.is_(None)))
 
 
+def gone(s, user_id: int, name, sort: str) -> Thing | None:
+    """The person's thing of a name that was deleted."""
+    thing = named(s, user_id, name, sort, deleted=True)
+    return thing if thing is not None and thing.deleted_at is not None else None
+
+
 def find(s, user_id: int, name, sort: str) -> Thing | None:
     """The person's thing a name is read as."""
     thing = named(s, user_id, name, sort)

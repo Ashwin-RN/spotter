@@ -37,7 +37,7 @@ from math import isclose
 from types import MappingProxyType
 from typing import NamedTuple
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, or_, select
 
 from app import day_rules, fitness_store, formatting, metrics, pieces, rules, users, whole
 from app.fitness_store import FoodLog, FoodSaved, PlanChange, PlanGoal
@@ -669,6 +669,14 @@ def entries_of(s, thing: Thing) -> Entries:
     said = counted(s, user, None, None, users.today_for(user), every, {each: each for each in every})
     count += sum(row["thing"] == thing.name for row in said)
     return Entries(count, count > 0)
+
+
+def unused(s, thing: Thing) -> bool:
+    """Whether nothing was ever logged of a thing, nothing holds it, it holds nothing, and no other is read with it."""
+    return not (entries_of(s, thing).count or [*things.joined_to(s, thing)] != [thing.id]
+                or s.scalar(select(Tally.id).where(Tally.user_id == thing.user_id, Tally.thing_id == thing.id).limit(1))
+                or s.scalar(select(Amount.id).where(Amount.user_id == thing.user_id, or_(
+                    Amount.thing_id == thing.id, getattr(Amount, link(Thing)) == thing.id)).limit(1)))
 
 
 def with_figure(s, thing: Thing, of: Iterable[int]) -> int:

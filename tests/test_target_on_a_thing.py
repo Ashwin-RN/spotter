@@ -95,7 +95,7 @@ def started(send, ago: int) -> None:
 def test_a_new_name_with_its_unit_starts_the_thing_and_sets_the_target(send):
     out = goal(send, "Zorbium", low="400 mg")
     assert out["saved"] == "Saved: 400 mg of Zorbium a day or more, from Thu 17 Dec. Counts food and what you take."
-    assert out["note"] == f"New: Zorbium. To take back both: set_goal as undo has it, then delete_entry, kind thing, entry_id {of(send).id}."
+    assert out["note"] == "New: Zorbium. To take back both: set_goal as undo has it."
     assert (of(send).unit, of(send).followed) == ("mg", "all") and stands(send) == {"Zorbium": "400 mg of Zorbium a day or more"}
 
 
@@ -157,10 +157,6 @@ def test_the_way_back_of_a_change_gives_the_one_before(send):
 def test_undoing_a_target_that_started_its_thing_takes_back_both(send):
     out = goal(send, low="400 mg")
     assert "error" not in send("set_goal", **out["amount"]["undo"])
-    thing = of(send)
-    with db.session_scope() as s:
-        assert things.in_use(s, s.get(Thing, thing.id)) is None
-        things.delete(s, s.get(Thing, thing.id), "web")
     assert of(send) is None and stands(send) == {}
     gone = send("restore_entry", kind="goal", entry_id=out["id"], undo_edit=True, revision=2)
     assert gone["message"] == "Zorbium was deleted." and stands(send) == {}

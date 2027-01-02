@@ -118,7 +118,7 @@ def named_by(s, row, thing: str, data: dict) -> bool:
     """Whether an amount's row is of what amount_of names. thing: as amount_of gives it."""
     if thing != OWN:
         return targets.thing_of(row) == thing
-    named = (things.find(s, row.user_id, data["amount_of"], sort) for sort in things.SORTS)
+    named = (look(s, row.user_id, data["amount_of"], sort) for sort in things.SORTS for look in (things.find, things.gone))
     return targets.thing_of(row) in {things.id_of(one) for one in named if one is not None}
 
 
@@ -147,6 +147,7 @@ def _own_amount(s, user, data: dict, by: str, row) -> tuple[dict | None, dict | 
     asked, had = _asked(data, given), holding.before(s, user.id)
     every, stands = targets.every(s, user), targets.held(s, user, today).on(today)
     thing, name = (s.get(Thing, every[targets.thing_of(row)].thing), None) if row is not None else (None, data.get("amount_of"))
+    both = row is not None and common.sent(data.get("amount_of"))  # the way back names the target and the thing that came with it
     if thing is None:
         name, err = things.line(name, "amount_of")
         if err:
@@ -166,7 +167,10 @@ def _own_amount(s, user, data: dict, by: str, row) -> tuple[dict | None, dict | 
             return no(f"There is no target on {rules.quote(name or thing.name)}.", things.WROTE_NOTHING)
         moved = targets.put_own(s, user, thing, its, None, by)
         said = f"Taken away: {before}. The days it held for keep it." if moved else f"There was no {held.word.lower()}."
-        return _own_answer(its, thing, said, was, _own_undo(its, stood, was, stands) if moved else None, data), None
+        goes = both and moved and targets.started(its) and amounts.unused(s, thing)
+        _, err = things.delete(s, thing, by) if goes else (None, None)
+        too = f"{rules.quote(thing.name)} is gone too: it was there only for this target, and nothing was logged of it. undo brings back both." if goes else ""
+        return {**_own_answer(its, thing, said, was, _own_undo(its, stood, was, stands, goes and thing) if moved else None, data), **holding.said(too)}, err
     if not given:
         if row is None or status != "open":
             return no(f"The amount of {rules.quote(name or thing.name)} is missing.", f"{things.WROTE_NOTHING} Send low for at least, high for at most.",
@@ -182,8 +186,10 @@ def _own_amount(s, user, data: dict, by: str, row) -> tuple[dict | None, dict | 
     value, err = amounts.number(asked.number, "amount", name or thing.name, above=side == "or more")  # at most 0 is none at all
     if err:
         return None, {**err, "field": asked.field}
-    if thing is None:
-        thing, err = things.make(s, user.id, name, *((things.OWN,) if _counted(name, asked.unit) else (things.SUBSTANCE, asked.unit)))
+    started = thing is None or both and thing.deleted_at is not None
+    if started:
+        thing, err = things.make(s, user.id, *((thing.name, thing.sort, thing.unit) if thing is not None else
+                                               (name, things.OWN) if _counted(name, asked.unit) else (name, things.SUBSTANCE, asked.unit)))
         if err:
             return None, err
         thing = holding.read_as(s, thing)
@@ -200,7 +206,7 @@ def _own_amount(s, user, data: dict, by: str, row) -> tuple[dict | None, dict | 
     if thing.followed == things.NOT_FOLLOWED:
         things.follow(s, thing, things.IN_FOOD_TOO if thing.sort == things.SUBSTANCE else things.WHEN_TAKEN, by)
     days = asked.days or (stood.days if stood else 1)
-    moved = targets.put_own(s, user, thing, its, value, by, side, days)
+    moved = targets.put_own(s, user, thing, its, value, by, side, days, started)
     its, now = its or targets.row(s, user.id, things.id_of(thing)), targets.every(s, user)[things.id_of(thing)]
     says, extra = now.said(value, side), ""
     if thing.sort == things.OWN:
@@ -214,15 +220,16 @@ def _own_amount(s, user, data: dict, by: str, row) -> tuple[dict | None, dict | 
                  " Counts food and what you take." if thing.id in things.food_from(s, user.id, today) else
                  " Counts what you log of it. Food counts once a food or a pill says how much it holds.")
     news, _ = holding.news(s, user.id, had)
-    back = f"To take back both: set_goal as undo has it, then delete_entry, kind thing, entry_id {thing.id}." if thing.id not in had else ""
-    out = _own_answer(its, thing, said, was, _own_undo(its, stood, was, stands) if moved else None, data, says, holding.plain(value))
+    both = started and amounts.unused(s, thing)
+    back = "To take back both: set_goal as undo has it." if both else ""
+    out = _own_answer(its, thing, said, was, _own_undo(its, stood, was, stands, both and thing) if moved else None, data, says, holding.plain(value))
     return {**out, **holding.said(news, back, extra)}, None
 
 
-def _own_undo(its, stood, was, stands) -> dict:
+def _own_undo(its, stood, was, stands, both: Thing | bool = False) -> dict:
     """What set_goal takes to put it back as it was. its: the row that was changed: 2 things of theirs can have 1 name. The number is the one that is kept,
-    whole, and not as it is read."""
-    row = {"goal_id": its.id, "revision": its.revision}  # sent after a later change, it is refused as stale
+    whole, and not as it is read. both: the thing that comes or goes with it, which is then named too."""
+    row = {"goal_id": its.id, "revision": its.revision, **({"amount_of": both.name} if both else {})}  # sent after a later change, it is refused as stale
     if stood is None:
         return {**row, "status": "dropped"}
     number = " ".join(filter(None, (formatting.whole(was), stood.quantity)))
