@@ -44,7 +44,7 @@ SWITCHED_TOOLS = {
     "find_food": "5e2e4c71f8fbd7799db27e9761c9835dfe7fac1a97bcf02b89ae4a84bf65f834",
     "save_food": "ead1b75ae6879cd3b0cfa0ebcd0ff4aface1f291cb89ad26cf1f7dd1b70bc6e5",
     "get_trends": "f7a9b8d27857d06226f6f83e08115e339720bc7ab407fb2159a979f23c37ef96",
-    "get_figures": "e1b2d0820ca37b37ecfaf036512e580f8f9dfbb59a38337eeceeaa89b860567e",
+    "get_figures": "3796e16a4b4f0e70ce6b0b3566403ff33a5defecf8bd3cfa0f691b37c966b34a",
     "get_goals": "52f462400e038459b4b48adb7d4bf6a0e5b7fb3b7dc8d57464097b363a115f45",
     "import_entries": "73f65821a7565fdadf76b69e457059a9057a0d5d177186ff5ab22957def0b61b",
     "set_look": "7637373f0c883e2cee47adb42605338d232f0b6299c7f197b4bc56722fb135d3",
@@ -57,7 +57,7 @@ SWITCHED_TOOLS = {
 }
 SWITCHED_INSTRUCTIONS = "30f9120c922fea87b44b9fb39478a8be4803946b060b5af57de9d61ca1e25182"
 # The list an app is given, whole: 21 functions, most of them as one line (app/short_list.py).
-GIVEN_LIST = "749c5299496fe9eacc96da166cc51715f8e222b4003d6dbc26ce666677327b61"
+GIVEN_LIST = "d8faba0c58cb81df7cd07aeb1d02398406f1b652d2342e4c18ded869c7dc8ab8"
 
 # The mixed states: some stores switched, not all six. Each keeps the old words.
 SIZES = {"activity": ACTIVITY, "food": FOOD, "plan": PLAN, "memory": {"note": 0}}

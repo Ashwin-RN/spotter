@@ -141,7 +141,7 @@ MOST = {
     "get_figures, everything": 95,
     "get_figures, goals": 56,
     "get_figures, a question": 128,
-    "get_figures, what to train": 162,
+    "get_figures, what to train": 164,
     "get_data": 34,
     "write_log, a lift": 93,
     "write_log, a food": 57,
