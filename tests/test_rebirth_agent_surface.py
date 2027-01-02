@@ -57,7 +57,7 @@ SWITCHED_TOOLS = {
 }
 SWITCHED_INSTRUCTIONS = "30f9120c922fea87b44b9fb39478a8be4803946b060b5af57de9d61ca1e25182"
 # The list an app is given, whole: 21 functions, most of them as one line (app/short_list.py).
-GIVEN_LIST = "c65c8e6d02eb3b6d664b3d9b51c52b7035cc9a771fbb7cb6b2c169e4a0366790"
+GIVEN_LIST = "83561f6a28d8371ed570b1aa9efbfa79218873f974efa1bd477c874214dbb9c2"
 
 # The mixed states: some stores switched, not all six. Each keeps the old words.
 SIZES = {"activity": ACTIVITY, "food": FOOD, "plan": PLAN, "memory": {"note": 0}}
