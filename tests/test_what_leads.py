@@ -107,7 +107,7 @@ def test_notes_that_cannot_be_read_do_not_fail_the_answer(site, monkeypatch, cap
     with caplog.at_level(logging.ERROR):
         out = ask(site)
     assert out["results"] == before["results"] and out["last_2_weeks"] == before["last_2_weeks"]
-    assert out["note"].startswith("Could not be read this time: limits, working towards, ") and "notes" in out["note"]
+    assert out["note"].startswith("Could not be read this time: limits, notes, working towards, ") and "notes" in out["note"]
     assert "knee" not in said(out) + caplog.text
 
 

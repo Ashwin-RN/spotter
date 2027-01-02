@@ -152,7 +152,7 @@ def test_the_parts_come_in_the_contract_s_order_with_the_limits_before_the_figur
     note(uid, "Squat 120 kg", "aim", ["squat"])
     note(uid, "I like the early hours", "fact", ["workouts"])
     out = ask(site, "What should I eat before squats?", about=["food", "squat"])
-    order = ["limits", "results", "links", "working_towards", "then_and_now", "notes", "usual_meals", "food_today",
+    order = ["limits", "notes", "results", "links", "working_towards", "then_and_now", "usual_meals", "food_today",
              "higher_eating_days", "last_2_weeks", "usual_week", "saved_workouts", "so_far"]
     assert [name for name in out if name in order] == order
 
