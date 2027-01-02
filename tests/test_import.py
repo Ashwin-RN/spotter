@@ -1234,7 +1234,7 @@ def test_the_result_shape_and_its_summaries(user):
                                   "refused. Weigh-ins run from 80 kg to 81.4 kg. The heaviest set is 140 kg.")
     # 81.4 is 3.04% above 79, the one weigh-in of its 7 days
     assert preview["note"] == (SESSION_NOTE + " 1 weigh-in is more than 3% from the 7-day average before it: 81.4 kg on "
-                               "Mon 9 Nov against 79 kg. Nothing is saved until the person confirms.")
+                               "Mon 9 Nov against 79 kg. Nothing is added to their log until the person confirms.")
     assert preview["weight_review"] == {"older": None, "unusual": [
         {"row": 3, "date": ago(1), "kg": 81.4, "average_kg": 79.0}]}
     assert preview["links"]["day"].endswith("/day/" + ago(1)) and preview["links"]["progress"].endswith("/progress")

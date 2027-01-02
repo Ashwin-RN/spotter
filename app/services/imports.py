@@ -3256,7 +3256,7 @@ def _result(rows, dry, units, decided, failed, day_taken, missed, to_write, impo
     note = _note(dry, to_write, cardio_estimated, within, imported, out)
     if review:
         out["weight_review"] = review
-        note = f"{note or ''} {_review_words(review, today)} Nothing is saved until the person confirms.".strip()
+        note = f"{note or ''} {_review_words(review, today)} Nothing is added to their log until the person confirms.".strip()
     if note:
         out["note"] = note
     # entry_id is the row's own kind's (its kind) unless the source id was written as another kind (P6 fix round,
