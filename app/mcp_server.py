@@ -2254,6 +2254,16 @@ def one_name(value):
 
 
 Show = Annotated[list[str | dict[str, Any]], BeforeValidator(one_name)]
+# An answer to a question holds more than its link draws, often enough to answer the next question with no page to show for it.
+NEXT_QUESTION = ("The link draws results alone. For their next question, even about a part of this, call get_figures again with "
+                 "show as their own word for it, and give its link.")
+
+
+def with_next_question(answer: dict) -> dict:
+    """An answer to a question, its note saying that the next question has a page of its own. One with no link says nothing of it."""
+    if not answer.get("links"):
+        return answer
+    return {**answer, "note": " ".join(filter(None, (answer.get("note"), NEXT_QUESTION)))}
 
 
 def figures_work(show, over, account: int, from_date=None, to_date=None, context: bool = False, question=None, about=None,
@@ -2267,7 +2277,7 @@ def figures_work(show, over, account: int, from_date=None, to_date=None, context
             return read
         ask, missed, beside = read
         if beside is not None:  # their notes are among what bears on it, so context adds nothing
-            return page_reads.answer(account, ask, missed, functools.partial(bears_on.begin, beside))
+            return with_next_question(page_reads.answer(account, ask, missed, functools.partial(bears_on.begin, beside)))
         answer = page_reads.answer(account, ask, missed, functools.partial(bears_on.begin_quiet, show))
         of = page_reads.notes_of(account, ask) if context else {}
     return with_fitting(answer, account, context, **of)  # its notes are read after, by the choices as they are then
