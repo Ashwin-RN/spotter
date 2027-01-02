@@ -50,9 +50,10 @@ WRITE_LOG = (
     "\"Dropped to\", no rest, rest-pause: next part, same_set true\n"
     "cardio: parts: [{movement, minutes, distance_km or distance_mi}], details: {avg_hr}\n"
     "bodyweight: details: {kg or lb}\n"
-    "food: once eaten (\"save my\" and a meal or a snack, with no word that they had it: save_food, not this). "
+    "food: once eaten (\"save my\" and a meal or a snack, with no word they had it: save_food). "
     "details: {entries: [{description, portion (needed: 3 eggs), meal, kcal, estimated, protein_g, "
-    "carbs_g, fat_g}]}, or from find_food: {usda_fdc_id, grams} or {saved_food_id, servings}, or the same as one before: "
+    "carbs_g, fat_g (they gave none of the 3: your estimate, also beside their kcal), macros_estimated (false: "
+    "theirs)}]}, or from find_food: {usda_fdc_id, grams} or {saved_food_id, servings}, or the same as one before: "
     "{like: its id, times}. A food whose number does not fit their word for it, such as a splash of oil, 100 ml, "
     "goes in once they say which\n"
     "measurement: details: {kind, value}, such as waist, sleep_hours, steps\n"
@@ -117,7 +118,7 @@ LIST = {
         Listed("get_routines", "Their saved workouts and program.")),
     "Food and names": (
         Listed("find_food", "Finds a saved food, or one in the food table, before it is logged.", ("query",)),
-        Listed("save_food", "Keeps a food or a meal under their name for it, to log by that name later, as in \"save my morning shake: milk and oats\". "
+        Listed("save_food", "Keeps a food or meal under their name, to log by it later, as in \"save my morning shake: milk, oats\". "
                             "Logs nothing.", ("name",)),
         Listed("list_exercises", "The names of lifts and activities.", ("search", "kind"))),
     "Put it right": (
