@@ -153,7 +153,7 @@ def test_a_day_says_what_was_taken_and_gives_what_changes_it(chat):
     first = take(chat, count=2, holds=[one("Zorbium", 100)], n=1)
     take(chat, "Sauna", form=None, n=1)
     said = day(chat, 1)
-    assert [(each["id"], each["name"], each["count"], each["form"], each["revision"]) for each in said["taken"]] == [
+    assert [(each["id"], each["name"], each["count"], each.get("form"), each["revision"]) for each in said["taken"]] == [
         (first["id"], "Zorbium", 2, "pill", 1), (first["id"] + 1, "Sauna", 1, None, 1)]
     assert said["taken"][0]["holds"] == [{"name": "Zorbium", "amount": 200, "unit": "mg", "from": "label", "as_said": "100 mg for 1"}]
     assert "Zorbium, 2 × pill: 200 mg of Zorbium (100 mg for 1). Sauna, 1 ×." in said["summary"]

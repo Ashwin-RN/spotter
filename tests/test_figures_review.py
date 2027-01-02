@@ -323,7 +323,7 @@ def test_the_bests_are_read_for_the_first_time_and_say_the_other_was_not(diary):
     wanted, missed = page_reads.asked(diary.uid, ["steps", "bests"], MONTHS, None)
     assert missed == [] and [pieces.link_name(w) for w in wanted.wants] == [f"steps~{LAST}", "progress~best-list"]
     assert page_reads.answer(diary.uid, wanted)["note"] == (
-        "Not read: progress~best-list against 2026-11-01 to 2026-11-30. The answer is without that time: ask for it in a call of "
+        "Not read: bests against 2026-11-01 to 2026-11-30. The answer is without that time: ask for it in a call of "
         "its own.")
 
 

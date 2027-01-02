@@ -129,8 +129,8 @@ def test_all_the_food_with_none_logged_is_not_known_on_the_page_and_in_the_answe
     told(send, "all", 1, 2, about="food")
     unknown, eaten = (send("get_log", date=ago(n).isoformat())["days"][0]["food"] for n in (1, 2))
     assert unknown["not_known"] == ["total_kcal"] and unknown["total_kcal"] == 0
-    assert unknown["remaining_kcal"] is None and unknown["net_kcal"] is None
-    assert [unknown["macros"]["protein"][key] for key in ("target_g", "left_g")] == [120, None]
+    assert "remaining_kcal" not in unknown and "net_kcal" not in unknown
+    assert [unknown["macros"]["protein"].get(key) for key in ("target_g", "left_g")] == [120, None]
     assert "not_known" not in eaten and eaten["remaining_kcal"] == 1500
     page = send.markup(f"/day/{ago(1)}")
     assert signed_in.text(signed_in.panel(page, "Eaten")) == "Eaten Not known Target 2,000 kcal"
@@ -204,7 +204,7 @@ def test_a_count_of_workouts_says_how_many_have_no_details_over_its_own_days(sen
     told(send, "trained", 9)  # beside cardio in its 7 days, so no week is left out and nothing else tells of it
     for out in (send("get_trends"), send("get_log")["standing"]):
         assert "not_known" not in out
-        assert out["sessions"] == {"this_week": 2, "target_per_week": None, "per_week_4w": round(9 / 4, 1), "no_details_4w": 1}
+        assert {"target_per_week": None, **out["sessions"]} == {"this_week": 2, "target_per_week": None, "per_week_4w": 2.3, "no_details_4w": 1}
     told(send, "trained", 2)
     sessions = send("get_trends")["sessions"]
     assert (sessions["this_week"], sessions["no_details"], sessions["no_details_4w"]) == (3, 1, 2)

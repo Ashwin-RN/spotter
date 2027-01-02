@@ -80,9 +80,9 @@ def test_a_part_that_could_not_be_read_is_named_first_and_nothing_else_of_it(sit
     before = ask(site)
     monkeypatch.setattr(bears_on, "PARTS", tuple(p._replace(read=fails) if p.field in fields else p for p in bears_on.PARTS))
     out = ask(site)
-    assert next(iter(out)) == "note" and out["note"] == f"Could not be read this time: {words}."
+    assert next(iter(out)) == "note" and out["note"] == f"Could not be read this time: {words}. {before['note']}"
     assert {name: held for name, held in out.items() if name != "note"} == {
-        name: held for name, held in before.items() if name not in fields}
+        name: held for name, held in before.items() if name not in (*fields, "note")}
     assert "ValueError" not in said(out) and "No meat" not in said(out)
 
 
@@ -94,7 +94,7 @@ def test_what_the_note_says_already_stays_after_it(site, monkeypatch):
 
 def test_a_part_with_nothing_to_say_is_not_named(site):
     out = ask(site)
-    assert not {"limits", "notes", "saved_workouts", "note"} & {*out}
+    assert not {"limits", "notes", "saved_workouts"} & {*out} and "Could not be read" not in out["note"]
 
 
 def test_notes_that_cannot_be_read_do_not_fail_the_answer(site, monkeypatch, caplog):

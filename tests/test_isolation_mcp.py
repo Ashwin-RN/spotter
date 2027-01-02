@@ -158,7 +158,7 @@ def test_a_sees_none_of_bs_data(http, bob):
     log = ok(http, t, "get_log", {"days": 14})
     assert log["totals"] == {"sessions": 0, "weigh_ins": 0, "measurements": 0, "food_entries": 0,
                              "cardio_entries": 0}
-    assert all(not d["sessions"] and d["weigh_in"] is None and not d["measurements"] and not d["cardio"]
+    assert all(not d["sessions"] and "weigh_in" not in d and not d["measurements"] and not d["cardio"]
                for d in log["days"])
     found = ok(http, t, "find_food", {"query": "roti"})  # B saved a roti; A must not see it
     dal = ok(http, t, "find_food", {"query": "dal"})

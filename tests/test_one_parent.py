@@ -255,7 +255,7 @@ SAID = {
     "wishes": lambda a, v, *_: (v, a.out("trends")["wishes"]),
     "sessions.target_per_week": lambda a, v, *_: (f"lift session in the last 7 days, target {v}.", a.text("trends")),
     "sessions.per_week_4w": lambda a, v, *_: (f"{v} workouts a week", a.text("workouts", over="4w")),
-    "cardio.minutes_this_week": lambda a, v, *_: (f"{round(v)} cardio minutes in the last 7 days", a.text("trends")),
+    "cardio.minutes_this_week": lambda a, v, *_: (f"{v:g} cardio minutes in the last 7 days", a.text("trends")),
     "cardio.target_minutes": lambda a, v, *_: (f"cardio minutes in the last 7 days, target {v}.", a.text("trends")),
     "cardio.minutes_per_week_4w": lambda a, v, *_: (f"{v:g} min a week", a.text("cardio", over="4w")),
     "maintenance.kcal": lambda a, v, *_: (f"about {formatting.show(v, 'maintenance')} a day", a.text("maintenance")),
@@ -336,7 +336,7 @@ SAID = {
     "cardio.sessions[].pace.min_per_km": lambda a, v, _, c, x, *__: (f"pace {v} per km", entry(a, c, x)),
     "cardio.sessions[].estimate.kcal": lambda a, v, _, c, x, *__: (f"about {v} kcal estimated", entry(a, c, x)),
     "cardio.sessions[].machine_kcal": lambda a, v, c, x, *_: (f"the machine said {v} kcal", entry(a, c, x)),
-    "cardio.week.minutes": lambda a, v, *_: (f"{round(v)} cardio minutes in the last 7 days", a.text("trends")),
+    "cardio.week.minutes": lambda a, v, *_: (f"{v:g} cardio minutes in the last 7 days", a.text("trends")),
     "cardio.week.target_minutes": lambda a, v, *_: (f"cardio minutes in the last 7 days, target {v}.", a.text("trends")),
 
     "climbing.start": lambda a, v, *_: (on(v, False), climbs(a)),
@@ -753,7 +753,8 @@ def test_each_thing_says_the_second_time_it_was_not_read_for(full):
             assert missed and "error" in answers(full, show, over=MONTHS), show
             continue
         note = answers(full, show, over=MONTHS).get("note", "")
-        alone = [pieces.link_name(w) for w in ask.wants if w.by != "on:2026-11-01.2026-11-30"] + [str(ROWS)] * len(ask.questions)
+        unset = ask.questions or any(w.by != "on:2026-11-01.2026-11-30" for w in ask.wants)
+        alone = [{"food 15 Dec": "food 2026-12-15"}.get(str(show), str(show))] if unset else []
         assert re.findall("Not read: (.+?) against 2026-11-01", note) == alone and all(NOT_AGAINST.format(x) in note for x in alone), (show, note)
         assert "The answer is without that time" not in answers(full, show, over="this month").get("note", ""), show
 
@@ -763,11 +764,11 @@ def test_a_second_time_is_told_beside_what_does_take_it(full):
     assert note["error"] == "invalid_field"
     out = ok(mcp_server.figures_work(["food", "bests", "sleep vs October"], MONTHS, full))
     assert [r["show"] for r in out["results"]] == ["food~on:2026-11-01.2026-11-30", "progress~best-list", "sleep~on:2026-10-01.2026-10-31"]
-    assert out["note"].count("Not read") == 1 and NOT_AGAINST.format("progress~best-list") in out["note"]
+    assert out["note"].count("Not read") == 1 and NOT_AGAINST.format("bests") in out["note"]
     both = ok(mcp_server.figures_work(["goals and food vs last month"], None, full))["note"]  # said in show, of the last alone
     assert both.count("Not read") == 1 and NOT_AGAINST.format("goals") in both
     before = ok(mcp_server.figures_work(["food usual range"], "4w vs the time before", full))["note"]
-    assert "Not read: food~usual-range against the time before." in before
+    assert "Not read: food usual range against the time before." in before
 
 
 def test_names_with_nothing_to_compare_are_refused_with_two_times_as_before(full):

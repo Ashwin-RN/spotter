@@ -414,7 +414,7 @@ def test_the_database_counts_as_a_count_of_every_row_does(person, make_user, see
     said = [{"area": a["area"], "entries": a["entries"], "first": a["first"], "last": a["last"], "last_28d": a["last_28d"],
              "prior_28d": a["prior_28d"], "filled": {row[0]: row[-1] for row in a["fields"]}, "names": a.get("names", {})}
             for a in services.what_is_logged(person)["areas"]]
-    assert said == by_hand(person)
+    assert said == [{**area, "filled": area["filled"] if area["entries"] else {}} for area in by_hand(person)]
 
 
 def test_what_is_logged_reads_no_row_and_asks_no_more_of_a_longer_record(person, make_user, monkeypatch):

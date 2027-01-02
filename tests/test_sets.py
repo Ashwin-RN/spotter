@@ -231,7 +231,7 @@ STORED = [("Plank", 1, 0, None, 60, None), ("Plank", 2, 0, None, 60, None), ("Fa
 
 
 def _sets(session: dict) -> list[tuple]:
-    return [(x["exercise"], x["set_number"], x["weight_kg"], x["reps"], x["time_s"], x["distance_m"])
+    return [(x["exercise"], x["set_number"], x["weight_kg"], x.get("reps"), x.get("time_s"), x.get("distance_m"))
             for x in session["sets"]]
 
 

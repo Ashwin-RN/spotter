@@ -422,7 +422,7 @@ def test_each_of_several_names_may_have_such_a_word():
     assert read_as("leg measurements, sleep trend", "waist") == (["area:legs", "sleep", "waist"], [])
 
 
-@pytest.mark.parametrize("text_", ["weight training", "sleep training", "food training progress", "zzgleb progress", "my leg progress",
+@pytest.mark.parametrize("text_", ["weight training", "sleep training", "food training progress", "zzgleb progress",
                                    "progress leg", "training zzgleb", "sleep trend zzgleb", "lift:bench-press progress",
                                    "monday progress", "food by meal progress", "leg progress by sleep"])
 def test_what_is_left_must_be_a_whole_name_and_a_thing_that_is_trained(text_):

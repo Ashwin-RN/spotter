@@ -834,7 +834,7 @@ def test_every_key_of_every_real_result_is_modelled_at_every_depth(http, zoneles
     seen = every_result(http, sign())
     missing = set().union(*(unmodelled(r, model, name) for name, results in seen.items() for r, model in results))
     assert missing == LOG_GAINS
-    assert any(e["saved_food_name"] for r, _ in seen["get_log"] for d in r["days"]
+    assert any(e.get("saved_food_name") for r, _ in seen["get_log"] for d in r["days"]
                for meal in d["food"]["meals"].values() for e in meal)  # the saved roti is in there to be walked
 
 

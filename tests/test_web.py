@@ -5461,13 +5461,13 @@ def test_the_training_of_each_week_on_the_fixed_day(fixed_day, client):
     training = panel_read(page, "Last 28 days")
     assert training["beside"] == "12 lift sessions" and training["rows"] == {
         "Lift sessions a week": ("3", {"In the last 7 days": "3 lift sessions"}, ["This is the average of the last 4 weeks."]),
-        "Cardio in 7 days": ("85 min", {}, [])}
-    assert panel_read(page, "Cardio in 28 days")["beside"] == "85 min a week"
+        "Cardio in 7 days": ("84.5 min", {}, [])}
+    assert panel_read(page, "Cardio in 28 days")["beside"] == "85.3 min a week"
     s = reader()
     cardio = s.row(s.panel(page, "Last 28 days"), "Cardio in 7 days")
     assert [s.text(h) for h in cardio.find_all("h3")] == ["The 7 days up to"]
     assert weeks_said(page) == [f"{day} 3 lift sessions {minutes} min of cardio" for day, minutes in (
-        ("10 Nov", "85"), ("3 Nov", "85"), ("27 Oct", "86"), ("20 Oct", "86"))]
+        ("10 Nov", "84.5"), ("3 Nov", "85"), ("27 Oct", "85.5"), ("20 Oct", "86"))]
     # No target is set: Goals draws no week against one, and says where to set it.
     goals = client.get("/goals").text
     assert "Last 7 days" not in s.panels(goals) and "Daily targets" in s.rows(goals)
@@ -5749,7 +5749,7 @@ def test_now_is_the_latest_weigh_in_however_old_it_is_and_progress_says_its_day(
 
 
 def test_progress_reads_this_week_and_the_four_week_training_figures_apart(client):
-    """On the fixed day this week's figures and the 4-week ones print the same ("3" and "3", "85 min" twice),
+    """On the fixed day this week's figures and the 4-week ones print the same ("3" and "3", "84.5 min" and "85.3 min"),
     so a swap would pass there. Here two sessions 9 and 10 days ago and 40 min of cardio 10 days ago: no figure this
     week, 2 sessions and 40 min a week over 4 weeks: the average is over the weeks that can be spoken for, and both
     days are in the one week that has any training."""
@@ -6346,7 +6346,7 @@ def test_progress_leads_each_panel_with_its_figure_on_the_fixed_day(progress_fix
         "Body weight", "Eaten a day", "Last 28 days", "Cardio in 28 days"))
     assert (weight["figure"], weight["beside"]) == ("78.6 kg", "Down 1.3 kg since 14 Oct")
     assert (food["figure"], food["beside"]) == ("2,228 kcal", "7-day average")
-    assert (training["beside"], cardio["beside"]) == ("12 lift sessions", "85 min a week")
+    assert (training["beside"], cardio["beside"]) == ("12 lift sessions", "85.3 min a week")
     assert {row: held[0] for row, held in food["rows"].items()} == {
         "4-week average": "2,198 kcal", "Calories to keep your weight": "2,520 kcal"}
     assert services.get_trends(only_user().id)["maintenance"]["kcal"] == 2516
@@ -6758,7 +6758,7 @@ def lower_card(page: str, cls: str):
 
 def test_each_figure_of_progress_is_get_trends_own_on_the_fixed_day(progress_fixed):
     """Every figure get_trends gives, on the page once through the filter of its kind, its weekly rate of the weight apart, which
-    no page says. Fixed day: 78.6 kg the latest weigh-in, 28 of them, 2,228 and 2,198 kcal, 41%, 3 sessions, 85 min, and what
+    no page says. Fixed day: 78.6 kg the latest weigh-in, 28 of them, 2,228 and 2,198 kcal, 41%, 3 sessions, 84.5 min, and what
     holds the weight 2,516 shown "2,520", from 20 logged days, 21 Oct to 10 Nov."""
     t = services.get_trends(only_user().id)
     bw, cal, ses, car, m = t["bodyweight"], t["calories"], t["sessions"], t["cardio"], t["maintenance"]
@@ -6779,7 +6779,7 @@ def test_each_figure_of_progress_is_get_trends_own_on_the_fixed_day(progress_fix
         plain(ses["per_week_4w"], "count_avg"), plain(car["minutes_this_week"], "week_minutes"),
         f"{plain(car['minutes_per_week_4w'], 'week_minutes')} a week", plain(m["kcal"], "maintenance")]
     assert shown == ["78.6 kg", "78.6 kg", "28", "2,228 kcal", "2,198 kcal", "6 days", "27 days", "41%",
-                     "3 lift sessions", "3", "85 min", "85 min a week", "2,520 kcal"]
+                     "3 lift sessions", "3", "84.5 min", "85.3 min a week", "2,520 kcal"]
     assert (bw["now"], bw["now_on"], m["kcal"]) == (78.6, "2026-11-10", 2516)
     assert bw["rate_per_week"] and rate_said(bw["rate_per_week"]) not in reader().text(reader().main(progress_fixed))
     assert (holds[1]["Days counted"], holds[1]["Days with food"]) == (on(m["from"], m["to"]), plain(m["days_logged"], "count"))
@@ -6874,7 +6874,7 @@ def test_the_cardio_panel_on_the_fixed_day(progress_fixed):
     panel's name says, the pace get_cardio's m:ss and the best ever, and its last day a link. With no distance logged for an
     activity it has no pace."""
     cardio, s = panel_read(progress_fixed, "Cardio in 28 days"), reader()
-    assert (cardio["beside"], cardio["lines"]) == ("85 min a week", [])
+    assert (cardio["beside"], cardio["lines"]) == ("85.3 min a week", [])
     assert cardio["rows"] == {
         "Outdoor Run": ("121 min", {"Logged": "4 sessions", "Fastest pace ever": "5:54 per km", "Last done": "7 Nov"}, []),
         "Stationary Bike": ("100 min", {"Logged": "4 sessions", "Last done": "5 Nov"}, []),
@@ -6911,7 +6911,7 @@ def cardio_state(state: str) -> None:
 @pytest.mark.parametrize("state, shown", [
     ("no distance beside a distance", {
         "Outdoor Run": ("30 min", {"Logged": "1 session", "Fastest pace ever": "6:00 per km", "Last done": "10 Nov"}, []),
-        "Stationary Bike": ("46 min", {"Logged": "1 session", "Last done": "9 Nov"}, [])}),
+        "Stationary Bike": ("45.5 min", {"Logged": "1 session", "Last done": "9 Nov"}, [])}),
     ("no distance anywhere", {"Stationary Bike": ("40 min", {"Logged": "1 session", "Last done": "10 Nov"}, [])}),
     ("only older than 28 days", {
         "Outdoor Run": ("25 min", {"Logged": "1 session", "Fastest pace ever": "5:00 per km", "Last done": "8 Nov"}, []),

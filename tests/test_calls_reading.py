@@ -300,9 +300,9 @@ def answered(site) -> dict:
     client, token, uid, _ = site
     choose(uid, True, True)
     notes = {"notes": "n"}
-    logs = {"lifts": {"parts": [{"movement": "Back Squat", "weight_kg": 60, "reps": 5}], **notes},
+    logs = {"bodyweight": {"details": {"kg": 80}, **notes},  # first: a run has an estimate once there is a weigh-in
+            "lifts": {"parts": [{"movement": "Back Squat", "weight_kg": 60, "reps": 5}], **notes},
             "cardio": {"parts": [{"movement": "Outdoor Run", "minutes": 30, "distance_km": 5}], **notes},
-            "bodyweight": {"details": {"kg": 80}, **notes},
             "measurement": {"details": {"kind": "waist", "value": 84}, **notes},
             "food": {"details": {"entries": [{"description": "a", "kcal": 90}]}, **notes},
             "context": {"details": {"text": "a", "kind": "fact", "about": ["body"], "lasts": "until changed"}}}

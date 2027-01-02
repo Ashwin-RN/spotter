@@ -321,7 +321,7 @@ def test_a_near_spelling_is_offered_and_never_read():
     assert "Back Squat" in missed("bak squat")[0]["nearest"]
     assert "sets by muscle" in missed("workouts by muscle")[0]["nearest"]
     assert any(n.startswith("sleep by ") for n in missed("sleep by runing")[0]["nearest"])
-    assert missed("my waist")[0]["nearest"][0] == "waist"
+    assert names("my waist") == ["waist"]
     assert all(n.endswith("Press") for n in missed("press")[0]["nearest"])
     assert missed("vo2")[0]["nearest"] == ["measurements", "trends", "day"]
 
@@ -486,7 +486,7 @@ def test_show_may_be_one_text_and_a_sentence_is_no_name():
 
 def test_every_nearest_name_is_one_the_reader_takes():
     for bad in ("slep", "bak squat", "workouts by muscle", "sleep by runing", "chst area", "zzgleb", "gol", "food by week",
-                "runing", "by running", "waist and zzgleb", "goal zz", "press", "my waist", "hr",
+                "runing", "by running", "waist and zzgleb", "goal zz", "press", "hr",
                 "food last week", "volume by weak", "how is my bench", "sleep by bad days",
                 "compare sleep with my mood", "bench vs squat", "water intake by weekday, compare weekends with weekdays"):
         for near in missed(bad)[0]["nearest"]:

@@ -125,7 +125,7 @@ def test_the_sums_of_a_card_are_the_answer_s_own(chat):  # noqa: F811
     chat.send(**food(("Rice", 300, {"protein_g": 6.1}), meal="lunch"))
     kcal, protein = part(chat, **food(("Eggs", 200, {"protein_g": 18.2})))["picture"]["rows"]
     assert f"Day total {kcal['day']['words']}" in chat.said["summary"] and f"{kcal['left']['words']} left of the" in chat.said["summary"]
-    assert f"Protein {protein['day']['words']}, {protein['left']['words'].removeprefix('about ')} left" in chat.said["summary"]
+    assert f"Protein {protein['day']['words']}, estimated, {protein['left']['words'].removeprefix('about ')} left" in chat.said["summary"]
 
 
 def test_what_has_a_target_comes_first_and_the_rest_keeps_its_order(chat):  # noqa: F811

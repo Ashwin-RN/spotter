@@ -337,10 +337,11 @@ def test_through_mcp_the_day_with_a_goal_fits_the_published_shape(http):
     r = ok(http, token, "log", {"kind": "food", "details": {"entries": [WRAP]}})
     assert r["day"]["macros"]["protein"] == {"g": 32, "target_g": 150, "left_g": 118, "entries_without": 0}
     day = ok(http, token, "get_log", {})["days"][0]["food"]
-    assert day["macros"] == r["day"]["macros"]
+    assert day["macros"] == {name: {k: v for k, v in one.items() if v is not None} for name, one in r["day"]["macros"].items()}
     tools = registered_tools(http)
     # log publishes no output schema (log-and-guide.md, N6): its food answer is held to LogFoodResult (Wrapper.call).
-    food_out = LogFoodResult.model_json_schema()
+    food_out = mcp_schemas.nulls_left_out(LogFoodResult).model_json_schema()  # as get_log's is: it sends no null
+    mcp_schemas.left_out_said_once(food_out)
     mcp_schemas.untitled(food_out)  # as every published schema is (figures-phase-2.md, note on 2m)
     left = food_out["$defs"]["MacroDay"]["properties"]["left_g"]
     assert left["description"] == "The target minus g, with g as 0 while null; below 0 past it. Null without a target."

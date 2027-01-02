@@ -336,14 +336,14 @@ def test_the_nulls_that_clear_still_do(ask):
                  details={"avg_hr": 140}, notes="windy"))
     held = lambda: day(ask)["cardio"][0]  # noqa: E731
     ok(ask("edit_entry", kind="cardio", entry_id=run["id"], revision=held()["revision"], avg_hr=None))
-    assert held()["avg_hr"] is None and held()["notes"] == "windy"
+    assert "avg_hr" not in held() and held()["notes"] == "windy"
     ok(ask("edit_entry", kind="run", entry_id=run["id"], revision=held()["revision"], notes=None))
     assert not held()["notes"] and held()["distance_km"] == 5
     for null in ({"distance": None}, {"distance_km": None}, {"distance_mi": None},
                  {"distance": None, "distance_km": None, "distance_mi": None}):
         assert held()["distance_km"] == 5
         ok(ask("edit_entry", kind="cardio", entry_id=run["id"], revision=held()["revision"], **null))
-        assert held()["distance_km"] is None, null
+        assert "distance_km" not in held(), null
         ok(ask("restore_entry", kind="cardio", entry_id=run["id"], revision=held()["revision"], undo_edit=True))
     rice = ok(ask("log", kind="food", details={"entries": [{**RICE, "protein_g": 4, "portion": "a bowl"}]}))
     ok(ask("edit_entry", kind="food", entry_id=rice["ids"][0], revision=1, protein_g=None, portion=None))

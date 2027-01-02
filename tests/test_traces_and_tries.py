@@ -267,7 +267,7 @@ def test_the_day_and_the_export_hold_a_climb_with_none(send):
     lines = json.dumps(ok(send("get_figures", show="today")))
     assert "V5, completed" in lines and "V5, completed, 2 attempts" in lines and "None" not in lines
     [today] = ok(send("get_log"))["days"]
-    assert [c["attempts"] for c in today["climbs"]] == [None, 2]
+    assert [c.get("attempts") for c in today["climbs"]] == [None, 2]
     files = services.export_data(send.uid)["files"]
     [first, second] = csv.DictReader(io.StringIO(text(files["context_climbs.csv"])))
     assert (first["attempts"], second["attempts"]) == ("", "2")

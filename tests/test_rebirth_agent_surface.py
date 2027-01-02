@@ -37,7 +37,7 @@ SWITCHED_TOOLS = {
     "set_goal": "a91e31c14789b495ca51e03582ab9f9646e54276b9e807083c2b7e46e0320be7",
     "get_progress": "92cbf5e9a9f2464245e9653d0243e539cc15b5e90cb8ff2329f73c352659cc49",
     "update_settings": "c6d7bd803fa28f58e4059c98af820c5f0a2d2dc50811ff6442e8f9d198b984e7",
-    "get_log": "8d42618759ca761b7221461a926aee1afa581b866b344acbfcafca67b67f757c",
+    "get_log": "2f9ceda04857cc0e3b8e2ceb72f5e738f97ee40e877be1344babbcf70b242863",
     "edit_entry": "c39c89498bfe21d9fa59f782edbcb6ddbe6b31e107b358d7c4571809882024a0",
     "restore_entry": "fb2aa2e16e21eb79a6073d170e47cbeecc70072e1878e6d87cd1fae7bcbd05cf",
     "delete_entry": "7e727fb1fd76cd66205ccb6f676979b0496ec747b5791219ea537b48917ef0e5",

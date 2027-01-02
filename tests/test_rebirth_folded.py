@@ -411,7 +411,7 @@ def test_no_before_past_the_oldest_day_an_entry_can_have(site):
     with db.new_session() as s:
         floor = log_service.oldest_day(s.get(User, uid), s)
     near = call(client, token, "get_log", date=(floor + timedelta(days=2)).isoformat(), days=14)
-    assert near["before"] is None
+    assert "before" not in near
     assert call(client, token, "get_log", date=(floor + timedelta(days=20)).isoformat(), days=14)["before"]
 
 

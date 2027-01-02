@@ -190,7 +190,7 @@ def test_a_distance_sent_as_null_in_an_edit_clears_it(site):
     client, token, _, _ = site
     run = ok(call(client, token, "log", **FIRST["cardio"][0]))
     ok(call(client, token, "edit_entry", kind="cardio", entry_id=run["id"], revision=run["revision"], distance=None))
-    assert day_of(client, token)["cardio"][0]["distance_km"] is None
+    assert "distance_km" not in day_of(client, token)["cardio"][0]
 
 
 @pytest.mark.parametrize("said, back", [("today", 0), ("yesterday", 1), ("3 days ago", 3)])

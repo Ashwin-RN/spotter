@@ -292,8 +292,8 @@ def test_a_part_that_fails_is_left_out_and_logged_and_the_others_go(site, caplog
         raise ValueError("Oats and the rest of it")
     monkeypatch.setattr(bears_on, "PARTS", tuple(p._replace(read=fails) if p.field == "usual_meals" else p for p in bears_on.PARTS))
     with caplog.at_level(logging.ERROR):
-        assert ask(site) == {"note": "Could not be read this time: usual meals.",
-                             **{name: held for name, held in whole.items() if name != "usual_meals"}}
+        assert ask(site) == {"note": f"Could not be read this time: usual meals. {whole['note']}",
+                             **{name: held for name, held in whole.items() if name not in ("usual_meals", "note")}}
     assert "usual_meals, ValueError" in caplog.text and "Oats" not in caplog.text
 
 

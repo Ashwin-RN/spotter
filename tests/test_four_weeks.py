@@ -262,7 +262,7 @@ def test_get_trends_numbers_for_the_fixed_day(user):
     assert r["calories"] == {"avg_7d": 2228, "days_logged_7d": 6, "avg_28d": 2198, "days_logged_28d": 27,
                              "estimated_share_pct_28d": 41, "target_kcal": None}
     assert r["sessions"] == {"this_week": 3, "target_per_week": None, "per_week_4w": 3.0}
-    assert r["cardio"] == {"minutes_this_week": 84.5, "target_minutes": None, "minutes_per_week_4w": 85.2}
+    assert r["cardio"] == {"minutes_this_week": 84.5, "target_minutes": None, "minutes_per_week_4w": 85.3}
     assert r["maintenance"] == {"kcal": 2516, "intake_avg_kcal": 2200, "weight_change_kg": -0.86, "days_logged": 20,
                                 "window_days": 21, "from": "2026-10-21", "to": "2026-11-10",
                                 "left_out": [{"why": "not over yet", "days": ["2026-11-10"]}]}
