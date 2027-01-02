@@ -725,7 +725,7 @@ def _files(s, user: User, names: dict, climbs, words: dict):
     asked = shape_store.QuestionAsked
     if s.scalar(select(asked.id).where(asked.user_id == user.id).limit(1)) is not None:
         yield (ASKED_FILE_NAME, *_table(s, asked, {"name": "question"}, user.id, names))
-    if answers := list(s.scalars(select(PersonWant).where(PersonWant.user_id == user.id).order_by(PersonWant.id))):
+    if answers := list(s.scalars(select(PersonWant).where(PersonWant.user_id == user.id, kept_wants.ANSWERS).order_by(PersonWant.id))):
         yield ANSWERS_FILE_NAME, list(ANSWERS_COLUMNS), _answer_rows(s, user, answers, names["thing"])
     if kept := own_looks.kept(s, user.id):
         yield OWN_LOOK_FILE_NAME, list(OWN_LOOK_COLUMNS), map(list, kept)

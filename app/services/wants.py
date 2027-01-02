@@ -16,11 +16,17 @@ The open questions of a first chat are asked together, so one row stands for the
 is no question of app/wants.py: what they said is in their goals and notes, and its order in person_order.
 order(s, user_id)          their goals and notes as they put them, (kind, id) each, the most important first. One that is closed
                            or dropped keeps its place, for when it is brought back.
-put(s, user_id, order)     keep that order, in the caller's transaction and under the account's lock."""
-from collections.abc import Mapping
+put(s, user_id, order)     keep that order, in the caller's transaction and under the account's lock.
+
+That they stopped following a thing is a row of its own too, by the thing's id, for as long as they do not follow it again. It is no
+answer: nothing that reads their answers or their look reads it, and the download leaves it out (ANSWERS), as things.csv says what is
+followed.
+stop(s, user_id, thing_id, stopped)  keep that they stopped it, or take that away, in the caller's transaction and under the account's lock.
+stopped(s, user_id, thing_ids)       whether they stopped any of these."""
+from collections.abc import Iterable, Mapping
 from typing import NamedTuple
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app import db
 from app.memory_store import PersonOrder
@@ -29,6 +35,8 @@ from app.wants import BY_NAME, QUESTIONS, Choice
 
 TOWARDS, SAID = "towards", "said"
 ASKED = (TOWARDS, *BY_NAME)  # what a row is of when it answers the set-up. The table holds a person's look too (app/services/looks.py)
+STOPPED, YES = "stopped:", "yes"  # the name of a row that says a thing was stopped, before its id, and what it holds
+ANSWERS = ~PersonWant.name.startswith(STOPPED, autoescape=True)  # every row that is an answer, or a choice of a look
 TOWARDS_ASKS, TOWARDS_SAID = "What do you work towards?", "Answered: your goals and notes hold it"
 
 
@@ -81,6 +89,18 @@ def keep(s, user_id: int, values: Mapping[str, str | None]) -> None:
         else:
             s.add(PersonWant(user_id=user_id, name=name, answer=answer, at=now))
     s.flush()
+
+
+def stop(s, user_id: int, thing_id: int, stopped: bool) -> None:
+    if stopped:
+        keep(s, user_id, {f"{STOPPED}{thing_id}": YES})
+    else:
+        s.execute(delete(PersonWant).where(PersonWant.user_id == user_id, PersonWant.name == f"{STOPPED}{thing_id}"))
+
+
+def stopped(s, user_id: int, thing_ids: Iterable[int]) -> bool:
+    return s.scalar(select(PersonWant.id).where(PersonWant.user_id == user_id, PersonWant.name.in_(
+        [f"{STOPPED}{thing_id}" for thing_id in thing_ids])).limit(1)) is not None
 
 
 def order(s, user_id: int) -> tuple[tuple[str, int], ...]:

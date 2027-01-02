@@ -13,7 +13,8 @@ joined_to   a thing and all that was joined to it. tracked: what is added up.
 food_from   the day from which a food is asked about each thing: always for a weight, else from the first food or pill that says how much of it
           it holds.
 in_use    why a thing cannot be deleted. delete: it is out of use. Its names stay its own, so making one of that name brings it back.
-follow_named  what a pill is named for is followed from what is taken, unless the person stopped that once.
+follow_named  what a pill is named for is followed from what is taken, unless the person stopped that, or what is joined to it. The choice is a row of its
+          own (wants.stop), kept with every change of followed (_follow_moved), so it stands however old it is.
 twice     two of some things that are read as one: nothing that is not deleted ever has a figure for each. The writer, a join, an undo
           and what comes back all keep to it. standing: which amount counts, where one is a figure and others are not known.
 no_way_in     why something deleted cannot come back, asked before it does.
@@ -22,7 +23,6 @@ in_unit   an amount in another unit that measures the same (MEASURED). Any other
 
 Each works in the caller's transaction, under the person's lock, on that person's rows alone. Each gives (the answer, None) or
 (None, an error of rules.error), and an error has written nothing."""
-import json
 import re
 from collections.abc import Iterable
 from datetime import date
@@ -31,9 +31,9 @@ from decimal import Decimal
 from sqlalchemy import func, select
 
 from app import db, formatting, reading, rules, users
-from app.fitness_store import FoodLog, FoodSaved, PlanChange, PlanGoal, Revision
+from app.fitness_store import FoodLog, FoodSaved, PlanChange, PlanGoal
 from app.models import User
-from app.services import common, happened
+from app.services import common, happened, wants
 from app.thing_store import Amount, Tally, Thing, ThingName, amounts_of, link
 from migrations.things_v1 import FOLLOWED, HOLDERS, SORTS, WORDS
 
@@ -270,17 +270,19 @@ def _changed(s, thing: Thing, by: str | None, **columns) -> Thing:
     for column, value in columns.items():
         setattr(thing, column, value)
     s.flush()
-    _counts_from_today(s, thing, was)
+    _follow_moved(s, thing, was)
     return thing
 
 
 COUNTS = "counts"  # the field of a dated change of a target that says what counts for it
 
 
-def _counts_from_today(s, thing: Thing, was: str) -> None:
-    """What counts for an open target of a thing changed, food or not: dated, so that no day before is judged by it (amounts.in_food_on)."""
+def _follow_moved(s, thing: Thing, was: str) -> None:
+    """What goes with every change of whether a thing is followed, an undo too: that it was stopped is kept, until it is followed again, and
+    what counts for an open target of it is dated, so that no day before is judged by it (amounts.in_food_on)."""
     if thing.followed == was:
         return
+    wants.stop(s, thing.user_id, thing.id, thing.followed == NOT_FOLLOWED)
     today = users.today_for(s.get(User, thing.user_id))
     for goal_id in s.scalars(select(PlanGoal.id).where(PlanGoal.user_id == thing.user_id, PlanGoal.status == "open",
                                                        PlanGoal.thing_id.in_(joined_to(s, thing)))).all():
@@ -342,9 +344,8 @@ def _named_for(name: str, keys: set[str]) -> bool:
 
 
 def _was_followed(s, thing: Thing) -> bool:
-    """Whether it was followed before a change that is kept: it is not now, so somebody stopped it."""
-    return any(json.loads(before)["followed"] != NOT_FOLLOWED for before in s.scalars(select(Revision.before).where(
-        Revision.user_id == thing.user_id, Revision.kind == Thing.public_kind, Revision.entry_id == thing.id)))
+    """Whether it, or what is joined to it, was followed until somebody stopped it. thing: one that is not followed now."""
+    return wants.stopped(s, thing.user_id, joined_to(s, thing))
 
 
 def named_for(s, taken: Thing, held: Iterable[Thing]) -> list[Thing]:
@@ -537,5 +538,5 @@ def undo(s, thing: Thing, by: str) -> tuple[Thing | None, dict | None]:
     common.keep_version(s, thing, by, "undo")
     was = thing.followed
     common.put_back(s, thing, values)
-    _counts_from_today(s, thing, was)
+    _follow_moved(s, thing, was)
     return thing, None
