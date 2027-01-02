@@ -3854,8 +3854,9 @@ class Figures(BaseModel):
     working_towards: list[str] | None = Field(default=None, description="Their goals and aims, in their order.")
     then_and_now: list[str] | None = Field(
         default=None, description="The figures of the question, or all they log, now and over an earlier time.")
-    notes: list[str] | None = Field(default=None, description="What they told Spotter, what bears on the question first.")
+    notes: list[str] | None = Field(default=None, description="What they told Spotter of themselves, what bears on the question first. The answer has to fit it.")
     more_notes: str | None = Field(default=None, description="How many notes there was no room for, and how to read them.")
+    notes_off: str | None = Field(default=None, description="Present when the person does not let an assistant read their notes.")
     usual_meals: list[str] | None = Field(default=None, description="The foods they log most often, by meal.")
     food_today: str | None = Field(default=None, description="Today's food so far, against their targets.")
     higher_eating_days: str | None = Field(default=None, description="What makes the days they eat the most differ.")

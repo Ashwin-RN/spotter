@@ -388,6 +388,15 @@ class _Moment:
     @property
     def notes_kept(self) -> list:
         """Every note that goes along with an assistant's answer, those that ended too."""
+        return self._notes_told or []
+
+    @property
+    def sends_notes(self) -> bool:
+        """Whether an assistant gets the person's notes at all, by their own choice."""
+        return self._notes_told is not None
+
+    @property
+    def _notes_told(self) -> list | None:
         return self._once("notes_kept", lambda: memory.told(self.s, self.user.id))
 
     @property

@@ -506,12 +506,12 @@ def live(s, user_id: int, day: date) -> list:
     return [note for note in rows if is_live(note, day)]
 
 
-def told(s, user_id: int) -> list:
-    """Every note there is, those past their end too, the oldest first, for what goes along with an assistant's answer: none
+def told(s, user_id: int) -> list | None:
+    """Every note there is, those past their end too, the oldest first, for what goes along with an assistant's answer: None
     unless the person's notes are kept and shared. One whose names cannot be read is left out, and logged by its id alone, so
     that no answer fails for it."""
     if gate(s, user_id, "read") is not None:
-        return []
+        return None
     out = []
     for note in s.scalars(select(MemoryNote).where(MemoryNote.user_id == user_id, MemoryNote.deleted_at.is_(None))
                           .order_by(MemoryNote.id)):
@@ -526,7 +526,7 @@ def told(s, user_id: int) -> list:
 
 def shared(s, user_id: int, day: date) -> list:
     """Those of told that go along on a day."""
-    return [note for note in told(s, user_id) if is_live(note, day)]
+    return [note for note in told(s, user_id) or () if is_live(note, day)]
 
 
 def unsaid(s, user_id: int, day: date) -> frozenset[str]:

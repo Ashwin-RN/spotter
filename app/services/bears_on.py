@@ -352,6 +352,9 @@ def _more_notes(b: _Beside) -> str | None:
     return f"{len(b.notes.left)} more, by what they are about: {said}. {OPEN}"
 
 
+# Where an assistant gets no notes: the same words whatever is kept.
+NOT_SENT = ("This account does not let an assistant read notes, so none are here, and whether there are any is not known. Only the "
+            "person can change that, on Settings.")
 OPEN = 'To read those of one: get_data, area context, filters {"about": its name}, view markdown.'
 
 
@@ -798,11 +801,12 @@ class Part(NamedTuple):
 
 PARTS = (
     Part("limits", _limits, lead=(True, True)),
+    Part("notes", lambda b: b.notes.lines, lead=(False, True)),  # what they said of it binds the whole answer, whatever its kind
     Part("calories", _calories, ("figure:food",), broad=False, of="food", lead=(False, True)),
     Part("working_towards", _working_towards, lead=(True, False)),
     Part("then_and_now", _then_and_now),
-    Part("notes", lambda b: b.notes.lines),
     Part("more_notes", _more_notes),
+    Part("notes_off", lambda b: None if b.m.tried("notes_off", lambda: b.m.sends_notes, True) else NOT_SENT),
     Part("usual_meals", _usual_meals, FOOD),
     Part("food_today", _food_today, FOOD),
     Part("higher_eating_days", _higher_days, FOOD, of="food"),
