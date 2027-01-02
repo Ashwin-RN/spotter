@@ -60,8 +60,8 @@ WRITE_LOG = (
     "climb: details: {scale, grade, completed, attempts (optional: only if they say how many)}\n"
     "taken: a pill, powder or supplement: details: {name (theirs), count (\"my Centrum\" is 1), form (their word, once), holds: [{name (the nutrient, not "
     "the compound), amount, unit, from}], per (how many the label's amount is for)}. from: said, label, web or estimate. amount null "
-    "when the product is not known: the answer says what is missing\n"
-    "thing: details: {name, follow: true, unit (if new)}: they ask to track or watch a nutrient, with no number to keep to\n"
+    "when the product is not known\n"
+    "thing: details: {name, follow: true, unit (if new)}: a nutrient to track or watch, with no number to keep to\n"
     "exercise: details: {name, main, also, from: said or estimate}: the muscles of a new lift, when the answer asks\n"
     "context: details: {text, kind, about, lasts, unsaid}: what they say of themselves that would change a later answer: a limit, "
     "aim, illness, trip, preference, something they try. "
@@ -73,7 +73,7 @@ WRITE_LOG = (
     "a number or grade to reach, even some day: use set_goal\n"
     "day: details: {state: rest, missed or trained}; off sick or away is rest, why in notes\n"
     "event: details: {about, word, until}\n"
-    "number: details: {about, value, unit, word}: a score or a test\n"
+    "number: details: {about, value, unit}: energy, mood, hunger, sleep-quality: of 10. Or a test's name: grip\n"
     "date only if not today; notes: what they say of it all. guide has a page of each kind.")
 # For advice, a forecast or a why: in the opening text, on the page of get_figures and on those of the two other reads of the past.
 PAST_RULE = (
