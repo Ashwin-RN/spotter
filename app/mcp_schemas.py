@@ -3797,12 +3797,12 @@ class Standing(BaseModel):
 
 
 def beside_a_plan(base: type[BaseModel]) -> type[BaseModel]:
-    """get_routines' result with what any plan has to fit (services/bears_on.PARTS, those that bind), in the words Figures has for
-    each."""
-    held = {name: Figures.model_fields[name] for name in ("limits", "notes", "going_on", "more_notes", "notes_off")}
-    note = Field(default=None, description="Present when no routine is saved, or when something could not be read. Say it.")
-    return create_model(f"Bound{base.__name__}", __base__=base, note=(str | None, note),
-                        **{name: (field.annotation, field) for name, field in held.items()})
+    """get_routines' result with what any plan has to fit: the fields of Figures that bind (services/bears_on.PARTS)."""
+    words = {"limits": "What they cannot do or do not want. Keep to every one.", "notes": "What they said of themselves. A plan has to fit it.",
+             "going_on": "What is happening now, or is to come.", "more_notes": "How many more notes, and how to read them.",
+             "notes_off": "Present when notes are not shared."}
+    return create_model(f"Bound{base.__name__}", __base__=base, **{
+        name: (Figures.model_fields[name].annotation, Field(default=None, description=said)) for name, said in words.items()})
 
 
 def with_standing(base: type[BaseModel]) -> type[BaseModel]:
