@@ -123,7 +123,7 @@ from app.mcp_schemas import (
     EditEntryResult, ExercisesResult, Figures, FoodEntryIn, HeldIn, Key, LogSetIn, LoggedItemsResult, LooseNoteSaveResult, MealItemIn,
     LimitIn, Number, NumberedPartIn, ProgramBlockIn, ProgramDayIn, RoutineLiftIn, Said, SendFeedbackResult, SetIn, SetLookResult,
     UpdateSettingsResult, WhatIsLoggedResult, WhoamiResult, Whole, folded_import, folded_whoami, note_edit, note_entry,
-    left_out_said_once, revised, shaped, shortly, showing_notes, untitled, viewed, whole_in, with_about, with_ask_field, with_climbs, with_context, with_day_facts,
+    left_out_said_once, nulls_left_out, revised, shaped, shortly, showing_notes, untitled, viewed, whole_in, with_about, with_ask_field, with_climbs, with_context, with_day_facts,
     with_earlier_targets, with_entry_notes, with_first_log, with_held, with_import_note, with_items, with_left_out,
     with_next, with_older, with_queries, with_repeat, with_review, with_said, with_standing, with_told, with_worth_saying,
 )
@@ -238,6 +238,9 @@ READ_FUNCTIONS = tuple(name for name, level in NEEDS.items() if level == "read")
 # get_figures (Stage 10): a read beside those of NEEDS, which the Settings page lists.
 FIGURES_READS = ("get_figures",)
 ALL_READS = READ_FUNCTIONS + FIGURES_READS
+# The reads whose answer goes out without its nulls (without_nulls), in the text and the structured copy alike. Each
+# publishes its result as mcp_schemas.nulls_left_out gives it. In an edit's or a log's answer a null can mean cleared.
+NULLS_LEFT_OUT = ("get_log",)
 # The writes that take several entries in one call, as items (app/items.py).
 WITH_ITEMS = ("log", "edit_entry", "restore_entry")
 # The functions a chat app draws a card for: what works the card's figures out, of (account, function, answer, the time the call
@@ -364,6 +367,13 @@ def _json_text(result: dict) -> tuple[str, int]:
     UTF-8 (a lone surrogate, say), so the caller can answer internal_error instead."""
     text = json.dumps(result, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
     return text, len(text.encode("utf-8"))
+
+
+def without_nulls(answer):
+    """The answer without the fields that hold null, at every depth. A list keeps its length, and an empty one stays."""
+    if isinstance(answer, dict):
+        return {name: without_nulls(value) for name, value in answer.items() if value is not None}
+    return [without_nulls(value) for value in answer] if isinstance(answer, list) else answer
 
 
 def level_of(claude_can) -> str:
@@ -1316,22 +1326,26 @@ class Wrapper:
                 result = short_list.with_page(function, says_today(result, user))
             done, reply = result, True
             is_error = "error" in result
+            # What goes out. The card and the labels below read the result itself, its nulls too.
+            given = without_nulls(result) if function in NULLS_LEFT_OUT and not is_error else result
             if not is_error and not atomic:
-                model.model_validate(result)  # a result that breaks its schema is Spotter's bug, not the caller's
+                model.model_validate(given)  # a result that breaks its schema is Spotter's bug, not the caller's
             # Raises on anything that cannot be sent, such as a lone surrogate: then the answer is internal_error.
-            text, size = _json_text(result)
+            text, size = _json_text(given)
             reply = False
         except common.AccountChanged as exc:  # D6: changed between the gate and the lock: nothing was written
             result = {**ACCOUNT_SUSPENDED} if exc.code == common.SUSPENDED_CODE else consent_required()
-            is_error, done = True, result
+            is_error, done, given = True, result, result
             text, size = _json_text(result)
         except DATABASE_DOWN as exc:
             log.warning("MCP %s could not use the database: %s", function, type(exc).__name__)
             result, is_error, frame = database_unavailable(), True, calllog.frame_of(exc)
+            given = result
             text, size = _json_text(result)
         except Exception as exc:  # noqa: BLE001 - the caller gets a typed error; the log gets type and frames
             log.error("MCP %s crashed: %s", function, calllog.crash_text(exc))
             result, is_error, frame = internal_error(function), True, calllog.frame_of(exc)
+            given = result
             text, size = _json_text(result)
 
         ms = int((time.monotonic() - start) * 1000)
@@ -1351,7 +1365,7 @@ class Wrapper:
             await anyio.to_thread.run_sync(calllog.finish, row_id, ms, not is_error, code, size, *trace)
         except Exception as exc:  # noqa: BLE001 - a lost log row never costs the person their answer
             log.warning("MCP %s: the call log could not be written: %s", function, type(exc).__name__)
-        answer = CallToolResult(content=[TextContent(type="text", text=text)], structured_content=result,
+        answer = CallToolResult(content=[TextContent(type="text", text=text)], structured_content=given,
                                 is_error=is_error, _meta=await self._card(function, account_id, result, started_at))
         if not answer.meta and found is not None:
             answer = await self._undrawn(function, found.id, answer)
@@ -2358,7 +2372,7 @@ def build_server(settings: Settings, verifier: JwksTokenVerifier, userinfo: User
                              agent_text.ENTRY_NOTES_WORDS)
     log_result = with_day_facts(log_result, agent_text.KIND_OF_DAY_WORDS, agent_text.HELD_WORDS)
     log_result = with_import_note(with_older(log_result), agent_text.IMPORT_NOTE_WORDS)
-    log_result = viewed(with_next(with_standing(log_result), agent_text.NEXT_STEP_WORDS))
+    log_result = nulls_left_out(viewed(with_next(with_standing(log_result), agent_text.NEXT_STEP_WORDS)))
     # One entry's answer, a note's too, or the answer to items.
     edit_result = with_held(note_edit(revised(RESULTS["edit_entry"])), agent_text.HELD_WORDS)
     restore_result = note_entry(revised(RESULTS["restore_entry"]))

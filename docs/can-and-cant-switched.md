@@ -267,7 +267,7 @@ Every food entry carries one of four tags. Spotter works the tag out; the assist
   a big bowl or 2. Sent without it, nothing is written and the fix says to ask the person once. A stated
   number, a saved food and a USDA food need none.
 - **Macros.** `protein_g`, `carbs_g` and `fat_g` are grams for what was eaten. Each is null when not
-  logged, never 0 g. `macros_estimated` says who supplied them: false only when the person stated them,
+  logged, or left out of what `read_log` gives, never 0 g. `macros_estimated` says who supplied them: false only when the person stated them,
   such as from a label; left out, they count as the assistant's estimate. A saved or USDA food takes none:
   Spotter works them out from the food, and a macro the food has no figure for stays null. An edit that
   sends every macro held makes them the person's own; an edit of `kcal` leaves them as they are.
@@ -288,7 +288,7 @@ Every food entry carries one of four tags. Spotter works the tag out; the assist
   licensed, so their numbers cannot be included. Saved foods and the person's own numbers cover them.
 - **The day's totals** show how much of the day's calories are estimates, and the target and what
   remains when a target is set. `net_kcal`, food minus cardio calories, appears only when the person
-  has turned adding cardio calories back on; otherwise it is null.
+  has turned adding cardio calories back on; otherwise it is null, or left out of what `read_log` gives.
 - **The day's macros** appear when an entry of the day holds one or a daily target is set: each macro's
   grams, its target and what is left, and `entries_without`, the entries with none of it. While
   `entries_without` is above 0, the grams are so far. When a food has no figure for a macro with a

@@ -2671,7 +2671,9 @@ class ActivityFoodMeasureLogDay(LogDay):
 
 
 class ActivityFoodMeasureGetLogResult(GetLogResult):
-    days: list[ActivityFoodMeasureLogDay] = Field(description="Days in the range, newest first.")
+    days: list[ActivityFoodMeasureLogDay] = Field(
+        description="Days in the range, newest first. In the whole of this answer a field with no value is left out: where its "
+                    "words say null, it is absent.")
 
 
 class RevisedLogFoodResult(LogFoodResult):
@@ -2774,12 +2776,12 @@ class RevisedGetRoutinesResult(GetRoutinesResult):
 ENTRY_MODELS = (WeighIn, MeasurementOut, FoodEntryOut)
 
 
-def _showing(annotation, words: str):
-    """A field's annotation with every model in it as showing_notes gives it."""
+def _with_models(annotation, change):
+    """A field's annotation with every model in it as change(model) gives it."""
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
-        return showing_notes(annotation, words)
+        return change(annotation)
     inner = get_args(annotation)
-    shown = tuple(_showing(x, words) for x in inner)
+    shown = tuple(_with_models(x, change) for x in inner)
     if shown == inner:
         return annotation
     if get_origin(annotation) in (Union, types.UnionType):
@@ -2793,12 +2795,26 @@ def showing_notes(base: type[BaseModel], words: str) -> type[BaseModel]:
     none. words: the field's description (agent_text.ENTRY_NOTES_WORDS)."""
     fields = {}
     for name, field in base.model_fields.items():
-        shown = _showing(field.annotation, words)
+        shown = _with_models(field.annotation, lambda model: showing_notes(model, words))
         if shown != field.annotation:
             fields[name] = (shown, copy.copy(field))
     if issubclass(base, ENTRY_MODELS):
         fields["notes"] = (str | None, Field(default=None, description=words))
     return create_model(f"WithNotes{base.__name__}", __base__=base, **fields) if fields else base
+
+
+@functools.cache
+def nulls_left_out(base: type[BaseModel]) -> type[BaseModel]:
+    """A result whose every field that can be null can be left out instead, however deep; base itself when none has to be
+    there. What a read of mcp_server.NULLS_LEFT_OUT publishes, as it is sent."""
+    fields = {}
+    for name, field in base.model_fields.items():
+        shown = _with_models(field.annotation, nulls_left_out)
+        if field.is_required() and type(None) in get_args(field.annotation):
+            fields[name] = (shown, Field(default=None, alias=field.alias, description=field.description))
+        elif shown != field.annotation:
+            fields[name] = (shown, copy.copy(field))
+    return create_model(base.__name__, __base__=base, __doc__=base.__doc__, **fields) if fields else base
 
 
 @functools.cache
@@ -3313,9 +3329,9 @@ def with_queries(base: type[BaseModel]) -> type[BaseModel]:
 def with_older(base: type[BaseModel]) -> type[BaseModel]:
     """get_log's result with before, the cursor of the page of older days, and complete."""
     return create_model(f"Paged{base.__name__}", __base__=base, before=(str | None, Field(default=None, description=(
-        "Send it as before, with the same days, for the days before this page. Null when no older day can hold an "
-        "entry."))), complete=(bool | None, Field(default=None, description=(
-            "True when no older day can hold an entry: before is null."))))
+        "Send it as before, with the same days, for the days before this page. Absent when no older day can hold "
+        "an entry."))), complete=(bool | None, Field(default=None, description=(
+            "True when no older day can hold an entry: before is absent."))))
 
 
 @functools.cache
