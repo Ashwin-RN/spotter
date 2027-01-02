@@ -80,7 +80,7 @@ _TABLE = {
     "percent": ("1", "%", 0),
     "met": ("0.1", None, 2),
     "session_time": ("1", None, 2),
-    "week_minutes": ("1", "min", 1),
+    "week_minutes": ("0.1", "min", 1),
     "km": ("0.01", "km", 2),
     "pace": ("1", None, 2),
     "speed": ("0.1", "km/h", 2),

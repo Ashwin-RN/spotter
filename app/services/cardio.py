@@ -150,7 +150,7 @@ def week_minutes(s, user, today: date) -> dict:
     start = today - timedelta(days=6)
     total = sum(s.scalars(select(CardioEntry.minutes).where(
         CardioEntry.user_id == user.id, CardioEntry.deleted_at.is_(None), CardioEntry.date >= start)))
-    return {"minutes": round(total, 1), "target_minutes": targets.aim(user, "cardio")}
+    return {"minutes": formatting.rounded(total, "week_minutes"), "target_minutes": targets.aim(user, "cardio")}
 
 
 def match_cardio(s, name, user_id: int | None = None, plain: bool = False) -> tuple[object | None, dict | None]:
@@ -501,7 +501,7 @@ def _activities(s, user, today: date) -> dict:
         recent = [c for c in mine if metrics.on_or_before(c.date, today) >= start]
         fastest = _bests(mine)["fastest_pace"]
         activities.append({"exercise": name, "sessions_28d": len(recent),
-                           "minutes_28d": round(sum((c.minutes for c in recent), 0.0), 1),
+                           "minutes_28d": formatting.rounded(sum(c.minutes for c in recent), "week_minutes"),
                            "fastest_pace": fastest["pace"] if fastest else None,
                            "fastest_min_per_km": fastest["pace_min_per_km"] if fastest else None,
                            "last_date": mine[-1].date.isoformat()})

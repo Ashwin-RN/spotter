@@ -265,7 +265,7 @@ class _Figures:
 
     def a_week(self, name: str, total, spoken: Collection[bool]) -> float:
         """total by the weeks that are known, 1 dp, 0.0 with none."""
-        return self.total(name, round(total / sum(spoken), 1) if any(spoken) else 0.0, spoken)
+        return self.total(name, formatting.rounded(total / sum(spoken), "count_avg") if any(spoken) else 0.0, spoken)
 
 
 def _weeks(s, user_id: int, trained: Mapping[date, Collection[str]], start: date, today: date) -> _Weeks:
@@ -510,7 +510,7 @@ def read(user_id: int, *, exact: bool = False, today: date | None = None, sessio
         sessions |= {name: n for name, first in (("no_details", week), ("no_details_4w", start))
                      if (n := sum(day >= first for day in unsure))}
         minutes_week = sum(c.minutes for c in moved if metrics.on_or_before(c.date, today) >= week)
-        cardio = {"minutes_this_week": figures.total("cardio.minutes_this_week", round(minutes_week, 1), weeks.cardio[-1:]),
+        cardio = {"minutes_this_week": figures.total("cardio.minutes_this_week", formatting.rounded(minutes_week, "week_minutes"), weeks.cardio[-1:]),
                   "target_minutes": targets.aim(user, "cardio"), "minutes_per_week_4w": minutes_4w}
         points = body.series([(b.date, b.kg) for b in weighed], today)
         so_far, intake = day_rules.NOT_OVER in {food.left[day] for day in uncounted}, sorted(counted.items())
@@ -608,7 +608,7 @@ def get_days(user_id: int) -> dict:
             cardio = [c for c in moved if on(c) == d]
             weigh = [b for b in weighed if on(b) == d]
             grid.append({"date": d.isoformat(), "lift_sessions": len(lifted), "cardio_entries": len(cardio),
-                         "cardio_minutes": round(sum((c.minutes for c in cardio), 0.0), 1), "food_entries": len(food),
+                         "cardio_minutes": formatting.rounded(sum(c.minutes for c in cardio), "week_minutes"), "food_entries": len(food),
                          "kcal": sum(int(f.kcal) for f in food) if food or d in counts.nothing else None,
                          "weighed": bool(weigh), **({"climbs": climbed[d]} if climbed[d] else {}),
                          **({"no_details": True} if d in unsure else {})})
@@ -629,7 +629,7 @@ def get_days(user_id: int) -> dict:
             inside = lambda row: first <= on(row) <= to  # noqa: E731
             said = sum(first <= day <= to for day in unsure)
             weeks.append({"to": to.isoformat(), "lift_sessions": sum(1 for t in trained if inside(t)),
-                          "cardio_minutes": round(sum((c.minutes for c in moved if inside(c)), 0.0), 1),
+                          "cardio_minutes": formatting.rounded(sum(c.minutes for c in moved if inside(c)), "week_minutes"),
                           **({"no_details": said} if said else {})})
         broken = [d.isoformat() for d in day_rules.breaks(map(on, weigh_ins))]
         return {"today": today.isoformat(), "from": start.isoformat(), "to": today.isoformat(), "days": grid,

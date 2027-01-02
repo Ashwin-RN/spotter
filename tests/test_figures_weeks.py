@@ -92,7 +92,7 @@ def test_get_trends_and_an_answer_go_by_one_count(diary, said):
     assert "2.5 workouts a week over 2 of 4 weeks" in says(diary.uid, "workouts", over="4w")[0][0]
     said(training={ago(n): "rest" for n in range(14, 28)})
     out = trends.get_trends(diary.uid, today=DAY)
-    assert (out["sessions"]["per_week_4w"], out["cardio"]["minutes_per_week_4w"]) == (1.2, 37.5) and "leave out" not in out["summary"]
+    assert (out["sessions"]["per_week_4w"], out["cardio"]["minutes_per_week_4w"]) == (1.3, 37.5) and "leave out" not in out["summary"]
     said(training={ago(0): "trained", ago(20): "trained"})  # a workout with no details
     out = trends.get_trends(diary.uid, today=DAY)
     assert out["sessions"]["this_week"] == 3 and out["sessions"]["per_week_4w"] == round(7 / 3, 1)

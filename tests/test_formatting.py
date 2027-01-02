@@ -46,7 +46,7 @@ def test_every_quantity_has_a_step():
 @pytest.mark.parametrize("quantity, step", [
     ("weigh_in", 0.01), ("weight_kg", 0.01), ("bodyweight_derived", 0.1), ("estimated_max", 0.1),
     ("reps", 1), ("kcal", 1), ("kcal_per_serving", 1), ("grams", 0.01), ("net_kcal", 1),
-    ("kcal_left", 1), ("maintenance", 10), ("percent", 1), ("met", 0.1), ("week_minutes", 1),
+    ("kcal_left", 1), ("maintenance", 10), ("percent", 1), ("met", 0.1), ("week_minutes", 0.1),
     ("km", 0.01), ("speed", 0.1), ("incline", 0.1), ("bpm", 1), ("cm", 0.1), ("hours", 0.01),
     ("steps", 1), ("ml", 1), ("servings", 0.01), ("count", 1), ("count_avg", 0.1), ("rate", 0.01),
     ("weight_change", 0.01), ("goal_target", 0.01),
@@ -100,9 +100,9 @@ RULES = [
     ("session_time", 0.125, "0:08"), ("session_time", 0.1249, "0:07"), ("session_time", 59.5, "59:30"), ("session_time", 59.99, "59:59"),
     ("session_time", 59.995, "1:00:00"), ("session_time", 60, "1:00:00"), ("session_time", 75, "1:15:00"),
     ("session_time", 90.5, "1:30:30"), ("session_time", 600, "10:00:00"),
-    # Whole minutes.
-    ("week_minutes", 84.5, "85 min"), ("week_minutes", 85.2, "85 min"), ("week_minutes", 84.4999, "84 min"),
-    ("week_minutes", 84.5001, "85 min"), ("week_minutes", 1500, "1,500 min"),
+    # Minutes, up to 1 dp.
+    ("week_minutes", 84.45, "84.5 min"), ("week_minutes", 85.2, "85.2 min"), ("week_minutes", 84.4499, "84.4 min"),
+    ("week_minutes", 84.4501, "84.5 min"), ("week_minutes", 1500, "1,500 min"),
     # As entered, up to 2 dp.
     ("km", 5.0, "5 km"), ("km", 5.25, "5.25 km"), ("km", 5.125, "5.13 km"), ("km", 5.1249, "5.12 km"),
     # m:ss per km, staying m:ss past 59 minutes.
@@ -166,7 +166,7 @@ def test_rules_cover_every_quantity():
     (80.25, "bodyweight_derived", "80.3 kg"),
     (0.15, "bodyweight_derived", "0.2 kg"),
     (79.05, "bodyweight_derived", "79.1 kg"),
-    (84.5, "week_minutes", "85 min"),
+    (84.25, "week_minutes", "84.3 min"),
     (-0.04, "bodyweight_derived", "0 kg"),
     (-0.05, "bodyweight_derived", "-0.1 kg"),
     (-84.5, "net_kcal", "-85 kcal"),

@@ -1561,7 +1561,7 @@ def test_the_trends_show_every_number(signed, monkeypatch):
     assert "error" not in services.log_cardio(only_user().id, {
         "exercise": "Outdoor Walk", "minutes": 30, "date": "2026-10-20"}, "claude")
     cardio = signed_in.panel(trends_page(signed, monkeypatch, TRENDS), "Cardio in 28 days")
-    assert signed_in.text(cardio.find_all("span", "note")[0]) == "88 min a week"
+    assert signed_in.text(cardio.find_all("span", "note")[0]) == "87.5 min a week"
     week = signed_in.panel(signed.get("/goals").text, "Last 7 days")
     assert [signed_in.text(one) for one in week.find_all("div", "row")] == ["Lift sessions 1 left", "Cardio 55 min left"]
 

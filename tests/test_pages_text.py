@@ -1221,14 +1221,14 @@ def test_the_zeros_of_training_pass_on_progress_only_and_only_as_many_as_the_dat
 
 
 def test_the_glance_zeros_count_what_shows_as_0_not_what_equals_0(client, monkeypatch):
-    """A week of 0.4 cardio minutes shows "0" in its cell, so it is a zero the page shows. No form logs under
+    """A week of 0.04 cardio minutes shows "0" in its cell, so it is a zero the page shows. No form logs under
     a minute, so the read is stood in for here."""
     sign_in(client)
     user_id = only_user().id
     address = f"/day/{today_of(only_user()).isoformat()}"
     rest_days(user_id)
     real = services.get_days(user_id)
-    weeks = [{**w, "lift_sessions": 1, "cardio_minutes": 0.4 if n == 0 else 5} for n, w in enumerate(real["weeks"])]
+    weeks = [{**w, "lift_sessions": 1, "cardio_minutes": 0.04 if n == 0 else 5} for n, w in enumerate(real["weeks"])]
     monkeypatch.setattr(services, "get_days", lambda uid: {**real, "weeks": weeks})
     assert glance_zeros(user_id, address, "td") == 1
 
