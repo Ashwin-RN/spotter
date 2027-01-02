@@ -258,7 +258,7 @@ CATEGORIES = {"run": ("run", "running", "jog", "jogging", "ran"), "walk": ("walk
               "cycle": ("cycle", "cycling", "bike", "biking", "bike ride", "bike rides", "ride", "riding", "rode", "ridden"),
               "swim": ("swim", "swam", "swum")}
 # Places people name, beside the areas and the 17 muscles.
-PLACES = {"quads": "thighs", "hams": "thighs", "abs": "waist", "core": "waist", "calf": "calves"}
+PLACES = {"quads": "thighs", "hams": "thighs", "abs": "waist", "core": "waist", "calf": "calves", "lower body": "legs"}
 
 # What a comparison can be by, beside a piece with a number a day. A group: what X itself holds inside a day.
 FOOD_GROUPS = {"meal": ("meal",), "food": ("food",)}
@@ -1630,6 +1630,7 @@ _AND = re.compile(r"\s*(?:,|&|\+|\band\b)\s*")
 _SAID_DAY = re.compile(r"(.+?) (?:on )?(today|yesterday|[0-9]{4}-[0-9]{2}-[0-9]{2})", re.ASCII)
 _GOAL = re.compile(r"goals? (?:for |of |on )?(.+)|(.+?) goals?")
 _OUT = re.compile(r"(?:no|without) (.+)")
+_WHOSE = re.compile(r"(?:my|the) (?=.)")  # before a name, they say nothing of which thing it is
 _IS_CLOSED = r"(?:closed|hit|dropped|reached|met|done|finished|completed|achieved|past|old)"
 _CLOSED_GOALS = re.compile(rf"(?:(?:all|the|my|which) )*(?:{_IS_CLOSED} goals|goals (?:that )?(?:(?:i|were|are) )?(?:have )?{_IS_CLOSED})"
                            rf"(?: (?:and|or) {_IS_CLOSED})?")
@@ -1774,7 +1775,8 @@ class _Reader:
             t.by or t.day or t.out)) for t in out) else []
 
     def whole(self, text: str) -> list:
-        """Spotter's own words come before the exercise list: the narrow thing first."""
+        """Spotter's own words come before the exercise list: the narrow thing first. "My" or "the" before a name is taken off
+        only when the name does not read with it, so The Hundred stays itself."""
         if ":" in text or "~" in text:  # a name as a link writes it
             want = _want(text, self.today)
             return [want] if want else []
@@ -1790,7 +1792,9 @@ class _Reader:
         if _CLOSED_GOALS.fullmatch(text):
             return [replace(_want("goals"), told=CLOSED)]
         goal = _GOAL.fullmatch(text)
-        return (self.goal(goal[1] or goal[2]) if goal else []) or self.found(text)
+        whose = _WHOSE.match(text)
+        return (self.goal(goal[1] or goal[2]) if goal else []) or self.found(text) or (
+            self.whole(text[whose.end():]) if whose else [])
 
     def goal(self, text: str) -> list[Want]:
         """The goals about what the text names, else the one it is the label or the id of."""
@@ -1804,9 +1808,9 @@ class _Reader:
 
     def side(self, measure: Want, text: str) -> list[str]:
         """What a measure is compared by: a group it holds itself, a side's own word, then anything with a number a day.
-        "day" or "days" after it adds nothing."""
+        "day" or "days" after it adds nothing, nor does "my" or "the" before it."""
         thing = link_name(replace(measure, by=None, day=None))
-        for said in (text, re.sub(r" days?$", "", text)):
+        for said in (text, re.sub(r" days?$", "", text), _WHOSE.sub("", re.sub(r" days?$", "", text), count=1)):
             key = _key(said)
             words = _side_words(PIECES, measure.name)
             if key in words:
@@ -2304,6 +2308,12 @@ def named(show, over, on: tuple[date, date] | None, find: Find, *, today: date, 
     def miss(field: str, sent, nearest=(), **more) -> None:
         missed.append({"field": field, "name": rules.as_sent(sent), "nearest": list(nearest), **more})
 
+    def words_of(want: Want, text: str) -> str:
+        """The person's own words for one thing of a name they sent: the shortest part of it that reads as that thing."""
+        parts = [part for part in (text, *_AND.split(text)) if any(
+            isinstance(w, Want) and link_name(w) == link_name(want) for w in reader.each(_folded(part) or "", reader.one))]
+        return min(parts, key=len, default=text)
+
     def unread(sent, near: Callable[[], Iterable[str]]) -> None:
         given = sum(bool(m["nearest"]) for m in missed)
         miss("show", sent, near() if given < NEAR_MISSES else ())
@@ -2356,8 +2366,10 @@ def named(show, over, on: tuple[date, date] | None, find: Find, *, today: date, 
         if len(new) > room:
             miss("show", sent)
         second = timed and timed.against or against
-        unset += [{"field": "show", "name": set_against(link_name(w) if w else rules.as_sent(sent), second), "nearest": [], "why": ALONE}
-                  for w in new[:room] if second and not (w and (w.out or w.by == side_of(second)))]
+        said = timed.text if timed and timed.against else sent
+        left = [words_of(w, said) if w else said for w in new[:room] if second and not (w and (w.out or w.by == side_of(second)))]
+        unset += [{"field": "show", "name": set_against(name, second), "nearest": [], "why": ALONE}
+                  for name in dict.fromkeys(map(rules.as_sent, left))]
     if not any(not w.out for w in wants) and wants and not questions:  # left out of nothing
         for want in wants:
             unread("no " + (want.which or want.name).replace("-", " "), lambda: (ONE_DAY,))
